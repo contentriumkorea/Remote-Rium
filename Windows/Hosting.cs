@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
+using System.Threading;
 using System.Text.Json;
 using System.Windows.Forms;
 using Microsoft.Win32;
@@ -20,11 +22,15 @@ internal sealed partial class Client
     {
         try
         {
-            var saved = JsonSerializer.Deserialize<Access>(File.ReadAllText(Path.Combine(AppDir, "access-v2.json")));
-            if (saved?.Guests != null && !string.IsNullOrEmpty(saved.Owner)) access = saved;
+            var path = Path.Combine(AppDir, "access-v3.json");
+            if (File.Exists(path))
+                access = JsonSerializer.Deserialize<Access>(File.ReadAllText(path)) ?? Access.Disabled;
+            else if (Installation.Installed && Environment.GetCommandLineArgs().Contains("--just-installed"))
+                SetAccess(new Access("", Pending: true));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { }
-        host.Changed = () => OnForm(ShowSharing);
+        host.Changed = () => OnForm(() => { ShowSharing(); Render(); });
+        SetupTray();
         ShowSharing();
         SystemEvents.SessionSwitch += SessionChanged;
         SystemEvents.PowerModeChanged += PowerChanged;
@@ -61,6 +67,8 @@ internal sealed partial class Client
         host.Changed = null;
         host.StopAndDrain();
         link?.Dispose();
+        wakeRegistration?.Unregister(null);
+        wake?.Dispose();
         DropNotice();
     }
     private void DropNotice()
@@ -70,90 +78,149 @@ internal sealed partial class Client
         sharing.ContextMenuStrip?.Dispose();
         sharing.Dispose(); sharing = null;
     }
-    private bool hadViewer;
+    private bool hadViewer, quitRequested;
+    private ToolStripMenuItem? shareStatus, pauseItem, quickConnect;
+    private EventWaitHandle? wake;
+    private RegisteredWaitHandle? wakeRegistration;
+    private Dictionary<string, string> aliases = new();
+    private string? Alias(Machine machine) => inventory?.Self is Machine me && !machine.Local
+        ? aliases.GetValueOrDefault(me.Account + "/" + machine.Account) : null;
+    private string DisplayNameFor(Machine machine) => Alias(machine) ?? machine.Name;
+    private void RenamePeer(JsonElement e)
+    {
+        if (inventory?.Self is not Machine me || inventory.Peers.FirstOrDefault(p => p.Id == e.Text("id")) is not Machine device ||
+            e.Item("value").ValueKind != JsonValueKind.String || e.Text("value").Length > 512) return;
+        string alias = Inventory.Clean(e.Text("value"));
+        string key = me.Account + "/" + device.Account;
+        if (alias == "") aliases.Remove(key);
+        else if (aliases.Count < 1024 || aliases.ContainsKey(key)) aliases[key] = string.Concat(alias.EnumerateRunes().Take(48));
+        else { error = "저장할 수 있는 별칭 수를 초과했습니다."; Render(); return; }
+        SavePreferences();
+        Render();
+    }
+    private void OpenWindow()
+    {
+        if (Done) return;
+        Show();
+        if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+        Activate();
+        if (session == null && !busy && opening == "" && !installing) _ = RefreshList();
+    }
+    private void SetupTray()
+    {
+        var menu = new ContextMenuStrip();
+        shareStatus = new ToolStripMenuItem("Tailscale 연결 대기") { Enabled = false };
+        menu.Items.Add(shareStatus);
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("Remote Rium 열기", null, (_, _) => OpenWindow());
+        quickConnect = new ToolStripMenuItem("컴퓨터에 연결");
+        menu.Items.Add(quickConnect);
+        pauseItem = new ToolStripMenuItem("수신 일시 중지", null, (_, _) =>
+        {
+            if (access.Enabled(inventory?.Self) || access.Pending || host.Viewer != "")
+                SetAccess(access with { Paused = true, Pending = false });
+            else if (inventory?.Self is Machine me && me.Accessible && session == null && opening == "")
+            {
+                if (access.Owner == me.Account) SetAccess(access with { Paused = false });
+                else { OpenWindow(); _ = home.ExecuteScriptAsync("showSharing()"); }
+            }
+        });
+        menu.Items.Add(pauseItem);
+        menu.Items.Add("설정…", null, (_, _) =>
+        {
+            OpenWindow();
+            if (loaded && session == null) _ = home.ExecuteScriptAsync("showPreferences()");
+        });
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("Remote Rium 종료", null, (_, _) =>
+        {
+            if (installing) return;
+            quitRequested = true;
+            if (session != null) Finish("");
+            Close();
+        });
+        menu.Opening += (_, _) =>
+        {
+            string name = host.Viewer;
+            bool receiving = access.Enabled(inventory?.Self) || access.Pending || name != "";
+            shareStatus.Text = (name != "" ? name + " 접속 중" : TrayState()).Replace("&", "&&");
+            pauseItem.Text = receiving ? "수신 일시 중지" : "수신 시작";
+            pauseItem.Enabled = !installing && (receiving || (inventory?.Self?.Accessible == true && session == null && opening == ""));
+            while (quickConnect.DropDownItems.Count > 0)
+            {
+                var previous = quickConnect.DropDownItems[0];
+                quickConnect.DropDownItems.RemoveAt(0);
+                previous.Dispose();
+            }
+            if (session == null && name == "" && opening == "" && !installing && inventory?.Self is Machine self)
+            {
+                foreach (var item in inventory.Peers.Where(p => self.Route(p) != null).Take(10))
+                {
+                    var text = (DisplayNameFor(item) + "   " + item.Address).Replace("&", "&&");
+                    quickConnect.DropDownItems.Add(text, null, async (_, _) => { OpenWindow(); await Open(item.Id); });
+                }
+            }
+            quickConnect.Visible = quickConnect.DropDownItems.Count > 0;
+        };
+        sharing = new NotifyIcon { Icon = Icon ?? System.Drawing.SystemIcons.Application, Text = "Remote Rium", Visible = true, ContextMenuStrip = menu };
+        sharing.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) OpenWindow(); };
+        if (Installation.Installed)
+        {
+            wake = new EventWaitHandle(false, EventResetMode.AutoReset, Installation.ReopenName);
+            wakeRegistration = ThreadPool.RegisterWaitForSingleObject(wake, (_, _) => OnForm(OpenWindow), null, Timeout.Infinite, false);
+        }
+    }
+    private string TrayState() => host.Viewer != "" ? "원격 접속 중" : inventory?.Running != true ? "Tailscale 연결 대기"
+        : session != null || opening != "" ? "원격 화면 사용 중" : host.Running ? "접속 대기 중"
+        : access.Enabled(inventory.Self) ? "연결 확인 중" : "수신 일시 중지";
     private void ShowSharing()
     {
         string name = host.Viewer;
         bool active = name.Length > 0;
-        if (sharing == null)
-        {
-            var menu = new ContextMenuStrip();
-            void OpenWindow()
-            {
-                Show();
-                if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
-                Activate();
-            }
-            menu.Items.Add("창 열기", null, (_, _) => OpenWindow());
-            menu.Items.Add("원격 접속 차단", null, (_, _) => SetAccess(Access.Disabled));
-            menu.Items.Add("완전히 종료", null, (_, _) => { if (session != null) Finish(""); Close(); });
-            sharing = new NotifyIcon { Icon = Icon, Text = "Remote Rium", Visible = true, ContextMenuStrip = menu };
-            sharing.DoubleClick += (_, _) => OpenWindow();
-        }
-        sharing.Text = active ? "Remote Rium · 원격 접속 중" : "Remote Rium";
-        if (session == null) Text = active ? "Remote Rium   ·   " + name + " 원격 접속 중" : "Remote Rium";
+        if (sharing != null) sharing.Text = "Remote Rium · " + TrayState();
+        if (session == null) Text = active ? "Remote Rium   ·   " + name + " 접속 중" : "Remote Rium";
         if (active && !hadViewer)
-            sharing.ShowBalloonTip(4000, "Remote Rium", name + "에서 이 컴퓨터에 접속했습니다.", ToolTipIcon.Info);
+            sharing?.ShowBalloonTip(4000, "Remote Rium", name + "에서 이 컴퓨터에 접속했습니다.", ToolTipIcon.Info);
         hadViewer = active;
-        Render();
     }
     private void SetAccess(Access value)
     {
-        // Write atomically. A failed save cannot silently enable access.
-        bool disabling = value.Owner == "";
-        if (disabling) { access = Access.Disabled; host.Stop(); }
+        if (value.Paused || value.Owner == "") { access = Access.Disabled; host.Stop(); }
         try
         {
             Directory.CreateDirectory(AppDir);
-            var path = Path.Combine(AppDir, "access-v2.json");
-            if (disabling) File.Delete(path);
-            else
-            {
-                var tmp = path + "." + Guid.NewGuid().ToString("N");
-                File.WriteAllText(tmp, JsonSerializer.Serialize(value));
-                File.Move(tmp, path, true);
-            }
+            var path = Path.Combine(AppDir, "access-v3.json");
+            var tmp = path + "." + Guid.NewGuid().ToString("N");
+            File.WriteAllText(tmp, JsonSerializer.Serialize(value));
+            File.Move(tmp, path, true);
             access = value;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            error = "접속 허용 설정을 저장하지 못했습니다. 다시 열기 전에 저장 권한을 확인하세요.";
+            error = "수신 설정을 저장하지 못했습니다. 앱을 다시 열기 전에 폴더의 쓰기 권한을 확인하세요.";
         }
         Reconcile(); Render();
     }
     private void HandleAccess(JsonElement e)
     {
         var op = e.Text("op");
-        if (op == "host" && !e.Flag("value")) { SetAccess(Access.Disabled); return; }
+        if (!ContainsFocus) return;
+        if (op == "host" && !e.Flag("value")) { SetAccess(access with { Paused = true, Pending = false }); return; }
         if (inventory?.Self is not Machine me || host.Viewer != "" || opening != "") return;
         if (op == "host" && e.Text("id") == me.Id && me.Accessible)
-            SetAccess(access.Enabled(me) ? access : new Access(me.Account, []));
+            SetAccess(access.Owner == me.Account ? access with { Paused = false } : new Access(me.Account));
         if (op == "sound" && access.Enabled(me) && e.Text("id") == me.Id) SetAccess(access with { Sound = e.Flag("value") });
-        if (op == "grant" && access.Enabled(me) && inventory.Incoming.FirstOrDefault(p => p.Id == e.Text("id")) is Machine other &&
-            e.Text("account") == other.Account)
-        {
-            var updated = new HashSet<string>(access.Guests);
-            if (e.Flag("value")) updated.Add(other.Account); else updated.Remove(other.Account);
-            SetAccess(access with { Guests = updated });
-        }
     }
-    private void Reconcile() =>
+    private void Reconcile()
+    {
         host.Reconcile(inventory, access, !installing && !asleep && !screenLocked && !Done && session == null && opening == "");
+        ShowSharing();
+    }
     private object ShareModel()
     {
         var me = inventory?.Self;
         bool enabled = access.Enabled(me);
-        return new
-        {
-            enabled,
-            sound = enabled && access.Sound,
-            possible = me?.Accessible == true,
-            ready = host.Running,
-            viewer = host.Viewer,
-            screen = true,
-            control = true,
-            others = inventory?.Incoming.Where(p => p.User != me?.User || p.InboundOnly || p.Tagged || me?.Tagged == true).Select(p =>
-                new { id = p.Id, name = p.Name, address = p.Address, account = p.Account, @checked = enabled && access.Guests.Contains(p.Account), online = p.Online }).ToArray() ?? []
-        };
+        return new { enabled, paused = access.Paused && me?.Account == access.Owner, sound = enabled && access.Sound, possible = me?.Accessible == true,
+            ready = host.Running, viewer = host.Viewer, screen = true, control = true };
     }
 }

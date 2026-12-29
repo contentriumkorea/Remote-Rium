@@ -55,7 +55,7 @@ final class Harness {
         expect(c.loaded, "Home isolated page loaded")
         expect(!NSApp.isActive && !c.window.isVisible, "Test application stays in background")
         let host = Machine(
-            id: "self", name: "이 Mac", os: "macOS", host: Inventory.hostname("local.example.ts.net"),
+            id: "self", name: "Studio Mac mini", os: "macOS", host: Inventory.hostname("local.example.ts.net"),
             online: true, local: true, ips: ["100.80.32.10"], user: 10)
         c.inventory = Inventory(running: true, state: "Running", dns: true, me: host, peers: [])
         c.checks = ["self": .ready]
@@ -82,8 +82,14 @@ final class Harness {
         c.renderHome()
         try await wait()
         let count = try await c.home.evaluateJavaScript(
-            "document.querySelectorAll('#devices button:not(:disabled)').length")
+            "document.querySelectorAll('#devices .device:not(:disabled)').length")
         expect(count as? Int == 2, "Online, offline, this Mac")
+        _ = try await c.home.evaluateJavaScript("""
+            const extra={...model.devices[1],name:"촬영용 MacBook Pro",id:"camera",ips:["100.80.32.14"],host:"camera.example.ts.net"};
+            render({...model,devices:[...model.devices.slice(0,2),extra,model.devices[2]],sharing:{...model.sharing,enabled:true,ready:true}});
+            true
+            """)
+        try await wait(710)
         try await snap(c.home, "devices")
         _ = try await c.home.evaluateJavaScript("""
             window.demo=JSON.parse(JSON.stringify(model));
@@ -101,80 +107,79 @@ final class Harness {
         expect(canInstall as? Bool == true, "Installer includes the embedded offline illustration")
         try await snap(c.home, "install")
         let disconnected = try await c.home.evaluateJavaScript("""
-            wizard({tailscale:false},{},{running:false,loading:false});
-            $('setupGo').textContent==='Tailscale 다운로드'&&$('setupAlt').textContent==='다시 확인'
+            wizard({tailscale:false},{},{running:false,loading:false,devices:[]});
+            !$('setup').open && $('devices').textContent.includes('Tailscale 다운로드')
             """)
-        expect(disconnected as? Bool == true, "Missing Tailscale uses the external download action")
+        expect(disconnected as? Bool == true, "Missing Tailscale offers the download from the list")
         let prompt = try await c.home.evaluateJavaScript("""
-            wizard({},{enabled:false,possible:true},{trusted:false});
-            !$('setupGo').disabled&&$('setupAlt').textContent==='다른 컴퓨터에만 접속'&&!model.sharing.enabled
+            wizard({},{enabled:false,possible:true,ready:false},{trusted:false});
+            !$('setup').open && !$('tips').open && !$('self').hidden && !model.sharing.enabled
             """)
-        expect(prompt as? Bool == true, "Onboarding offers viewer-only and opt-in hosting")
-        try await wait()
-        try await snap(c.home, "setup")
+        expect(prompt as? Bool == true, "Installed copy starts directly at the list even without permissions")
         let onlyViewer = try await c.home.evaluateJavaScript("""
-            $('setupAlt').click();
-            $('setupGo').textContent==='손쉬운 사용 열기'&&!model.sharing.enabled
+            showPreferences('keys');
+            !$('controlAccess').hidden&&!model.sharing.enabled&&!$('screenButton')
             """)
         expect(onlyViewer as? Bool == true, "Viewer does not need screen capture")
         let screen = try await c.home.evaluateJavaScript("""
-            wizard({},{enabled:true,possible:true,screen:false,control:false},{trusted:false});
-            $('setupGo').textContent==='화면 기록 열기' && $('setupLater').textContent==='접속 허용 끄기'
+            wizard({},{enabled:true,ready:false,possible:true,screen:false,control:false},{trusted:false});
+            showSharing();
+            !!$('screenButton') && !!$('controlButton') && $('hostToggle').checked
             """)
-        expect(screen as? Bool == true, "Receiving the screen requires separate permission and can be revoked")
+        expect(screen as? Bool == true, "System permissions are available together and receiving can be paused")
         try await wait()
         try await snap(c.home,"permission")
         let accessibility = try await c.home.evaluateJavaScript("""
-            $('setupGo').click();
-            const retryAvailable=$('setupAlt').textContent==='앱 다시 열기';
-            wizard({},{enabled:true,screen:true,control:false},{trusted:false});
-            retryAvailable&&$('setupGo').textContent==='손쉬운 사용 열기'
+            $('screenButton').click();
+            const retryAvailable=!$('restart').hidden;
+            wizard({},{enabled:true,ready:false,screen:true,control:false},{trusted:false});
+            retryAvailable && !$('screenButton') && !!$('controlButton')
             """)
         expect(accessibility as? Bool == true, "Restart and resume from next ungranted permission")
         let complete = try await c.home.evaluateJavaScript("""
             wizard({},{enabled:true,ready:true,screen:true,control:true});
-            $('setupGo').textContent==='컴퓨터 목록 열기' && document.querySelector('#steps [aria-current]').textContent.includes('완료')
+            $('receiveState').innerText.includes('접속 대기') && !$('screenButton') && !$('controlButton') && !$('grants')
             """)
-        expect(complete as? Bool == true, "Confirmed host reaches the computer list step")
+        expect(complete as? Bool == true, "No per-device prompts after Mac permissions")
+        try await wait()
+        try await snap(c.home,"sharing")
         let direction = try await c.home.evaluateJavaScript("""
-            const sharee={...demo.devices[0],id:'incoming',name:'외부 노트북',host:'guest.example.ts.net',online:true,open:false,inboundOnly:true};
+            $('shareClose').click();
+            const sharee={...demo.devices[0],id:'incoming',name:'디자인팀 · 32.75',os:'기기',ips:['100.80.32.75'],host:'',online:true,open:false,inboundOnly:true,hiddenName:true};
             render({...demo,devices:[sharee]});
-            $('direction').textContent.includes('상대 기기') && $('devices').firstChild.disabled &&
-                $('devices').firstChild.textContent.includes('받기만 가능') && !$('devices').querySelector('.cta')
+            $('direction').textContent.includes('공유') && $('devices').querySelector('.device').disabled &&
+                $('devices').textContent.includes('수신 전용') && !$('devices').querySelector('.cta') && $('count').textContent==='1'
             """)
-        expect(direction as? Bool == true, "A share recipient is visible with its direction and no open action")
-        let chooseGuests = try await c.home.evaluateJavaScript("""
-            wizard({},{enabled:true,ready:true,screen:true,control:true,others:[{id:'incoming',name:'게스트',checked:false}]});
-            $('setupGo').textContent==='기기별 허용 설정'
+        expect(direction as? Bool == true, "One-way shares display separately and have no open action")
+        let info = try await c.home.evaluateJavaScript("""
+            $('devices').querySelector('.more').click();
+            $('details').open&&$('peerNote').textContent.includes('기기 이름')&&$('peerInfo').textContent.includes('32.75')
             """)
-        expect(chooseGuests as? Bool == true, "Setup links directly to device grants without granting them")
-        let idleOnly = try await c.home.evaluateJavaScript("""
-            render({...demo,update:{ready:true,idle:false,automatic:true}});
-            !$('setup').open&&!$('applyUpdate').hidden&&$('applyUpdate').disabled
-            """)
-        expect(idleOnly as? Bool == true, "Updates cannot interrupt a session")
-        _ = try await c.home.evaluateJavaScript("render(demo)")
-        let prepare = try await c.home.evaluateJavaScript(
-            """
-            document.getElementById('shareButton').click();
-            const opts=document.getElementById('share');
-            opts.open&&!document.getElementById('hostToggle').checked
-            """)
-        expect(prepare as? Bool == true, "Sharing is initially disabled")
-        _ = try await c.home.evaluateJavaScript(
-            """
-            render({...model,sharing:{possible:true,enabled:true,ready:true,viewer:"",screen:true,control:true,
-            others:[{id:"other",name:"편집실 02",account:"other@9",address:"100.80.32.17",online:true,checked:true},
-            {id:"guest",name:"촬영용 MacBook",account:"guest@7",address:"100.80.32.22",online:false,checked:false}]}});
+        expect(info as? Bool == true, "Redacted peer explains the local alias action")
+        _ = try await c.home.evaluateJavaScript("$('infoClose').click();render(demo);true")
+        try await wait()
+        let saved = try await c.home.evaluateJavaScript("""
+            $('devices').querySelector('.more').click();$('aliasName').value='회의실 PC';$('saveAlias').click();true
             """)
         try await wait()
-        try await snap(c.home, "sharing")
-        let selected = try await c.home.evaluateJavaScript(
-            "document.querySelectorAll('#grants input:checked').length")
-        expect(selected as? Int == 1, "Individual host grants are visible")
-        _ = try await c.home.evaluateJavaScript("document.getElementById('shareClose').click()")
-        c.renderHome()
+        let nativeName = try await c.home.evaluateJavaScript("$('query').value='회의실 PC';filter();current.length===1&&current[0].id==='edit'")
+        expect(saved as? Bool == true && nativeName as? Bool == true && c.label(peers[0]) == "회의실 PC",
+            "Native alias round trip and search")
+        c.rename(["id":"edit","value":""])
+        let update = try await c.home.evaluateJavaScript("""
+            $('query').value='';render({...demo,update:{automatic:true,ready:true,idle:false}});showPreferences('updates');
+            !$('applyUpdate').hidden&&$('applyUpdate').disabled&&$('automaticUpdates').checked
+            """)
+        expect(update as? Bool == true, "Updating is deferred during a remote session")
+        _ = try await c.home.evaluateJavaScript("$('shareClose').click();render(demo);true")
         try await wait()
+        try await snap(c.home, "setup")
+        let malicious = try await c.home.evaluateJavaScript("""
+            render({...demo,devices:[{...demo.devices[0],name:'<img onerror=alert(1)>',alias:'<b>작업실</b>'}]});
+            !$('devices').querySelector('img,b')&&$('devices').textContent.includes('<b>')
+            """)
+        expect(malicious as? Bool == true, "Device names and aliases are text only")
+        _ = try await c.home.evaluateJavaScript("render(demo);true")
         for q in [
             "편집실", "100.80.32.11", "https://edit01.example.ts.net:7443/",
             "https://edit01.example.ts.net:7443/display/main",
@@ -191,8 +196,17 @@ final class Harness {
         let wide = try await c.home.evaluateJavaScript("document.documentElement.scrollWidth <= innerWidth")
         expect(wide as? Bool == true, "Narrow width")
         try await snap(c.home, "narrow")
+        c.window.setContentSize(NSSize(width: 445,height:386))
+        c.parent.layoutSubtreeIfNeeded()
+        try await wait()
+        let minimum = try await c.home.evaluateJavaScript("""
+            document.documentElement.scrollWidth <= innerWidth && document.querySelector('footer').getBoundingClientRect().bottom <= innerHeight + 1
+            """)
+        expect(minimum as? Bool == true, "Footer and search fit at minimum Mac window size")
+        c.window.setContentSize(NSSize(width:620,height:456)); c.parent.layoutSubtreeIfNeeded()
+        try await wait()
         let small = try await c.home.evaluateJavaScript("""
-            wizard({},{enabled:false,possible:true},{trusted:false});
+            wizard({installed:false},{enabled:false,possible:true},{trusted:false});
             $('setup').scrollWidth<=$('setup').clientWidth && $('setupGo').getBoundingClientRect().bottom<=innerHeight
             """)
         expect(small as? Bool == true, "Onboarding primary action fits 620 by 456")
@@ -200,7 +214,7 @@ final class Harness {
         try await snap(c.home,"setup-narrow")
         _ = try await c.home.evaluateJavaScript("render(demo)")
         let options = try await c.home.evaluateJavaScript("""
-            document.getElementById('help').click();
+            document.getElementById('keyButton').click();
             ['rightLang','f18Lang','capsLang','shiftLang'].map(id=>document.getElementById(id).checked)
             """) as? [Bool]
         expect(options == [true,true,false,false], "Right Option and F18 defaults preserve Caps Lock and Shift + Space")
@@ -290,9 +304,9 @@ final class Harness {
         c.heartbeat = ProcessInfo.processInfo.systemUptime - 5
         c.tick()
         expect(!c.input.active && !c.ready && c.input.keys.isEmpty, "Unresponsive viewer disarms")
-        c.finish("")
+        _ = try await w.evaluateJavaScript("document.getElementById('backToList').click();true")
         try await wait(550)
-        expect(c.destination == nil && c.web == nil && !c.home.isHidden, "Return to list")
+        expect(c.destination == nil && c.web == nil && !c.home.isHidden, "Lab back button returns to list")
         c.startSession(Destination(peer: peers[0]))
         try await wait(550)
         guard let remote = c.web else { throw LookupError.invalid }

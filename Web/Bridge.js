@@ -275,11 +275,15 @@
     return sending;
   };
   if(win)win.bind(accept);else window.rrSession=accept;
+  if(lab)$('backToList')?.addEventListener('click',()=>{
+    if(!sending)status.postMessage({labDone:true})
+  });
   // A detached session is view-only. Keep the host toolbar usable while detached.
   const stop=e=>{e.preventDefault();e.stopImmediatePropagation()};
   for(const t of ['keydown','keyup','keypress','paste','copy','cut']){
     window.addEventListener(t,e=>{
       if(!e.isTrusted)return;
+      if(lab && !sending && (e.target?.id==='backToList' || e.key==='Tab'))return;
       if(e.target?.matches?.('input,textarea,select,[contenteditable=true]') && !sending && e.target.id!=='softKeyboard')return;
       if($('stage')) stop(e);
     },true);
@@ -287,6 +291,7 @@
   for(const t of ['mousedown','mouseup','mousemove','pointerdown','pointermove','pointerup','wheel','contextmenu','dragenter','dragover','drop','gesturestart','gesturechange','gestureend']){
     window.addEventListener(t,e=>{
       if(!e.isTrusted||!$('stage'))return;
+      if(lab && !sending && e.target?.id==='backToList')return;
       if(sending || $('stage').contains(e.target) || (t==='mouseup' && !sending) || t==='drop')stop(e);
     },{capture:true,passive:false});
   }

@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import ServiceManagement
 
 final class DistributionState {
     var setup = false, installing = false, didClose = false
@@ -14,8 +15,7 @@ final class DistributionState {
         let defaults = UserDefaults.standard
         defaults.register(defaults: ["automaticUpdates":true])
         automatic = defaults.bool(forKey:"automaticUpdates")
-        setup = !MacDistribution.installed || !defaults.bool(forKey:"setupCompleteV1") ||
-            CommandLine.arguments.contains("--just-installed")
+        setup = !MacDistribution.installed
         due = ProcessInfo.processInfo.systemUptime + 8
     }
     func cancel() {
@@ -37,10 +37,12 @@ extension Client {
     func setupModel() -> [String:Any] {
         let s = distribution
         let installed = testMode || MacDistribution.installed
+        let status = installed && !testMode ? SMAppService.mainApp.status : .notRegistered
         return [
             "show":s.setup, "installed":installed, "busy":s.installing, "error":s.setupError,
             "tailscale":testMode || Network.binaries.prefix(2).contains(where:FileManager.default.isExecutableFile(atPath:)),
-            "idle":canReplace, "version":MacDistribution.version
+            "idle":canReplace, "version":MacDistribution.version,
+            "login":status == .enabled, "reviewLogin":status == .requiresApproval
         ]
     }
     func updateModel() -> [String:Any] {
@@ -51,7 +53,8 @@ extension Client {
     func tickDistribution(_ now:Double) {
         let s = distribution
         guard !testMode, loaded, !s.didClose, !s.installing, !sleeping, !screenLocked else { return }
-        if s.setup && destination == nil && now >= s.poll {
+        let checkingPermissions = access.enabled(inventory?.me) && !hostService.running
+        if (s.setup || checkingPermissions) && window.isVisible && destination == nil && now >= s.poll {
             s.poll = now + 1.5
             if access.enabled(inventory?.me) { reconcileHost() }
             renderHome()
@@ -64,13 +67,22 @@ extension Client {
         let s = distribution
         guard !s.didClose, !s.installing else { return true }
         switch op {
+        case "launchAtLogin":
+            guard NSApp.isActive, window.isKeyWindow, MacDistribution.installed,
+                let value = d["value"] as? Bool else { return true }
+            do {
+                let service = SMAppService.mainApp
+                if value {
+                    if service.status != .enabled && service.status != .requiresApproval { try service.register() }
+                    if service.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
+                } else if service.status != .notRegistered { try service.unregister() }
+                s.setupError = ""
+            } catch { s.setupError = "시스템 설정의 로그인 항목에서 Remote Rium을 확인하세요." }
         case "reopenSetup":
-            if MacDistribution.installed { UserDefaults.standard.set(false,forKey:"setupCompleteV1") }
             s.setupError = ""
             s.setup = true
         case "finishSetup":
             s.setup = false
-            if MacDistribution.installed { UserDefaults.standard.set(true, forKey:"setupCompleteV1") }
         case "setupRefresh":
             s.setupError = ""
             reconcileHost()
@@ -79,7 +91,7 @@ extension Client {
             guard s.setup, canReplace, !MacDistribution.installed, window.isKeyWindow, NSApp.isActive else { return true }
             installThisMac()
         case "startTailscale":
-            guard s.setup, NSApp.isActive && window.isKeyWindow else { return true }
+            guard NSApp.isActive && window.isKeyWindow else { return true }
             if let binary = Network.binaries.prefix(2).first(where:FileManager.default.isExecutableFile(atPath:)) {
                 let app = URL(fileURLWithPath:binary).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
                 NSWorkspace.shared.open(app)
@@ -87,8 +99,7 @@ extension Client {
                 NSWorkspace.shared.open(url)
             }
         case "setupRestart":
-            guard s.setup, MacDistribution.installed, canReplace, NSApp.isActive && window.isKeyWindow else { return true }
-            UserDefaults.standard.set(false,forKey:"setupCompleteV1")
+            guard MacDistribution.installed, canReplace, NSApp.isActive && window.isKeyWindow else { return true }
             relaunch(MacDistribution.running)
         case "automaticUpdates":
             guard let enabled = d["value"] as? Bool else { return true }
@@ -119,7 +130,7 @@ extension Client {
         do {
             let task = Process()
             task.executableURL = URL(fileURLWithPath:"/usr/bin/open")
-            task.arguments = ["-n", app.path] + (MacDistribution.installed ? [] : ["--args","--just-installed"])
+            task.arguments = ["-n", app.path] + (MacDistribution.installed ? [] : ["--args","--just-installed","--receive"])
             try task.run()
             NSApp.terminate(nil)
         } catch {

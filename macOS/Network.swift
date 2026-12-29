@@ -8,6 +8,7 @@ struct Machine: Identifiable, Equatable {
     var ips: [String] = []
     var user: UInt64 = 0
     var inboundOnly = false, tagged = false
+    var hiddenName = false
     var account: String { "\(id)@\(user)" }
     var addresses: [String] { ips.compactMap(Network.address) }
     var address: String? { addresses.first { !$0.contains(":") } ?? addresses.first }
@@ -97,6 +98,7 @@ struct Inventory {
         let dns = ((j["CurrentTailnet"] as? Obj)?["MagicDNSEnabled"] as? Bool) == true
         let running = state == "Running"
         let rawSelf = j["Self"] as? Obj
+        let users = j["User"] as? Obj ?? [:]
         func machine(_ p: Obj, local: Bool, selfNode: Machine? = nil) -> Machine? {
             guard let id = p["ID"] as? String, !id.isEmpty, id.utf8.count <= 256 else { return nil }
             let os = clean(p["OS"] as? String)
@@ -113,11 +115,25 @@ struct Inventory {
                 noSelf: selfNode == nil)
             guard f & UInt32(RR_SHOW) != 0 else { return nil }
             let host = clean(p["HostName"] as? String)
-            let display = host.isEmpty ? (url?.components(separatedBy: ".").first ?? "이름 없는 기기") : host
+            let short = url?.components(separatedBy: ".").first ?? ""
+            let placeholder = "device-of-shared-to-user"
+            let realName = [host, short].first { !$0.isEmpty && $0.lowercased() != placeholder }
+            let display: String
+            if let realName {
+                display = realName
+            } else {
+                let label = clean((users[String(user)] as? Obj)?["DisplayName"] as? String)
+                let title = !label.isEmpty && !label.contains("@") ? label : (restricted ? "공유 기기" : "기기")
+                let address = ips.compactMap(Network.address).first { !$0.contains(":") } ?? ips.compactMap(Network.address).first
+                let suffix = address.map { ip in
+                    ip.contains(":") ? String(ip.suffix(9)) : ip.split(separator: ".").suffix(2).joined(separator: ".")
+                }
+                display = title + " · " + (suffix ?? String(id.suffix(6)))
+            }
             return Machine(
                 id: id, name: display, os: os, host: url,
                 online: f & UInt32(RR_ONLINE) != 0, local: local, ips: ips, user: user, inboundOnly: restricted,
-                tagged: !((p["Tags"] as? [String]) ?? []).isEmpty)
+                tagged: !((p["Tags"] as? [String]) ?? []).isEmpty, hiddenName: realName == nil)
         }
         let me = rawSelf.flatMap { machine($0, local: true) }
         var unique = Set<String>()
@@ -230,18 +246,18 @@ enum Network {
 
     enum Check: String {
         case ready = "연결 가능"
-        case denied = "허용 필요"
+        case denied = "연결 확인"
         case busy = "사용 중"
         case notHost = "준비 필요"
         case unavailable = "응답 없음"
         var reason: String {
             switch self {
             case .ready: return "연결 준비가 됐습니다."
-            case .denied: return "상대의 Remote Rium에서 이 컴퓨터를 허용해 주세요."
+            case .denied: return "양쪽의 Tailscale 연결과 Remote Rium 버전을 확인하세요."
             case .busy: return "다른 연결이 진행 중입니다. 종료 후 다시 시도하세요."
             case .notHost: return "상대 컴퓨터에서 화면 및 입력 권한과 Remote Rium 버전을 확인하세요."
             case .unavailable:
-                return "상대 컴퓨터에서 Remote Rium을 열고 ‘원격 접속 허용’을 켜세요. Tailscale 정책과 방화벽에서 TCP 47831 연결도 확인하세요."
+                return "상대 컴퓨터에서 Remote Rium이 접속 대기 중인지 확인하세요. Tailscale과 방화벽에서 TCP 47831로 연결할 수 있어야 합니다."
             }
         }
     }
@@ -249,18 +265,15 @@ enum Network {
 
 struct Access: Codable, Equatable {
     var owner = ""
-    var guests = Set<String>()
+    var paused = false
     var sound = false
     func enabled(_ me: Machine?) -> Bool {
         guard let me else { return false }
-        return me.local && me.user != 0 && owner == me.account
+        return !paused && me.local && me.user != 0 && owner == me.account
     }
     func allows(_ me: Machine, _ peer: Machine, verified: Bool) -> Bool {
         guard me.accessible, peer.accessible, me.id != peer.id, !peer.local else { return false }
-        var bits: UInt32 = enabled(me) ? 1 : 0
-        if guests.contains(peer.account) { bits |= 2 }
-        if peer.inboundOnly || me.tagged || peer.tagged { bits |= 4 }
-        if verified { bits |= 8 }
+        let bits: UInt32 = (enabled(me) ? 1 : 0) | (verified ? 8 : 0)
         return rr_authorize(me.user, peer.user, bits) != 0
     }
 }

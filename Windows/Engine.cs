@@ -48,7 +48,7 @@ internal static class Core
     internal static readonly Dictionary<string, uint> Ids = new(StringComparer.Ordinal);
     static Core()
     {
-        if (rr_version() != 4 || rr_words() > 4096 || rr_words() < 2) throw new InvalidOperationException("Rust 구성 요소 버전을 확인하세요.");
+        if (rr_version() != 5 || rr_words() > 4096 || rr_words() < 2) throw new InvalidOperationException("Rust 구성 요소 버전을 확인하세요.");
         for (uint id = 0; id < Mouse; id++)
         {
             string? name = Marshal.PtrToStringUTF8(rr_code(id));
@@ -83,6 +83,7 @@ internal static class JsonValue
 
 internal sealed record Machine(string Id, string Name, string Os, string Host, string[] IPs, uint Flags, ulong User, bool Local, bool InboundOnly, bool Tagged)
 {
+    internal bool HiddenName { get; init; }
     internal bool CanOpen => !InboundOnly && Accessible && (Flags & Core.Open) != 0;
     internal bool CanCheck => !InboundOnly && Accessible && (Flags & Core.Probe) != 0;
     internal bool Computer => (Flags & Core.Computer) != 0;
@@ -110,15 +111,14 @@ internal sealed record Machine(string Id, string Name, string Os, string Host, s
     }
 }
 
-internal sealed record Access(string Owner, HashSet<string> Guests, bool Sound = false)
+internal sealed record Access(string Owner, bool Sound = false, bool Paused = false, bool Pending = false)
 {
-    internal static Access Disabled => new("", []);
-    internal bool Enabled(Machine? me) => me is { Local: true, User: > 0 } && me.Account == Owner;
+    internal static Access Disabled => new("");
+    internal bool Enabled(Machine? me) => !Paused && !Pending && me is { Local: true, User: > 0 } && me.Account == Owner;
     internal bool Allows(Machine me, Machine peer, bool verified)
     {
         if (!me.Accessible || !peer.Accessible || peer.Local || me.Id == peer.Id) return false;
-        uint bits = (Enabled(me) ? 1u : 0) | (Guests.Contains(peer.Account) ? 2u : 0) |
-                    (peer.InboundOnly || me.Tagged || peer.Tagged ? 4u : 0) | (verified ? 8u : 0);
+        uint bits = (Enabled(me) ? 1u : 0) | (verified ? 8u : 0);
         return Core.rr_authorize(me.User, peer.User, bits) != 0;
     }
 }
@@ -132,10 +132,10 @@ internal sealed record Inventory(string State, bool Dns, Machine? Self, List<Mac
         var hits = Incoming.Where(x => x.Accessible && x.Addresses.Contains(address)).Take(2).ToList();
         return hits.Count == 1 ? hits[0] : null;
     }
-    private static string Clean(string text)
+    internal static string Clean(string text)
     {
-        var chars = text.Where(c => !char.IsControl(c) && char.GetUnicodeCategory(c) != UnicodeCategory.Format).Take(96);
-        return new string(chars.ToArray()).Trim();
+        return string.Concat(text.EnumerateRunes().Where(c => !Rune.IsControl(c) &&
+            Rune.GetUnicodeCategory(c) != UnicodeCategory.Format).Take(96)).Trim();
     }
     internal static Inventory Parse(string json)
     {
@@ -149,10 +149,23 @@ internal sealed record Inventory(string State, bool Dns, Machine? Self, List<Mac
             if (id.Length == 0 || id.Length > 256) return null;
             string os = Clean(n.Text("OS")), host = Core.Hostname(n.Text("DNSName"));
             string label = Clean(n.Text("HostName"));
-            if (label == "") label = host != "" ? host.Split('.')[0] : "이름 없는 기기";
+            const string placeholder = "device-of-shared-to-user";
+            if (label.Length == 0 || label.Equals(placeholder, StringComparison.OrdinalIgnoreCase))
+                label = host.Split('.')[0];
+            bool hidden = label.Length == 0 || label.Equals(placeholder, StringComparison.OrdinalIgnoreCase);
             var ips = n.Item("TailscaleIPs");
             string[] addresses = ips.ValueKind == JsonValueKind.Array ?
                 ips.EnumerateArray().Where(a => a.ValueKind == JsonValueKind.String).Select(a => a.GetString() ?? "").ToArray() : [];
+            if (hidden)
+            {
+                string display = Clean(root.Item("User").Item(n.IdNumber("UserID").ToString(CultureInfo.InvariantCulture)).Text("DisplayName"));
+                if (display.Length == 0 || display.Contains('@')) display = n.Flag("ShareeNode") ? "공유 기기" : "기기";
+                var valid = addresses.Select(Core.Address).Where(a => a.Length > 0).ToArray();
+                var ip = valid.FirstOrDefault(a => !a.Contains(':')) ?? valid.FirstOrDefault();
+                string suffix = ip == null ? string.Concat(id.TakeLast(6)) : ip.Contains(':') ? string.Concat(ip.TakeLast(9)) :
+                    string.Join(".", ip.Split('.').TakeLast(2));
+                label = display + " · " + suffix;
+            }
             uint f = Core.Rules(os, local, false, n.Flag("Online"), n.Flag("Expired"),
                 state == "Running", id == current?.Id || host != "" && host == current?.Host, current == null, addresses.Any(a => Core.Address(a) != ""));
             if ((f & Core.Show) == 0 || current != null && addresses.Intersect(current.IPs).Any()) return null;
@@ -168,7 +181,7 @@ internal sealed record Inventory(string State, bool Dns, Machine? Self, List<Mac
                 _ => os
             };
             return new Machine(id, label, platform, host, addresses, f, n.IdNumber("UserID"), local,
-                n.Flag("ShareeNode"), n.Item("Tags") is { ValueKind: JsonValueKind.Array } tags && tags.GetArrayLength() > 0);
+                n.Flag("ShareeNode"), n.Item("Tags") is { ValueKind: JsonValueKind.Array } tags && tags.GetArrayLength() > 0) { HiddenName = hidden };
         }
         Machine? me = Resolve(root.Item("Self"), true);
         var candidates = new List<Machine>();

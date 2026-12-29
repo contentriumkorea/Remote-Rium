@@ -8,11 +8,36 @@ extension Client {
         renderHome()
         if !loading && opening == nil && Wire.now - lastRefresh > 1 { refresh() }
     }
+    func label(_ peer: Machine) -> String {
+        alias(peer) ?? peer.name
+    }
+    func alias(_ peer: Machine) -> String? {
+        guard !peer.local, let me = inventory?.me else { return nil }
+        return aliases[me.account + "/" + peer.account]
+    }
+    func rename(_ d: [String: Any]) {
+        guard let me = inventory?.me, let p = inventory?.peers.first(where: { $0.id == d["id"] as? String }),
+            let value = d["value"] as? String, value.utf8.count < 1024 else { return }
+        let name = String(Inventory.clean(value).prefix(48))
+        let key = me.account + "/" + p.account
+        if name.isEmpty { aliases.removeValue(forKey: key) }
+        else if aliases.count < 1024 || aliases[key] != nil { aliases[key] = name }
+        else { homeError = "저장할 수 있는 별칭 수를 초과했습니다." }
+        if !testMode { UserDefaults.standard.set(aliases, forKey:"deviceAliases") }
+        sharingNotice()
+        renderHome()
+    }
     func setupHosting() {
-        if let data = UserDefaults.standard.data(forKey: "accessV2"),
-            let saved = try? JSONDecoder().decode(Access.self, from: data)
-        {
-            access = saved
+        let prefs = UserDefaults.standard
+        aliases = prefs.dictionary(forKey:"deviceAliases") as? [String:String] ?? [:]
+        if let data = prefs.data(forKey:"accessV3") {
+            if let saved = try? JSONDecoder().decode(Access.self, from:data) { access = saved }
+        } else if MacDistribution.installed {
+            // The installation action explains the access scope. Carry it across a delayed Tailscale login.
+            if CommandLine.arguments.contains("--just-installed") && CommandLine.arguments.contains("--receive") {
+                prefs.set(true, forKey:"receiveAfterSetup")
+            }
+            pendingReceive = prefs.bool(forKey:"receiveAfterSetup")
         }
         hostService.changed = { [weak self] in
             DispatchQueue.main.async {
@@ -21,6 +46,7 @@ extension Client {
                 self.renderHome()
             }
         }
+        sharingNotice()
         let center = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
             center.addObserver(self, selector: #selector(awake), name: name, object: nil)
@@ -45,60 +71,117 @@ extension Client {
         sleeping = false
         if !loading { refresh() }
     }
-    func sharingNotice() {
-        if let name = hostService.name {
-            if statusItem == nil {
-                let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-                item.button?.title = "● 원격 접속 중"
-                statusItem = item
-            }
-            let menu = NSMenu()
-            menu.addItem(withTitle: name + " 연결 중", action: nil, keyEquivalent: "")
-            menu.addItem(.separator())
-            menu.addItem(withTitle: "원격 접속 차단", action: #selector(disableHost), keyEquivalent: "").target = self
-            statusItem?.menu = menu
-            statusItem?.button?.toolTip = name + "에서 이 Mac을 제어할 수 있습니다."
-            if destination == nil { window.title = "Remote Rium   ·   " + name + " 원격 접속 중" }
-        } else if let item = statusItem {
-            NSStatusBar.system.removeStatusItem(item)
-            statusItem = nil
-            if destination == nil { window.title = "Remote Rium" }
+    @objc func openWindow() {
+        guard !testMode, !distribution.didClose else { return }
+        if NSApp.activationPolicy() != .regular { _ = NSApp.setActivationPolicy(.regular) }
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps:true)
+        if !loading, opening == nil, destination == nil { refresh() }
+    }
+    @objc func openMenuPeer(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String, destination == nil,
+            hostService.name == nil, !distribution.installing, !screenLocked, !sleeping else { return }
+        openWindow()
+        openPeer(id)
+    }
+    @objc func openPreferences() {
+        openWindow()
+        if loaded && destination == nil { home.evaluateJavaScript("showPreferences()") }
+    }
+    @objc func toggleReceive() {
+        if access.enabled(inventory?.me) || pendingReceive || hostService.name != nil { disableHost() }
+        else if let me = inventory?.me, me.accessible, destination == nil, opening == nil {
+            if !MacDesktop.permitted || access.owner != me.account {
+                openWindow()
+                home.evaluateJavaScript("showSharing()")
+            } else { access.paused = false; saveAccess() }
         }
     }
+    func sharingNotice() {
+        guard !testMode, !distribution.didClose else { return }
+        let viewer = hostService.name
+        let receiving = access.enabled(inventory?.me) || pendingReceive
+        if statusItem == nil { statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength) }
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        @discardableResult func add(_ title: String, _ action: Selector? = nil) -> NSMenuItem {
+            let item = menu.addItem(withTitle:title, action:action, keyEquivalent:"")
+            item.target = self
+            item.isEnabled = action != nil
+            return item
+        }
+        let summary: String
+        if let viewer { summary = viewer + " 접속 중" }
+        else if !((inventory?.running) ?? false) { summary = "Tailscale 연결 대기" }
+        else if destination != nil || opening != nil { summary = "원격 화면 사용 중" }
+        else if hostService.running { summary = "접속 대기 중" }
+        else if !receiving { summary = "수신 일시 중지" }
+        else if !MacDesktop.permitted { summary = "Mac 권한 설정 필요" }
+        else { summary = "연결 확인 중" }
+        add(summary)
+        menu.addItem(.separator())
+        add("Remote Rium 열기", #selector(openWindow))
+        let targets = (inventory?.peers ?? []).filter { inventory?.me?.route(to:$0) != nil }
+        if !targets.isEmpty && destination == nil && opening == nil && viewer == nil {
+            let section = NSMenu()
+            for peer in targets.prefix(10) {
+                let item = section.addItem(withTitle:label(peer) + "   " + (peer.address ?? ""),
+                    action:#selector(openMenuPeer(_:)), keyEquivalent:"")
+                item.target = self
+                item.representedObject = peer.id
+            }
+            let quick = add("컴퓨터에 연결")
+            quick.isEnabled = true
+            quick.submenu = section
+        }
+        let pause = add(receiving ? "수신 일시 중지" : "수신 시작", #selector(toggleReceive))
+        pause.isEnabled = receiving || (inventory?.me?.accessible == true && destination == nil && opening == nil)
+        add("설정…", #selector(openPreferences)).isEnabled = destination == nil
+        menu.addItem(.separator())
+        add("Remote Rium 종료", #selector(quitRium))
+        statusItem?.menu = menu
+        if let button = statusItem?.button {
+            let symbol = viewer == nil ? "display" : "rectangle.connected.to.line.below"
+            button.image = NSImage(systemSymbolName:symbol,accessibilityDescription:"Remote Rium")
+            button.image?.isTemplate = true
+            button.title = viewer != nil ? " 접속 중" : button.image == nil ? "RR" : ""
+            button.toolTip = "Remote Rium · " + summary
+        }
+        if destination == nil { window.title = viewer.map { "Remote Rium   ·   " + $0 + " 접속 중" } ?? "Remote Rium" }
+    }
+    @objc func quitRium() { NSApp.terminate(nil) }
     @objc func disableHost() {
-        access = Access()
+        access.paused = true
+        pendingReceive = false
+        hostService.stop()
         saveAccess()
     }
-    func saveAccess() {
+    func persistAccess() {
         if !testMode, let data = try? JSONEncoder().encode(access) {
-            UserDefaults.standard.set(data, forKey: "accessV2")
+            UserDefaults.standard.set(data, forKey:"accessV3")
+            UserDefaults.standard.removeObject(forKey:"receiveAfterSetup")
         }
+    }
+    func saveAccess() {
+        pendingReceive = false
+        persistAccess()
         reconcileHost()
         renderHome()
     }
     func handleHost(_ d: [String: Any]) {
-        guard let op = d["op"] as? String, !testMode else { return }
-        if op == "host", d["value"] as? Bool == false {
-            disableHost()
-            return
-        }
+        guard let op = d["op"] as? String, !testMode, NSApp.isActive, window.isKeyWindow else { return }
+        if op == "host", d["value"] as? Bool == false { disableHost(); return }
         guard let me = inventory?.me, opening == nil, hostService.name == nil else { return }
         switch op {
         case "host":
             guard me.accessible, d["value"] as? Bool == true, d["id"] as? String == me.id else { return }
-            if !access.enabled(me) { access = Access(owner: me.account) }
+            if access.owner != me.account { access = Access(owner: me.account) }
+            access.paused = false
             saveAccess()
         case "sound":
             guard access.enabled(me), d["id"] as? String == me.id, let value = d["value"] as? Bool else { return }
             access.sound = value
-            saveAccess()
-        case "grant":
-            guard access.enabled(me), let id = d["id"] as? String,
-                let peer = inventory?.incoming.first(where: { $0.id == id }),
-                d["account"] as? String == peer.account,
-                let yes = d["value"] as? Bool
-            else { return }
-            if yes { access.guests.insert(peer.account) } else { access.guests.remove(peer.account) }
             saveAccess()
         case "screen": if access.enabled(me) { MacDesktop.requestScreen() }
         case "control": if access.enabled(me) { MacDesktop.requestControl() }
@@ -106,28 +189,26 @@ extension Client {
         }
     }
     func reconcileHost() {
-        guard !testMode else { return }
+        guard !testMode, !distribution.didClose else { return }
+        if pendingReceive, let me = inventory?.me, me.accessible, inventory?.running == true {
+            access = Access(owner: me.account)
+            pendingReceive = false
+            persistAccess()
+        }
         let allow =
             access.enabled(inventory?.me) && !distribution.installing && !sleeping && !screenLocked && destination == nil
             && opening == nil && MacDesktop.permitted
         hostService.reconcile(inventory, access: access, allowed: allow)
+        sharingNotice()
     }
     func hostModel() -> [String: Any] {
         let me = inventory?.me
         let enabled = access.enabled(me)
-        let observing = enabled && !testMode
-        let guests: [[String: Any]] = (inventory?.incoming ?? []).compactMap { peer in
-            guard let me, peer.user != me.user || peer.inboundOnly || peer.tagged || me.tagged else { return nil }
-            return [
-                "id": peer.id, "name": peer.name, "address": peer.address ?? "", "account": peer.account,
-                "checked": enabled && access.guests.contains(peer.account), "online": peer.online,
-            ]
-        }
         return [
-            "enabled": enabled, "sound": enabled && access.sound, "ready": hostService.running,
+            "enabled": enabled, "paused": access.paused && me?.account == access.owner, "sound": enabled && access.sound, "ready": hostService.running,
             "viewer": hostService.name ?? "",
-            "possible": me?.accessible == true, "screen": !observing || CGPreflightScreenCaptureAccess(),
-            "control": !observing || AXIsProcessTrusted(), "others": guests,
+            "possible": me?.accessible == true, "screen": testMode || CGPreflightScreenCaptureAccess(),
+            "control": testMode || AXIsProcessTrusted()
         ]
     }
     func startViewer(_ view: WKWebView) {

@@ -35,6 +35,7 @@ final class Client: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     var checks = [String: Network.Check]()
     var destination: Destination?
     var opening: String?
+    var openGeneration = 0
     var homeError = ""
     var loaded = false, loading = false
     var serial = 0
@@ -73,6 +74,15 @@ final class Client: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     var access = Access()
     var sleeping = false, screenLocked = false, viewerStarted = false
     var statusItem: NSStatusItem?
+    var pendingReceive = false
+    var aliases: [String:String] = [:]
+    var loginLaunch = false
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        guard !testMode, let event = NSAppleEventManager.shared().currentAppleEvent,
+            event.eventID == kAEOpenApplication else { return }
+        loginLaunch = event.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
+            || event.paramDescriptor(forKeyword:keyAELaunchedAsLogInItem)?.booleanValue == true
+    }
     var link: ViewerLink?
     #if TESTING
         var tester: Harness?
@@ -84,14 +94,14 @@ final class Client: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         app.controller = self
         setupMenu()
         window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 920, height: 654),
+            contentRect: NSRect(x: 0, y: 0, width: 754, height: 646),
             styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
         window.title = "Remote Rium"
-        window.contentMinSize = NSSize(width: 620, height: 456)
+        window.contentMinSize = NSSize(width: 445, height: 386)
         window.isReleasedWhenClosed = false
         window.delegate = self
-        window.appearance = NSAppearance(named: .darkAqua)
-        window.backgroundColor = NSColor(calibratedWhite: 0.07, alpha: 1)
+        window.appearance = NSAppearance(named:.darkAqua)
+        window.backgroundColor = NSColor(srgbRed:0.08,green:0.08,blue:0.11,alpha:1)
         window.acceptsMouseMovedEvents = true
         parent = window.contentView!
         let conf = WKWebViewConfiguration()
@@ -118,7 +128,9 @@ final class Client: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         #endif
         setupHosting()
         distribution.configure()
-        if CommandLine.arguments.contains("--background-open") {
+        if loginLaunch && MacDistribution.installed {
+            _ = app.setActivationPolicy(.accessory)
+        } else if CommandLine.arguments.contains("--background-open") {
             window.orderBack(nil)
         } else {
             window.makeKeyAndOrderFront(nil)
@@ -171,6 +183,10 @@ final class Client: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         NSApp.mainMenu = menu
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if window != nil { openWindow() }
+        return false
+    }
     func applicationWillResignActive(_ notification: Notification) {
         initialCommand = false
         detach()
@@ -190,6 +206,17 @@ final class Client: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
             finish("")
             return false
         }
+        if !testMode && !distribution.didClose && statusItem != nil && (MacDistribution.installed || !distribution.setup) {
+            if distribution.installing { return false }
+            openGeneration += 1
+            opening = nil
+            detach()
+            probeTask?.cancel()
+            sender.orderOut(nil)
+            _ = NSApp.setActivationPolicy(.accessory)
+            reconcileHost()
+            return false
+        }
         return true
     }
     func windowWillClose(_ notification: Notification) {
@@ -205,11 +232,16 @@ final class Client: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     @objc func asleep() {
         sleeping = true
         hostService.stop()
+        sharingNotice()
         if destination?.peer != nil { finish("이 Mac이 잠겨 원격 연결을 종료했습니다.") }
         initialCommand = false
         detach()
     }
     func stopNetwork() {
+        if let item = statusItem {
+            NSStatusBar.system.removeStatusItem(item)
+            statusItem = nil
+        }
         hostService.stopAndDrain()
         link?.stop()
         timer?.invalidate()
@@ -246,7 +278,8 @@ final class Client: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
             case "ready":
                 loaded = true
                 renderHome()
-            case "host", "grant", "screen", "control", "sound": handleHost(d)
+            case "host", "screen", "control", "sound": handleHost(d)
+            case "alias": rename(d)
             case "refresh": if opening == nil { refresh() }
             case "open": if let id = d["id"] as? String { openPeer(id) }
             case "lab": if opening == nil && hostService.name == nil { startSession(Destination(peer: nil)) }
@@ -271,6 +304,10 @@ final class Client: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
             default: break
             }
         } else if msg.webView === web, msg.name == "session", destination != nil, !closing {
+            if d["labDone"] as? Bool == true, destination?.lab == true, !input.active {
+                finish("")
+                return
+            }
             if d["detached"] as? Bool == true {
                 initialCommand = false
                 detach()
@@ -303,7 +340,7 @@ final class Client: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
             if inv.running {
                 state = "Tailscale 연결됨"
                 heading = "아직 연결할 컴퓨터가 없습니다"
-                detail = "상대 컴퓨터에서 Tailscale과 Remote Rium을 열고 원격 접속을 허용하세요. 같은 네트워크에 연결되면 여기에 나타납니다."
+                detail = "다른 컴퓨터에서 Tailscale과 Remote Rium을 열면 목록에 나타납니다."
                 if inv.sharees > 0 {
                     detail =
                         "이 컴퓨터를 공유받은 기기 \(inv.sharees)대는 반대 방향으로 접속할 수 없습니다. 대상 컴퓨터를 이쪽에 공유하거나 같은 Tailscale 네트워크에 연결하세요."
@@ -327,7 +364,8 @@ final class Client: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
                 !p.online
                 ? "오프라인" : !p.computer ? "온라인 · 원격 미지원" : !p.accessible ? "주소 확인 필요" : (check?.rawValue ?? "온라인")
             return [
-                "id": p.id, "name": p.name, "os": p.platform, "host": p.host ?? "",
+                "id": p.id, "name": p.name, "alias": alias(p) ?? "", "os": p.platform,
+                "host": p.hiddenName ? "" : (p.host ?? ""), "hiddenName": p.hiddenName,
                 "ips": p.ips, "online": p.online, "computer": p.computer,
                 "open": inv?.me?.route(to: p) != nil && hostService.name == nil,
                 "ok": !p.inboundOnly && p.online && check == .ready, "status": title, "inboundOnly":p.inboundOnly,
@@ -377,12 +415,13 @@ final class Client: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
                     {
                         self.finish("Tailscale 연결 또는 대상 기기 상태가 변경되어 접속을 종료했습니다.")
                     }
-                } else if self.destination == nil && inv.running {
+                } else if self.destination == nil && inv.running && self.window.isVisible && !self.window.isMiniaturized {
                     self.startChecks(inv, generation)
                 }
             case .failure(let e):
                 self.inventory = nil
                 self.hostService.stop()
+                self.sharingNotice()
                 self.homeError = e.localizedDescription
                 if self.destination?.peer != nil { self.finish("Tailscale 상태를 확인하지 못해 접속을 종료했습니다.") }
             }
@@ -417,6 +456,8 @@ final class Client: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
             let me = inventory?.me, let peer = inventory?.peers.first(where: { $0.id == id }),
             me.route(to: peer) != nil
         else { return }
+        openGeneration += 1
+        let request = openGeneration
         opening = id
         homeError = ""
         probeTask?.cancel()
@@ -429,7 +470,7 @@ final class Client: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
                 else { return (.denied, nil) }
                 return (try? Wire.dial(fresh, p, probe: false)) ?? (.unavailable, nil)
             }.value
-            guard let self, self.opening == id, self.destination == nil else {
+            guard let self, self.openGeneration == request, self.opening == id, self.destination == nil else {
                 result.1?.stop()
                 return
             }
@@ -439,7 +480,7 @@ final class Client: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
             else {
                 result.1?.stop()
                 self.checks[id] = result.0
-                self.homeError = peer.name + " · " + result.0.reason
+                self.homeError = self.label(peer) + " · " + result.0.reason
                 self.reconcileHost()
                 self.renderHome()
                 return

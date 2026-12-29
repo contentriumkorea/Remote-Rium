@@ -12,7 +12,7 @@ namespace RemoteRium;
 
 internal sealed partial class Client
 {
-    private bool setupComplete, showSetup, installing, automaticUpdates = true;
+    private bool showSetup, installing, automaticUpdates = true;
     private bool checkingUpdate, updateReady, updaterStarted, cleanedStage;
     private long due = Environment.TickCount64 + 8000;
     private readonly long cleanupAfter = Environment.TickCount64 + 3500;
@@ -34,12 +34,12 @@ internal sealed partial class Client
         string path = Path.Combine(AppDir, "preferences.json");
         string tmp = path + "." + Guid.NewGuid().ToString("N");
         File.WriteAllText(tmp, JsonSerializer.Serialize(new { lockPointer, extraButtons, autoCommand,
-            rightLang, f18Lang, capsLang, shiftLang, setupComplete, automaticUpdates }));
+            rightLang, f18Lang, capsLang, shiftLang, aliases, automaticUpdates }));
         File.Move(tmp, path, true);
     }
     private object SetupModel() => new
     {
-        show = showSetup, installed = Installation.Installed, idle = CanReplace,
+        show = showSetup, installed = Installation.Installed, idle = CanReplace, login = Installation.LoginItem,
         error = setupError, busy = installing, version = Installation.Version, tailscale = File.Exists(TrayPath)
     };
     private object UpdateModel() => new
@@ -55,7 +55,13 @@ internal sealed partial class Client
             case "reopenSetup": showSetup = true; setupError = ""; break;
             case "finishSetup":
                 showSetup = false;
-                if (Installation.Installed) { setupComplete = true; SavePreferences(); }
+                break;
+            case "launchAtLogin":
+                if (ContainsFocus && Installation.Installed)
+                {
+                    try { Installation.SetLogin(e.Flag("value")); setupError = ""; }
+                    catch { setupError = "시작 프로그램 폴더와 Windows의 시작 앱 설정을 확인하세요."; }
+                }
                 break;
             case "setupRefresh":
                 setupError = "";
@@ -65,7 +71,7 @@ internal sealed partial class Client
                 if (showSetup && CanReplace && !Installation.Installed && ContainsFocus) _ = InstallLocal();
                 break;
             case "startTailscale":
-                if (!showSetup || !ContainsFocus) break;
+                if (!ContainsFocus) break;
                 if (File.Exists(TrayPath)) Process.Start(new ProcessStartInfo(TrayPath) { UseShellExecute = false })?.Dispose();
                 else Process.Start(new ProcessStartInfo("https://tailscale.com/download/windows") { UseShellExecute = true })?.Dispose();
                 break;

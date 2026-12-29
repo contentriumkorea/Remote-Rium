@@ -41,7 +41,7 @@ const DOWN: u32 = 4;
 
 #[unsafe(no_mangle)]
 pub extern "C" fn rr_version() -> u32 {
-    4
+    5
 }
 
 // Family codes describe individual device addresses, never advertised subnet routes.
@@ -76,21 +76,12 @@ pub unsafe extern "C" fn rr_address(p: *const u8, n: u32) -> u32 {
     }
 }
 
-// A device's own stable ID and owner scope the local opt-in. Cross-user,
-// tagged, and inbound-only machines also require their own explicit grant.
+// The local switch applies to this installation's Tailscale identity.
+// Source, destination and current peer identity are checked by the native layer.
+// Only the enabled + verified pair is recognized. Old grant bits are invalid.
 #[unsafe(no_mangle)]
 pub extern "C" fn rr_authorize(owner: u64, other: u64, flags: u32) -> u32 {
-    let enabled = flags & 1 != 0;
-    let explicit = flags & 2 != 0;
-    let special = flags & 4 != 0;
-    let verified = flags & 8 != 0;
-    u32::from(
-        enabled
-            && verified
-            && owner != 0
-            && other != 0
-            && (explicit || (owner == other && !special)),
-    )
+    u32::from(flags == 9 && owner != 0 && other != 0)
 }
 
 // RR v2. The fixed 8 byte header precedes any allocation.

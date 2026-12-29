@@ -101,32 +101,33 @@ try {
   await send('Emulation.setDeviceMetricsOverride',{width:920,height:654,deviceScaleFactor:1,mobile:false});
   await page(read('Web/Home.html').replace('##RIUM_ART##',readFileSync('Web/Connection.jpg').toString('base64')),false);
   check((await js('queue[0].op'))==='ready','Windows home ready, no login');
-  const example={id:'t',name:'편집실 1',os:'Windows',computer:true,host:'edit.example.ts.net',ips:['100.80.32.11'],open:true,ok:true,online:true,status:'TailRemote 응답'};
+  const example={id:'t',name:'편집실 1',os:'Windows',computer:true,host:'edit.example.ts.net',ips:['100.80.32.11'],open:true,ok:true,online:true,status:'연결 가능'};
   const cards=Array.from({length:90},(_,i)=>({...example,id:'x'+i,name:'컴퓨터 '+i,host:'edit'+i+'.example.ts.net',ips:[]}));
   const model={devices:[example,...cards],running:true,network:'Tailscale 연결됨',self:{...example,id:'me',host:'local.example.ts.net'},lockPointer:false,extraButtons:true,rightLang:true,f18Lang:true,koreanReady:true};
-  const setupDemo={...model,setup:{show:true,installed:false,idle:true,version:"0.4.0",tailscale:true},
+  const setupDemo={...model,setup:{show:true,installed:false,idle:true,version:"0.5.0",tailscale:true},
     sharing:{possible:true,enabled:false},update:{ready:false,automatic:true,idle:true}};
   await js('window.fixture='+JSON.stringify(setupDemo)+';render(fixture);true');
   check(await js("$('setup').open && $('setupGo').textContent==='설치하고 시작' && getComputedStyle(document.querySelector('.hero')).backgroundImage.includes('base64,/9j/')"),'Windows installer loads bundled art');
   await js("$('setupGo').click()");await pump();
   check(homeSent.at(-1)?.op==='installApp'&&!homeSent.find(m=>m.op==='host'),'Install request does not enable hosting');
-  await js("fixture.setup.installed=true;render(fixture);true");
   await send('Emulation.setDeviceMetricsOverride',{width:538,height:408,deviceScaleFactor:1,mobile:false});
-  check(await js("$('setupGo').textContent==='이 PC에 접속 허용' && $('setup').scrollWidth<=$('setup').clientWidth && $('setupGo').getBoundingClientRect().bottom<=innerHeight"),'Windows setup actions fit small displays');
-  await js("$('setupAlt').click()");await pump();
-  check(await js("$('setupGo').textContent==='컴퓨터 목록 열기'")&&!homeSent.find(m=>m.op==='host'),'Windows viewer skips Mac privacy settings and inbound sharing');
-  await js("$('setupGo').click()");await pump();
-  check(homeSent.at(-1)?.op==='finishSetup','Onboarding finishes at the device list');
-  await js("render({...fixture,setup:{...fixture.setup,show:false},update:{automatic:true,ready:true,idle:false}});true");
+  check(await js("$('setup').scrollWidth<=$('setup').clientWidth && $('setupGo').getBoundingClientRect().bottom<=innerHeight && $('setupInfo').textContent.includes('공유')"),'Windows installer states the Tailscale access scope on a small display');
+  await js("fixture.setup.installed=true;fixture.sharing={...fixture.sharing,enabled:true,ready:true};render(fixture);true");
+  check(await js("!$('setup').open && !$('tips').open && $('count').innerText==='91' && $('receiveState').innerText.includes('접속 대기 중')"),'Installed Windows app opens the list with an accurate online count');
+  await js("$('help').click();$('login').click();true");await pump();
+  check(homeSent.at(-1)?.op==='launchAtLogin'&&homeSent.at(-1)?.value===true, 'User controls the Windows login item');
+  await js("$('updateTab').click();render({...fixture,setup:{...fixture.setup,show:false},update:{automatic:true,ready:true,idle:false}});true");
   check(await js("!$('setup').open && $('applyUpdate').disabled"),'Pending update is blocked while a connection is active');
   await js("$('automaticUpdates').click()");await pump();
   check(homeSent.at(-1)?.op==='automaticUpdates'&&homeSent.at(-1)?.value===false,'Automatic updates can be disabled');
-  await js("render(fixture);$('setupGo').click()");await pump();
-  check(homeSent.at(-1)?.op==='host'&&homeSent.at(-1)?.id==='me'&&homeSent.at(-1)?.value,'Hosting requires choosing the local machine explicitly');
+  await js("$('shareClose').click();render(fixture);$('shareButton').click();true");await pump();
+  check(homeSent.at(-1)?.op==='host'&&homeSent.at(-1)?.id==='me'&&!homeSent.at(-1)?.value,'The dashboard pauses receiving directly');
+  await js("render({...fixture,sharing:{...fixture.sharing,ready:false,enabled:false,paused:true}});$('shareButton').click();true");await pump();
+  check(homeSent.at(-1)?.op==='host'&&homeSent.at(-1)?.value===true,'The same host can resume a saved pause');
   await send('Emulation.setDeviceMetricsOverride',{width:920,height:654,deviceScaleFactor:1,mobile:false});
   await js('render('+JSON.stringify(model)+')');
   await js("render({...model,devices:[{...model.devices[0],inboundOnly:true,open:false}]});true");
-  check(await js("$('devices').firstChild.disabled&&$('devices').firstChild.textContent.includes('받기만 가능')&&!$('devices').querySelector('.cta')"),'Inbound-only peers are visible without a connection button');
+  check(await js("$('devices').querySelector('.device').disabled&&$('devices').firstChild.textContent.includes('수신 전용')&&!$('devices').querySelector('.cta')"),'Inbound-only peers are visible without a connection button');
   await js('render('+JSON.stringify(model)+')');
   check(await js('document.querySelectorAll("#devices .device").length===91 && document.querySelector("footer").getBoundingClientRect().bottom<=innerHeight'),'91-device list scrolls independently');
   await js('document.getElementById("query").value="https://edit.example.ts.net:7443/";filter();document.getElementById("query").focus()');
@@ -138,30 +139,34 @@ try {
     await key('Enter',13);
   }
   check(homeSent.filter(m=>m.op==='open').length===opened,'Unlisted addresses and credentials cannot open a peer');
-  for(const [width,height,deviceScaleFactor] of [[1920,1080,2],[1440,810,1.5],[620,456,1],[540,408,1.75]]){
+  for(const [width,height,deviceScaleFactor] of [[1920,1080,2],[1440,810,1.5],[620,456,1],[540,408,1.75],[445,386,1],[784,692,1.25],[1280,720,3],[3840,2160,1]]){
     await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor,mobile:false});
-    check(await js('document.documentElement.scrollWidth<=innerWidth && document.querySelector("header").getBoundingClientRect().width<=innerWidth'),'Responsive list '+width+' at '+deviceScaleFactor+'x')
+    check(await js('document.documentElement.scrollWidth<=innerWidth && document.querySelector("header").getBoundingClientRect().width<=innerWidth && document.querySelector("footer").getBoundingClientRect().bottom<=innerHeight+1'),'Responsive list '+width+' at '+deviceScaleFactor+'x')
   }
   await send('Emulation.setDeviceMetricsOverride',{width:920,height:654,deviceScaleFactor:1,mobile:false});
   const host={enabled:false,ready:false,viewer:'',possible:true,screen:true,control:true,others:[{id:'guest',account:'guest@88',name:'다른 계정',address:'100.88.42.10',online:true,checked:false}]};
   async function setSharing(m){await js('render({...model,sharing:'+JSON.stringify(m)+'})')}
   await setSharing(host);
   await js('$("query").value="";filter();$("shareButton").click()');
-  check(await js('$("share").open&&!$("hostToggle").checked&&$("guests").hidden'),'No incoming access until local opt-in');
+  check(await js('$("tips").open&&!$("hostToggle").checked&&!$("grants")'),'No incoming access until local opt-in');
   await js('$("hostToggle").click()');await pump();
   check(homeSent.at(-1)?.op==='host'&&homeSent.at(-1)?.value===true&&homeSent.at(-1)?.id==='me','Single owner-scoped host toggle');
   await setSharing({...host,enabled:true,ready:true});
   check(await js('!$("sound").checked'),'System sound is opt-in');
   await js('$("sound").click()');await pump();
   check(homeSent.at(-1)?.op==='sound'&&homeSent.at(-1)?.value===true,'Host controls playback audio');
-  await js('document.querySelector("#grants input")?.click()');await pump();
-  check(homeSent.at(-1)?.op==='grant'&&homeSent.at(-1)?.account==='guest@88','Guest approval scoped to device and owner');
-  await js('$("shareClose").click()');
+  check(await js('!$("grants")&&!$("guests")&&$("shareIntro").textContent.includes("별도 승인 없이")'), 'Tailscale scope is shown with no guest approval list');
+  await js('$("shareClose").click();document.querySelector(".more").click();$("aliasName").value="원격 PC";$("saveAlias").click();true');await pump();
+  check(homeSent.at(-1)?.op==='alias'&&homeSent.at(-1)?.id==='t'&&homeSent.at(-1)?.value==='원격 PC','Local alias targets the selected node only');
+  await js('render({...model,devices:[{...model.devices[0],alias:"원격 PC"}]});$("query").value="원격 PC";filter();$("query").focus()');
+  await key('Enter',13);
+  check(homeSent.at(-1)?.op==='open'&&homeSent.at(-1)?.id==='t','Alias search opens the unique machine');
+  await js('$("listButton").click()');
   await setSharing({...host,enabled:true,ready:true,viewer:'Test client'});
-  check(await js('!document.querySelector("#devices .device:not(:disabled)") && $("shareButton").innerText==="접속 차단"'),'Incoming connection visible, recursive sessions disabled');
+  check(await js('!document.querySelector("#devices .device:not(:disabled)") && $("shareButton").innerText==="연결 중지"'),'Incoming connection visible, recursive sessions disabled');
   await js('$("shareButton").click()');await pump();
   check(homeSent.at(-1)?.op==='host'&&homeSent.at(-1)?.value===false,'One click disables sharing');
-  await js('$("help").click();true');
+  await js('$("keyButton").click();true');
   check(await js('$("rightLang").checked && $("f18Lang").checked && !$("capsLang").checked && !$("shiftLang").checked && getComputedStyle($("controlAccess")).display==="none"'), 'Windows shows language defaults and hides Mac permissions');
   await js('$("shiftLang").click();true');await pump();
   check(homeSent.at(-1)?.op==='option'&&homeSent.at(-1)?.id==='shiftLang'&&homeSent.at(-1)?.value===true,'Windows keyboard preference sent to native settings');
@@ -193,6 +198,8 @@ try {
   await toggle();
   await hold(1490);
   check(await js('!Array.from(document.documentElement.children).some(x=>x.getAttribute("role")==="status")'),'Temporary notice removed');
+  await js("document.getElementById('backToList').click();true");await pump();
+  check(sent.some(m=>m.labDone===true),'Lab back button returns to the Windows list');
   await page(read('Tests/Loopback.html'));
   await pump();await toggle();
   check(!frames.at(-1) || frames.at(-1).kind==='end','No input before video is live');

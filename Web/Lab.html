@@ -2,30 +2,34 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'">
 <title>Remote Rium · 입력 테스트</title>
 <style>
-:root{color-scheme:dark;--ink:#f2f6f7;--muted:#a9b3b9;--on:#9ceacc;--b:#33383f}
+:root{color-scheme:dark;--ink:#f2f6f7;--muted:#b2afc3;--on:#bf9bff;--b:#3e374e}
 *{box-sizing:border-box}
-body{background:#111416;color:var(--ink);font:14px -apple-system,sans-serif;margin:0;user-select:none;-webkit-user-select:none}
+body{background:radial-gradient(ellipse at top left,#29213e,#121219 56%);color:var(--ink);font:14px -apple-system,sans-serif;margin:0;user-select:none;-webkit-user-select:none}
 #stage{min-height:100vh;padding:clamp(16px,3.5vw,40px);outline:none}
 main{max-width:1020px;margin:auto}
 h1{font-size:26px;letter-spacing:-.04em;margin:0 0 8px}
 p{color:var(--muted);line-height:1.55;word-break:keep-all;margin:0}
 header,.row{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
-small{color:var(--on);font-size:12px}
+small{color:#82ddeb;font-size:12px}
 .grid{margin:20px 0 14px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-section{border:1px solid var(--b);background:#191d20;padding:18px;border-radius:14px;min-width:0}
+section{border:1px solid var(--b);box-shadow:inset 1px 1px 1px #d0caff28,0 8px 18px -8px #000a;background:linear-gradient(148deg,#282635,#17171f 67%);padding:18px;border-radius:14px;min-width:0}
 h2{font-size:15px;margin:0}
 .keys{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}
-.key{border-radius:7px;border:1px solid #40464c;background:#22282c;padding:7px 9px;font:13px -apple-system;color:#cbd3d9;white-space:nowrap}
-.key.on{color:#13231f;background:var(--on);border-color:var(--on)}
+.key{border-radius:7px;border:1px solid #403c51;background:#282634;padding:7px 9px;font:13px -apple-system;color:#e9e6f1;white-space:nowrap}
+.key.on{color:#1f1137;background:linear-gradient(140deg,#e7d7ff,#ae80fc);border-color:var(--on);box-shadow:0 0 10px #ac82ff33}
 #pressed{font-size:17px;min-height:52px;overflow-wrap:anywhere;line-height:1.45;color:var(--on);padding-top:15px}
-#point{height:110px;position:relative;background:radial-gradient(#444a51 1px,transparent 1px) 0 0 / 13px 13px,#111518;margin:14px 0;border-radius:8px;overflow:hidden}
-#spot{position:absolute;top:50%;left:50%;background:var(--on);border-radius:20px;width:11px;height:11px;transform:translate(-50%,-50%);box-shadow:0 0 0 5px #8fffc522}
+#point{height:110px;position:relative;background:radial-gradient(#403d52 1px,transparent 1px) 0 0 / 13px 13px,#12111b;margin:14px 0;border-radius:8px;overflow:hidden}
+#spot{position:absolute;top:50%;left:50%;background:var(--on);border-radius:20px;width:11px;height:11px;transform:translate(-50%,-50%);box-shadow:0 0 0 5px #ac81fa38}
 .foot{border-top:1px solid var(--b);padding-top:14px;font-size:13px}
-output{display:block;color:var(--on);font:14px ui-monospace,monospace;margin:10px 0}
+output{display:block;color:#82ddeb;font:14px ui-monospace,monospace;margin:10px 0}
 @media(max-width:760px){.grid{gap:8px;margin-top:10px}section{padding:12px}.key{padding:5px 6px;font-size:11px}p{font-size:12px}#point{height:80px}h1{font-size:21px}}
+@media(max-width:595px){.grid{grid-template-columns:minmax(0,1fr)}#stage{padding:15px}#pressed{min-height:35px;padding-top:7px}#point{height:62px}}
+#backToList{font:600 13px -apple-system,"Segoe UI",sans-serif;cursor:pointer;padding:8px 12px;border-radius:16px;color:#d3baff;border:1px solid #4a405e;background:linear-gradient(150deg,#39304d,#231d33);box-shadow:0 3px 10px #0005}
+#backToList:hover{color:white;border-color:var(--on)}
+#backToList:focus-visible{outline:2px solid var(--on)}
 </style></head>
 <body id="rrLab"><div id="stage" tabindex="0"><main>
-<header><h1>입력 테스트</h1><small>이 컴퓨터에서만 작동 · 전송 및 기록 없음</small></header>
+<header><div class="row"><button id="backToList" type="button">‹ 기기 목록</button><h1>입력 테스트</h1></div><small>이 컴퓨터에서만 작동 · 전송 및 기록 없음</small></header>
 <p>Ctrl + Shift + I를 누른 후 여러 키와 버튼을 함께 누르세요. 손을 떼면 표시가 사라집니다.</p>
 <div class="grid"><section><div class="row"><h2>키보드</h2><small id="keysCount">0개</small></div>
 <div id="pressed">누른 키 없음</div><div class="keys" id="mod"></div><div class="keys" id="fn"></div><output id="caps">Caps Lock · —</output></section>

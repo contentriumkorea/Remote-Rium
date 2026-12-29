@@ -81,17 +81,11 @@ fn tailnet_addresses_are_device_scoped() {
     }
 }
 #[test]
-fn access_requires_verified_identity_and_local_consent() {
-    for bits in 0..16 {
+fn direct_access_requires_enabled_host_and_verified_identity() {
+    for bits in 0..32 {
         for owner in [0, 1, 2] {
             for guest in [0, 1, 2] {
-                assert_eq!(
-                    rr_authorize(owner, guest, bits) != 0,
-                    bits & 9 == 9
-                        && owner > 0
-                        && guest > 0
-                        && (bits & 2 == 2 || (owner == guest && bits & 4 == 0))
-                );
+                assert_eq!(rr_authorize(owner, guest, bits) != 0, bits == 9 && owner > 0 && guest > 0);
             }
         }
     }

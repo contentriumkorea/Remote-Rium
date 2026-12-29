@@ -15,12 +15,12 @@ for size in [16, 32, 128, 256, 512] {
         let plate = NSBezierPath(
             roundedRect: NSRect(x: 100, y: 100, width: 824, height: 824), xRadius: 188, yRadius: 188)
         NSGradient(
-            starting: NSColor(srgbRed: 0.19, green: 0.24, blue: 0.27, alpha: 1),
-            ending: NSColor(srgbRed: 0.035, green: 0.045, blue: 0.06, alpha: 1))!.draw(in: plate, angle: -60)
+            starting: NSColor(srgbRed: 0.28, green: 0.23, blue: 0.41, alpha: 1),
+            ending: NSColor(srgbRed: 0.055, green: 0.055, blue: 0.08, alpha: 1))!.draw(in: plate, angle: -60)
         NSColor(white: 1, alpha: 0.2).setStroke()
         plate.lineWidth = 6
         plate.stroke()
-        let mint = NSColor(srgbRed: 0.61, green: 0.94, blue: 0.81, alpha: 1)
+        let violet = NSColor(srgbRed: 0.76, green: 0.62, blue: 1.0, alpha: 1)
         let back = NSBezierPath(
             roundedRect: NSRect(x: 231, y: 407, width: 428, height: 310), xRadius: 56, yRadius: 56)
         NSColor(white: 0.95, alpha: 0.91).setStroke()
@@ -28,10 +28,10 @@ for size in [16, 32, 128, 256, 512] {
         back.stroke()
         let front = NSBezierPath(
             roundedRect: NSRect(x: 365, y: 279, width: 428, height: 310), xRadius: 56, yRadius: 56)
-        NSColor(srgbRed: 0.08, green: 0.13, blue: 0.15, alpha: 1).setFill()
+        NSColor(srgbRed: 0.13, green: 0.12, blue: 0.18, alpha: 1).setFill()
         front.fill()
         front.lineWidth = 46
-        mint.setStroke()
+        violet.setStroke()
         front.stroke()
         let arrow = NSBezierPath()
         arrow.move(to: NSPoint(x: 504, y: 366))

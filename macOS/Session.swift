@@ -37,7 +37,7 @@ extension Client {
         heartbeat = sessionStarted
         ready = false
         home.isHidden = true
-        window.title = "Remote Rium   ·   " + dest.name
+        window.title = "Remote Rium   ·   " + (dest.peer.map { label($0) } ?? dest.name)
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         config.mediaTypesRequiringUserActionForPlayback = []

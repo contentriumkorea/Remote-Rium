@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/contentriumkorea/Remote-Rium/releases/latest"><img src="Tests/Readme-version.svg" alt="Release v0.4.0"></a>
+  <a href="https://github.com/contentriumkorea/Remote-Rium/releases/latest"><img src="Tests/Readme-version.svg" alt="Release v0.5.0"></a>
   <a href="#운영체제별-설치와-업데이트"><img src="Tests/Readme-platforms.svg" alt="대상 환경은 macOS 13 이상과 Windows 11 x64"></a>
   <a href="LICENSE"><img src="Tests/Readme-license.svg" alt="MIT License"></a>
 </p>
@@ -33,9 +33,12 @@
   <a href="https://github.com/contentriumkorea/Remote-Rium/releases/latest/download/RemoteRium-Windows-x64.exe"><img src="Tests/Readme-windows.svg" width="290" alt="Windows 11 x64 다운로드 · 자체 서명 EXE"></a>
 </p>
 
-1. 두 컴퓨터에서 Remote Rium을 열고 **설치하고 시작**을 누르세요.
-2. 제어받을 컴퓨터에서는 **이 Mac에 접속 허용** 또는 **이 PC에 접속 허용**을 선택하세요. Mac은 화면 기록과 손쉬운 사용을 승인하세요.
-3. 다른 컴퓨터에서 **연결**을 누르세요. 원격 화면에서 **Ctrl + Shift + I**로 키보드와 마우스 제어를 켜고 끕니다.
+1. 양쪽에서 **설치하고 시작**을 누르세요. Mac에서 접속을 받으려면 **권한 설정**에서 화면 기록과 손쉬운 사용을 허용하세요.
+2. **접속 대기 중**인 컴퓨터를 목록에서 누르세요. 이름이나 Tailscale 주소를 입력하고 Enter를 눌러도 됩니다.
+3. 원격 화면에서 **Ctrl + Shift + I**로 커맨드 모드를 켜거나 끕니다.
+
+> [!IMPORTANT]
+> 설치 화면에서 수신을 시작하면 Tailscale을 통해 접근할 수 있는 **다른 계정과 공유 기기도 별도 승인 없이 화면을 보고 제어**할 수 있습니다. [접속 범위](SECURITY.md)를 먼저 확인하세요. 수신은 메뉴 막대나 작업 표시줄의 알림 영역에서 즉시 멈출 수 있습니다.
 
 **Windows 배포본은 테스트용 자체 서명입니다.** Windows에서 게시자 신뢰 경고가 표시될 수 있습니다. [파일 검증과 권한 안내 →](GUIDE.md)
 
@@ -43,33 +46,31 @@
 
 | 01 · 컴퓨터 목록 | 02 · 커맨드 모드 | 03 · 양방향 접속 |
 | :--- | :--- | :--- |
-| **기기 이름으로 찾기** | **한 번 눌러 제어하기** | **어느 쪽에서든 시작하기** |
-| Tailscale에 보이는 기기를 불러옵니다. 이름이나 주소를 입력해도 됩니다. | 단축키 하나로 제어 대상을 바꿉니다. 전환할 때 화면 상단에 ON 또는 OFF가 잠깐 나타납니다. | 두 앱에 보내기와 받기 기능이 모두 있습니다. 각 컴퓨터가 허용한 범위에서 연결합니다. |
+| **이름과 주소로 찾기** | **한 번 눌러 제어하기** | **어느 쪽에서든 시작하기** |
+| Tailscale에 연결된 기기를 불러옵니다. 알아보기 어려운 이름은 별칭을 붙여 구별하세요. | 단축키 하나로 제어 대상을 바꿉니다. 전환할 때 화면 상단에 ON 또는 OFF가 잠깐 나타납니다. | 창을 닫아도 메뉴 막대와 작업 표시줄에 남습니다. 아이콘 메뉴에서 바로 연결하세요. |
 
 ## 사용 모습
 
 <p align="center">
-  <img src="Tests/devices-0.4.0.png" alt="Mac과 Windows의 이름, 연결 가능 상태, 오프라인 상태를 보여 주는 Remote Rium 컴퓨터 목록" width="880">
+  <img src="Tests/devices-0.5.0.png" alt="Mac과 Windows의 이름, 연결 가능 상태, 오프라인 상태를 보여 주는 Remote Rium 컴퓨터 목록" width="880">
 </p>
 
-**접속할 컴퓨터와 이 컴퓨터의 원격 접속 허용 상태를 한 화면에서 확인합니다.**
-
-예시 기기를 넣어 촬영한 실제 앱 화면입니다. Tailscale에서 이 컴퓨터를 공유받기만 한 기기는 ‘받기만 가능’으로 표시됩니다.
+원 안의 숫자는 온라인 기기 수입니다. **연결 가능**한 컴퓨터를 누르면 접속합니다. **수신 전용**은 공유 방향 때문에 이쪽에서 먼저 연결할 수 없는 기기입니다. 화면에는 예시 기기를 사용했습니다.
 
 <details>
-<summary><strong>설치와 권한, 커맨드 모드 설정 보기</strong></summary>
+<summary><strong>설치와 권한, 키보드 설정 보기</strong></summary>
 
-### 첫 실행에서 접속 방향 선택
+### 설치하고 시작
 
-<img src="Tests/setup-0.4.0.png" width="800" alt="이 Mac에 원격 접속을 허용하거나 다른 컴퓨터에만 접속하는 선택 화면">
+<img src="Tests/install-0.5.0.png" width="750" alt="앱 설치 위치와 수신 범위 안내">
 
 ### Mac에서 필요한 권한 확인
 
-<img src="Tests/permission-0.4.0.png" width="800" alt="화면 기록 설정 열기와 재확인 안내">
+<img src="Tests/permission-0.5.0.png" width="750" alt="화면 기록과 손쉬운 사용 설정 열기">
 
-### 한영 전환과 자동 업데이트
+### 원격 한영 전환
 
-<img src="Tests/keyboard-0.4.0.png" width="800" alt="한영 전환 키, 커맨드 모드, 자동 업데이트 설정">
+<img src="Tests/keyboard-0.5.0.png" width="800" alt="한영 전환 키와 커맨드 모드 설정">
 
 </details>
 
@@ -87,7 +88,7 @@
 
 ```text
 노트북에서 편집실 PC를 제어하려면
-  편집실 PC에서 접속 허용 → 노트북 목록에서 ‘편집실 01’ 선택
+  편집실 PC에서 접속 대기 → 노트북에서 ‘편집실 01’ 선택
   Ctrl + Shift + I     커맨드 모드 ON
   오른쪽 Option / Alt   짧게 눌러 원격 한영 전환
   Ctrl + Shift + I     커맨드 모드 OFF
@@ -95,9 +96,9 @@
 
 ## 적용 범위와 제한
 
-- Tailscale의 접근 정책과 기기 공유 방향을 따릅니다. 다른 계정과 태그 기기는 받는 쪽에서 개별 허용하세요. 별도의 Remote Rium 서버나 계정은 필요하지 않습니다.
+- Tailscale의 접근 정책과 기기 공유 방향을 따릅니다. 연결할 상대와 방향은 [Tailscale 접근 정책](https://tailscale.com/docs/features/access-control)과 [기기 공유 설정](https://tailscale.com/docs/features/sharing)에서 관리합니다.
 - 잠금이 풀린 사용자 세션의 기본 디스플레이 한 대를 대상으로 합니다. 앱을 종료하면 연결도 끊깁니다.
-- 보안 화면, Ctrl + Alt + Delete, 일부 Fn·전용 버튼은 운영체제나 장치가 직접 처리합니다. [운영체제별 키 대응표](Tests/KeyboardMatrix-0.4.0.md)를 확인하세요.
+- 보안 화면, Ctrl + Alt + Delete, 일부 Fn·전용 버튼은 운영체제나 장치가 직접 처리합니다. [운영체제별 키 대응표](Tests/KeyboardMatrix-0.5.0.md)를 확인하세요.
 - Windows 실기와 다른 컴퓨터 사이의 장시간 원격 사용, MX Master 4·3S의 물리 버튼은 검증이 남아 있습니다.
 
 <details>
@@ -112,7 +113,7 @@ Rust 공통 코어와 Swift·.NET 양쪽의 키 입력, 통신, 권한 분기, �
 <details>
 <summary><strong>English overview</strong></summary>
 
-Remote Rium lets you choose a Tailscale device and control its desktop on macOS or Windows. Install it on both computers, allow incoming access on the host and select it from the viewer. Press **Ctrl + Shift + I** to toggle Command Mode. Remote Rium has no separate login or control server. The app follows Tailscale policy and host permissions.
+Remote Rium lets you choose a Tailscale device and control its desktop on macOS or Windows. Install it on both computers, grant macOS screen and accessibility permissions and select a device. When receiving is active, reachable Tailscale peers including other users and shared devices can control the desktop without per-device approval. Press **Ctrl + Shift + I** to toggle Command Mode. Remote Rium has no separate login or control server. The app follows Tailscale policy and host permissions.
 
 The universal Mac app is Developer ID signed and notarized. The Windows x64 build uses a self-signed test certificate and requires WebView2. Signed updates apply when disconnected. Physical Windows hardware, cross-device sessions and vendor-specific buttons still need testing.
 

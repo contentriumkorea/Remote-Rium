@@ -26,9 +26,9 @@
     if(!message) {
       message=document.createElement('div');
       message.setAttribute('role','status');
-      message.style.cssText='pointer-events:none;position:fixed;z-index:2147483647;top:22px;left:50%;transform:translateX(-50%);background:#111416ee;border-radius:20px;width:164px;height:36px;text-align:center;font:600 14px/36px "Segoe UI",sans-serif;';
+      message.style.cssText='pointer-events:none;position:fixed;z-index:2147483647;top:22px;left:50%;transform:translateX(-50%);background:#17151fec;border-radius:20px;width:164px;height:36px;text-align:center;font:600 14px/36px "Segoe UI",sans-serif;';
     }
-    message.style.color=on?'#a1edcf':'#fff';
+    message.style.color=on?'#cabbff':'#fff';
     message.textContent=on?'커맨드 모드 ON':'커맨드 모드 OFF';
     document.documentElement.appendChild(message);
     timer=setTimeout(()=>message.remove(),1350)

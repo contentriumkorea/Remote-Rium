@@ -22,6 +22,7 @@ internal static class Installation
     private static string Next => Path.Combine(Pending, "RemoteRium-Windows-x64.exe");
     private static string Manifest => Path.Combine(Pending, "RemoteRium-Update.json");
     private const string Registration = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\Contentrium.RemoteRium";
+    internal const string ReopenName = @"Local\Contentrium.RemoteRium.Reopen";
     private const string MutexName = @"Local\Contentrium.RemoteRium.Installed";
     private static bool Same(string a, string b) =>
         String.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase);
@@ -106,6 +107,14 @@ internal static class Installation
         Start(Target,"--just-installed");
     }
 
+    internal static bool LoginItem => Installed && File.Exists(Path.Combine(Environment.GetFolderPath(
+        Environment.SpecialFolder.Startup), "Remote Rium.lnk"));
+    internal static void SetLogin(bool enabled)
+    {
+        if (!Installed) return;
+        Shortcut(Environment.SpecialFolder.Startup, !enabled);
+        if (LoginItem != enabled) throw new IOException();
+    }
     private static void Shortcut(Environment.SpecialFolder location, bool remove)
     {
         var dir = Environment.GetFolderPath(location);
@@ -127,6 +136,7 @@ internal static class Installation
                 }
                 if (remove) return;
                 link.TargetPath = Target;
+                if (location == Environment.SpecialFolder.Startup) link.Arguments = "--background";
                 link.WorkingDirectory = Folder;
                 link.IconLocation = Target + ",0";
                 link.Description = "Remote Rium";
@@ -157,13 +167,16 @@ internal static class Installation
         if (!Installed) return 1;
         using var guard = Lock(out bool own);
         if (!own) throw new IOException();
-        if (MessageBox.Show("Remote Rium과 바로가기, 원격 접속 허용 내역을 제거할까요?\n입력 설정과 문서는 보존됩니다.",
+        if (MessageBox.Show("Remote Rium과 바로가기, 로그인 항목과 수신 설정을 제거할까요?\n입력 설정과 문서는 보존됩니다.",
             "Remote Rium 제거", MessageBoxButtons.OKCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.OK) return 0;
         SafeFolder();
         Regular(Target);
         ClearStage();
         Shortcut(Environment.SpecialFolder.DesktopDirectory, true);
         Shortcut(Environment.SpecialFolder.Programs, true);
+        Shortcut(Environment.SpecialFolder.Startup, true);
+        File.Delete(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Contentrium", "Remote Rium", "access-v3.json"));
         File.Delete(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "Contentrium", "Remote Rium", "access-v2.json"));
         // The command is constant except for a locally generated GUID. No filename supplied by the caller or the network is used.

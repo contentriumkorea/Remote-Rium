@@ -45,12 +45,11 @@ extension Interop {
         let wrong = try request(.connect, "not-this-host")
         check((try? wrong.receive([.accepted, .ready, .denied])) == nil, "Swift rejects mismatched destination")
         FixtureEnvironment.ip = "100.82.42.102"
-        let guest = try request(.probe)
+        let guest = try request(.connect)
         let answer = try guest.receive([.denied])
-        check(answer.0 == .denied && host.name == nil, "Swift unauthorized inbound-only peer denied before capture")
-        FixtureEnvironment.ip = "100.80.32.11"
+        check(answer.0 == .denied && host.name == nil, "Swift denies shared source without whois")
         FixtureEnvironment.identity = Data(
-            #"{"Node":{"StableID":"target","User":10,"Addresses":["100.80.32.11/32"]}}"#.utf8)
+            #"{"Node":{"StableID":"share","User":90,"Addresses":["100.82.42.102/32"]}}"#.utf8)
         let probe = try request(.probe)
         _ = try probe.receive([.ready])
         check(host.name == nil && !desktop.stopped, "Swift status probe creates no desktop")
@@ -62,7 +61,7 @@ extension Interop {
         try session.send(.input, Data(contentsOf: URL(fileURLWithPath: "Tests/events.json")))
         let busy = try request(.connect)
         _ = try busy.receive([.busy])
-        check(host.name == "편집실", "Swift blocks a second viewer and names the first")
+        check(host.name == "shared", "Swift accepts a verified different account directly and blocks a second viewer")
         _ = try session.receive([.picture])
         try session.send(.ack)
         _ = try session.receive([.picture])

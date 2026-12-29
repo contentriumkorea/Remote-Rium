@@ -85,7 +85,7 @@ internal static class Network
     internal static string Label(this Check result) => result switch
     {
         Check.Ready => "연결 가능",
-        Check.Denied => "허용 필요",
+        Check.Denied => "연결 확인",
         Check.Busy => "사용 중",
         Check.Missing => "준비 필요",
         Check.Unreachable => "응답 없음",
@@ -93,9 +93,9 @@ internal static class Network
     };
     internal static string Reason(this Check result) => result switch
     {
-        Check.Denied => "상대의 Remote Rium에서 이 컴퓨터를 허용해 주세요.",
+        Check.Denied => "양쪽의 Tailscale 연결과 Remote Rium 버전을 확인하세요.",
         Check.Busy => "다른 연결이 진행 중입니다. 종료 후 다시 시도하세요.",
         Check.Missing => "상대 컴퓨터의 화면 및 입력 권한과 Remote Rium 버전을 확인하세요.",
-        _ => "상대 컴퓨터에서 Remote Rium을 열고 ‘원격 접속 허용’을 켜세요. Tailscale 정책과 방화벽에서 TCP 47831 연결도 확인하세요."
+        _ => "상대 컴퓨터에서 Remote Rium이 접속 대기 중인지 확인하세요. Tailscale과 방화벽에서 TCP 47831로 연결할 수 있어야 합니다."
     };
 }

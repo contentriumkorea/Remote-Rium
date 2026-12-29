@@ -81,7 +81,7 @@ internal sealed partial class Client
         peer = selected;
         initialCommand = selected != null && Foreground && autoCommand;
         ready = false; locked = false; start = heartbeat = Environment.TickCount64;
-        Text = "Remote Rium   ·   " + (peer?.Name ?? "입력 테스트");
+        Text = "Remote Rium   ·   " + (peer == null ? "입력 테스트" : DisplayNameFor(peer));
         tag = Guid.NewGuid().ToString("N");
         var box = MakeView();
         session = box;
@@ -136,6 +136,7 @@ internal sealed partial class Client
                     frameResult?.TrySetResult(e.Flag("ok"));
                     break;
                 case "state":
+                    if (e.Flag("labDone") && peer == null && !input.Active) { Finish(""); return; }
                     if (e.Flag("viewer") && link != null) _ = ShowRemote(session, link);
                     if (e.Item("wire") is { ValueKind: JsonValueKind.Array } events && link != null &&
                         e.Number("commandID") == commandGeneration)

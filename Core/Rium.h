@@ -13,6 +13,7 @@ uint32_t rr_version(void);
 const char *rr_update_channel(void);
 uint32_t rr_update_decide(const uint8_t *payload, uint32_t size, const uint8_t *current, uint32_t length);
 uint32_t rr_address(const uint8_t *bytes, uint32_t length);
+/* flags = 1 for enabled on this node, 8 for a verified peer */
 uint32_t rr_authorize(uint64_t self_user, uint64_t peer_user, uint32_t flags);
 uint32_t rr_size_ok(uint32_t kind, uint32_t size);
 uint32_t rr_jpeg(const uint8_t *bytes, uint32_t length);

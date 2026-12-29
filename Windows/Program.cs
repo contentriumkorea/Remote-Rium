@@ -39,7 +39,10 @@ internal static class Program
             using var guard = Installation.Installed ? Installation.Lock(out own) : null;
             if (!own)
             {
-                MessageBox.Show("Remote Rium이 이미 열려 있습니다. 작업 표시줄에서 기존 창을 선택하세요.", "Remote Rium");
+                if (args.Contains("--background")) return 0;
+                if (EventWaitHandle.TryOpenExisting(Installation.ReopenName, out var wake))
+                { using (wake) wake.Set(); }
+                else MessageBox.Show("작업 표시줄의 Remote Rium 아이콘을 눌러 창을 여세요.", "Remote Rium");
                 return 0;
             }
             Application.Run(new Client());
@@ -70,6 +73,7 @@ internal sealed partial class Client : Form
     private bool rightLang = true, f18Lang = true, capsLang, shiftLang;
     private long last, heartbeat, start;
     private string error = "", tag = "", opening = "";
+    private int openGeneration;
     private bool Done => life.IsCancellationRequested || IsDisposed;
     private static readonly string AppDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Contentrium", "Remote Rium");
     private static string FileText(string name, string prefix = "Web.")
@@ -81,15 +85,18 @@ internal sealed partial class Client : Form
     internal Client()
     {
         AutoScaleMode = AutoScaleMode.Dpi;
-        Text = "Remote Rium"; BackColor = Color.FromArgb(16, 18, 20);
+        Text = "Remote Rium"; BackColor = Color.FromArgb(19, 18, 26);
         StartPosition = FormStartPosition.CenterScreen;
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-        ClientSize = new Size(940, 680); MinimumSize = new Size(555, 448);
+        ClientSize = new Size(764, 652); MinimumSize = new Size(462, 425);
         try
         {
             using var prefs = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppDir, "preferences.json")));
             automaticUpdates = prefs.RootElement.Item("automaticUpdates").ValueKind != JsonValueKind.False;
-            setupComplete = prefs.RootElement.Flag("setupComplete");
+            if (prefs.RootElement.Item("aliases") is { ValueKind: JsonValueKind.Object } stored)
+                foreach (var item in stored.EnumerateObject().Take(1024))
+                    if (item.Value.ValueKind == JsonValueKind.String && item.Value.GetString() is string value && value.Length > 0)
+                        aliases[item.Name] = Inventory.Clean(value);
             lockPointer = prefs.RootElement.Flag("lockPointer");
             autoCommand = prefs.RootElement.Flag("autoCommand");
             rightLang = prefs.RootElement.Item("rightLang").ValueKind != JsonValueKind.False;
@@ -99,9 +106,9 @@ internal sealed partial class Client : Form
             extraButtons = prefs.RootElement.Flag("extraButtons");
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { }
-        showSetup = !Installation.Installed || !setupComplete || Environment.GetCommandLineArgs().Contains("--just-installed");
-        Activated += (_, _) => { if (showSetup && loaded && !Done && !busy && opening == "" && !installing) _ = RefreshList(); };
-        var status = new Label { Text = "Remote Rium   ·   Tailscale 확인 중", ForeColor = Color.FromArgb(161, 237, 207), Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, Font = new Font("Segoe UI", 13) };
+        showSetup = !Installation.Installed;
+        Activated += (_, _) => { if (loaded && session == null && !Done && !busy && opening == "" && !installing) _ = RefreshList(); };
+        var status = new Label { Text = "Remote Rium   ·   Tailscale 확인 중", ForeColor = Color.FromArgb(194, 166, 255), Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, Font = new Font("Segoe UI", 13) };
         Controls.Add(status);
         home = MakeView();
         home.Visible = false;
@@ -117,6 +124,7 @@ internal sealed partial class Client : Form
                 home.CoreWebView2.ProcessFailed += (_, _) => { if (!Done) { loaded = false; status.Text = "목록을 열 수 없습니다. 앱을 다시 실행하세요."; home.Visible = false; } };
                 home.NavigateToString(HomeDocument());
                 SetupHosting();
+                if (Installation.Installed && Environment.GetCommandLineArgs().Contains("--background")) Hide();
                 tick.Tick += (_, _) => Tick();
                 tick.Start();
                 _ = RefreshList();
@@ -126,7 +134,7 @@ internal sealed partial class Client : Form
                 if (Done) return;
                 status.Text = "WebView2 런타임을 설치하거나 복구한 후 앱을 다시 실행하세요.";
                 var runtime = new Button { Text = "Microsoft WebView2 다운로드 페이지 열기", Dock = DockStyle.Bottom,
-                    Height = 48, BackColor = Color.FromArgb(161,237,207), ForeColor = Color.Black };
+                    Height = 48, BackColor = Color.FromArgb(194,166,255), ForeColor = Color.Black };
                 runtime.Click += (_, _) =>
                 {
                     try
@@ -145,8 +153,19 @@ internal sealed partial class Client : Form
         Resize += (_, _) => { if (WindowState == FormWindowState.Minimized) Detach(); };
         FormClosing += (_, e) =>
         {
-            if (session != null && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Finish(""); return; }
-            if (e.CloseReason == CloseReason.UserClosing && !updaterStarted) ApplyOnWindows(false);
+            if (e.CloseReason == CloseReason.UserClosing && !updaterStarted && !quitRequested && !installing)
+            {
+                if (session != null) { e.Cancel = true; Finish(""); return; }
+                if (sharing != null && (Installation.Installed || !showSetup))
+                {
+                    e.Cancel = true;
+                    openGeneration++;
+                    opening = "";
+                    Detach(); probes?.Cancel(); Hide(); Reconcile();
+                    return;
+                }
+            }
+            if (e.CloseReason == CloseReason.UserClosing && !updaterStarted && !installing) ApplyOnWindows(false);
             tick.Stop(); Detach(); probes?.Cancel(); life.Cancel(); StopHosting();
         };
         FormClosed += (_, _) => { StopKeyboard(); tick.Dispose(); };
@@ -155,7 +174,7 @@ internal sealed partial class Client : Form
     private static WebView2 MakeView() => new()
     {
         Dock = DockStyle.Fill,
-        DefaultBackgroundColor = Color.FromArgb(16, 18, 20),
+        DefaultBackgroundColor = Color.FromArgb(19, 18, 26),
         CreationProperties = new CoreWebView2CreationProperties
         {
             UserDataFolder = Path.Combine(AppDir, "WebView2"),
@@ -198,7 +217,8 @@ internal sealed partial class Client : Form
             {
                 case "ready": loaded = true; home.Visible = true; home.BringToFront(); home.Focus(); Render(); break;
                 case "refresh": if (opening == "") _ = RefreshList(); break;
-                case "host": case "grant": case "sound": HandleAccess(e); break;
+                case "host": case "sound": HandleAccess(e); break;
+                case "alias": RenamePeer(e); break;
                 case "open": if (opening == "") _ = Open(id); break;
                 case "lab": if (opening == "" && host.Viewer == "") _ = StartSession(null); break;
                 case "notices":
@@ -236,14 +256,14 @@ internal sealed partial class Client : Form
         bool running = inv?.Running == true;
         string network = running ? "Tailscale 연결됨" : inv == null && busy ? "Tailscale 확인 중" : "Tailscale 연결 필요";
         string heading = running ? "아직 연결할 컴퓨터가 없습니다" : busy ? "컴퓨터를 찾고 있습니다" : "Tailscale을 먼저 연결하세요";
-        string detail = running ? "상대 컴퓨터에서 Tailscale과 Remote Rium을 열고 원격 접속을 허용하세요. 같은 네트워크에 연결되면 여기에 나타납니다." :
+        string detail = running ? "다른 컴퓨터에서 Tailscale과 Remote Rium을 열면 목록에 나타납니다." :
             busy ? "Tailscale 기기 목록을 확인하고 있습니다." : "Tailscale 앱을 연결하면 목록이 자동으로 갱신됩니다.";
         if (inv is { Running: true, Sharees: > 0 }) detail = $"이 컴퓨터를 공유받은 기기 {inv.Sharees}대는 반대 방향으로 접속할 수 없습니다. 대상 컴퓨터를 이쪽에 공유하거나 같은 Tailscale 네트워크에 연결하세요.";
         object Card(Machine p)
         {
             Check check = checks.GetValueOrDefault(p.Id);
             string status = !p.Online ? "오프라인" : !p.Computer ? "온라인 · 원격 미지원" : !p.Accessible ? "주소 확인 필요" : check.Label();
-            return new { id = p.Id, name = p.Name, os = p.Os, host = p.Host, ips = p.IPs, online = p.Online, computer = p.Computer, open = inv?.Self?.Route(p) != null && host.Viewer == "", ok = !p.InboundOnly && p.Online && check == Check.Ready, inboundOnly = p.InboundOnly, status };
+            return new { id = p.Id, name = p.Name, alias = Alias(p) ?? "", os = p.Os, host = p.HiddenName ? "" : p.Host, hiddenName = p.HiddenName, ips = p.IPs, online = p.Online, computer = p.Computer, open = inv?.Self?.Route(p) != null && host.Viewer == "", ok = !p.InboundOnly && p.Online && check == Check.Ready, inboundOnly = p.InboundOnly, status };
         }
         var model = new
         {
@@ -290,6 +310,7 @@ internal sealed partial class Client : Form
             if (Done) return;
             var previous = inventory;
             inventory = inv;
+            if (access.Pending && inv.Running && inv.Self is Machine self && self.Accessible) SetAccess(new Access(self.Account));
             Reconcile();
             if (previous?.State != inv.State) error = "";
             if (peer != null)
@@ -300,7 +321,7 @@ internal sealed partial class Client : Form
             else if (session == null)
             {
                 checks.Clear();
-                if (inv.Running)
+                if (inv.Running && Visible && WindowState != FormWindowState.Minimized)
                 {
                     probes?.Dispose(); probes = CancellationTokenSource.CreateLinkedTokenSource(life.Token);
                     _ = CheckList(inv, probes.Token);
@@ -311,7 +332,7 @@ internal sealed partial class Client : Form
         {
             if (Done) return;
             inventory = null;
-            host.Stop();
+            host.Stop(); ShowSharing();
             error = ex is FileNotFoundException ? "Tailscale을 기본 경로에 설치해 주세요." : "Tailscale 상태를 확인하지 못했습니다. 연결 후 새로고침하세요.";
             if (peer != null) Finish(error);
         }
@@ -341,19 +362,21 @@ internal sealed partial class Client : Form
         var candidate = inventory?.Peers.FirstOrDefault(p => p.Id == id && p.CanOpen);
         if (candidate == null || inventory?.Self is not Machine me || me.Route(candidate) == null ||
             opening != "" || session != null || host.Viewer != "") return;
+        int generation = ++openGeneration;
         opening = id; error = ""; probes?.Cancel(); Reconcile(); Render();
         try
         {
             var fresh = await Network.Status(life.Token);
+            if (Done || generation != openGeneration || opening != id || !Visible) return;
             var current = fresh.Peers.FirstOrDefault(p => p.Matches(candidate) && p.CanOpen);
             if (current == null || !me.Matches(fresh.Self)) { error = "기기 상태가 바뀌었습니다. 목록을 새로고침해 주세요."; return; }
             var (result, wire) = await Wire.Dial(me, current, false, life.Token);
-            if (Done || session != null || screenLocked || asleep || !me.Matches(inventory?.Self) ||
+            if (Done || generation != openGeneration || opening != id || !Visible || session != null || screenLocked || asleep || !me.Matches(inventory?.Self) ||
                 inventory?.Peers.Any(p => p.Matches(current)) != true) { wire?.Dispose(); return; }
-            if (wire == null) { checks[id] = result; error = current.Name + " · " + result.Reason(); }
+            if (wire == null) { checks[id] = result; error = DisplayNameFor(current) + " · " + result.Reason(); }
             else { link = new ViewerLink(wire); await StartSession(current); }
         }
-        catch { error = Check.Unreachable.Reason(); }
-        finally { opening = ""; if (!Done) { Reconcile(); Render(); } }
+        catch { if (generation == openGeneration) error = Check.Unreachable.Reason(); }
+        finally { if (!Done && generation == openGeneration) { opening = ""; Reconcile(); Render(); } }
     }
 }

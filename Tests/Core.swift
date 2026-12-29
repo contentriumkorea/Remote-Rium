@@ -68,20 +68,26 @@ struct Verify {
                 && !Network.identity(guest, address: "100.82.42.102", data: identity),
             "Whois binds source, node ID and owner")
         var access = Access()
-        check(!access.allows(me, other, verified: true), "Sharing opt-in required")
+        check(!access.allows(me, other, verified: true), "Global pause disables all peers")
         access.owner = me.account
-        check(
-            access.allows(me, other, verified: true) && !access.allows(me, guest, verified: true),
-            "Same account only by default")
-        access.guests.insert(guest.account)
-        check(
-            access.allows(me, guest, verified: true) && !access.allows(me, guest, verified: false),
-            "Individual approval still requires peer verification")
-        var changed = guest
+        check(access.allows(me, other, verified: true) && access.allows(me, guest, verified: true),
+              "Verified Tailscale peers connect without a device grant")
+        var tagged = guest
+        tagged.tagged = true
+        check(access.allows(me, tagged, verified: true) && !access.allows(me, guest, verified: false),
+            "Tagged peer and verified incoming identity")
+        var changed = me
         changed.user = 26
-        check(
-            !access.allows(me, changed, verified: true) && !changed.matches(guest),
-            "Approval does not follow a changed account")
+        check(!access.allows(changed, guest, verified: true) && !changed.matches(me),
+              "Switching local identity stops the listener")
+        let redacted = raw.replacingOccurrences(of: #""DNSName": "shared.example.ts.net.""#,
+            with: #""HostName":"device-of-shared-to-user","DNSName":"""#)
+            .replacingOccurrences(of: #""Peer": {"#, with: #""User":{"90":{"DisplayName":"디자인팀"}},"Peer":{"#)
+        let hidden = try Inventory.decode(Data(redacted.utf8)).candidate("100.82.42.102")
+        check(hidden?.name == "디자인팀 · 42.102" && hidden?.hiddenName == true && hidden?.canOpen == false,
+            "Redacted name uses display name and address without creating a route")
+        let fallback = try Inventory.decode(Data(redacted.replacingOccurrences(of:"디자인팀", with:"test@example.com").utf8))
+        check(fallback.candidate("100.82.42.102")?.name == "공유 기기 · 42.102", "Hide login addresses in labels")
         check(
             Network.address("100.64.4.12") != nil && Network.address("fd7a:115c:a1e0::abcd:1") != nil
                 && Network.address("127.0.0.1") == nil && Network.address("0.0.0.0") == nil

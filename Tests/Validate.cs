@@ -91,11 +91,17 @@ var guest = inv.Candidate("100.82.42.102")!;
 Assert(inv.Peers.Contains(guest) && !guest.CanCheck && !me.Routes(guest).Any(),
     "Share recipients appear without a reverse route or probe");
 Assert(me.Routes(pc with { IPs = [.. pc.IPs, "fd7a:115c:a1e0::42"] }).Count() == 2, "Dual stack, no non-Tailscale route");
-var grant = new Access(me.Account, []);
+var grant = new Access(me.Account);
 Assert(me.Route(pc) == ("100.80.32.10", "100.80.32.11") && !guest.CanOpen, "Numeric addresses and one-way shares");
-Assert(!Access.Disabled.Allows(me, pc, true) && grant.Allows(me, pc, true) && !grant.Allows(me, guest, true), "Opt-in and same account checks");
-grant.Guests.Add(guest.Account);
-Assert(!grant.Allows(me, guest, false) && grant.Allows(me, guest, true) && !grant.Allows(me, guest with { User = 500 }, true), "Owner change invalidates guest permission");
+Assert(!Access.Disabled.Allows(me, pc, true) && grant.Allows(me, pc, true) && grant.Allows(me, guest, true), "Direct access for verified Tailscale peers");
+Assert(!grant.Allows(me, guest, false) && grant.Allows(me, guest with { Tagged = true }, true) &&
+    !grant.Allows(me with { User = 500 }, guest, true), "Verify identity and stop on local account change");
+var redacted = json.Replace("\"DNSName\": \"shared.example.ts.net.\"", "\"HostName\":\"device-of-shared-to-user\",\"DNSName\":\"\"")
+    .Replace("\"Peer\": {", "\"User\":{\"90\":{\"DisplayName\":\"디자인팀\"}},\"Peer\":{");
+Assert(Inventory.Parse(redacted).Candidate("100.82.42.102") is { Name: "디자인팀 · 42.102", HiddenName: true, CanOpen: false },
+    "Redacted name uses display name and IP, preserves share direction");
+Assert(Inventory.Parse(redacted.Replace("디자인팀", "test@example.com")).Candidate("100.82.42.102")?.Name == "공유 기기 · 42.102",
+    "Hide login addresses in labels");
 string identity = """{"Node":{"StableID":"target","User":10,"Addresses":["100.80.32.11/32"]}}""";
 Assert(Network.Identity(pc, "100.80.32.11", identity) && !Network.Identity(pc, "100.80.32.11", identity.Replace("/32", "/24")), "Verify owner, address and stable ID");
 Assert(Inventory.Parse(json.Replace("edit01.example.ts.net.", "", StringComparison.OrdinalIgnoreCase)).Peers[0].CanOpen, "No DNS requirement");
