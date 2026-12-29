@@ -20,7 +20,7 @@
 | [macOS 13 이상](https://github.com/contentriumkorea/Remote-Rium/releases/latest/download/RemoteRium-macOS.dmg) | DMG 창에서 왼쪽 앱을 오른쪽 **응용 프로그램**으로 드래그하세요. 복사 후 응용 프로그램의 **Remote Rium**을 엽니다. 기본 경로는 `/Applications/Remote Rium.app`이며 사용자 응용 프로그램 폴더도 지원합니다. |
 | [Windows 11 x64](https://github.com/contentriumkorea/Remote-Rium/releases/latest/download/RemoteRium-Windows-x64.exe) | EXE에서 **설치하고 시작**을 누르세요. `%LOCALAPPDATA%\Programs\Remote Rium`에 설치하고 바탕 화면과 시작 메뉴에 바로가기를 만듭니다. .NET을 포함하며 [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/#download)이 필요합니다. |
 
-![Mac 첫 실행 권한 확인과 수신 설정](Tests/install-0.7.0.png)
+![Mac 첫 실행 권한 확인과 수신 설정](Tests/install-0.7.1.png)
 
 DMG 안의 Mac 앱은 Developer ID 서명과 공증을 거쳤습니다. Windows 배포본은 자체 서명된 테스트 빌드이므로 게시자 경고가 나타날 수 있습니다. 보안 기능을 끄거나 신뢰할 수 있는 루트에 인증서를 추가할 필요가 없습니다. 파일이 예상과 다르면 실행하지 마세요.
 
@@ -70,7 +70,7 @@ Get-AuthenticodeSignature .\RemoteRium-Windows-x64.exe
 
 각 항목의 **허용하기**를 누르고 시스템 설정에서 Remote Rium을 켜세요. 앱으로 돌아오면 자동으로 다시 확인합니다. macOS가 재실행을 요구하면 **허용 후 앱 다시 열기**를 누르세요. 연결이 준비되면 **접속 대기 중**으로 바뀝니다.
 
-![Mac 수신 설정의 화면 및 입력 권한](Tests/permission-0.7.0.png)
+![Mac 수신 설정의 화면 및 입력 권한](Tests/permission-0.7.1.png)
 
 ### Windows에서 제어받기
 
@@ -89,7 +89,7 @@ Get-AuthenticodeSignature .\RemoteRium-Windows-x64.exe
 
 기기 옆 **…**에서 별칭을 지정할 수 있습니다. 이름을 비우고 저장하면 원래 표시로 돌아갑니다. Tailscale에서 실제 이름을 숨긴 경우에는 공유받은 사용자 표시 이름과 주소 일부를 사용하고, 사용자 이름도 없으면 **공유 기기**로 표시합니다. 별칭은 지금 사용하는 컴퓨터에만 저장합니다.
 
-![기기 이름과 연결 상태](Tests/devices-0.7.0.png)
+![기기 이름과 연결 상태](Tests/devices-0.7.1.png)
 
 ## 휴대폰에서 접속하기
 
@@ -99,12 +99,12 @@ Remote Rium 0.6.0 이상이 설치된 컴퓨터와 Tailscale을 연결한 휴대
 2. 휴대폰에서 QR 코드를 읽거나 **링크 복사**로 가져온 주소를 브라우저에 여세요. 주소를 북마크하면 다음에는 바로 열 수 있습니다.
 3. 컴퓨터 이름을 확인하고 **연결하기**를 누르세요. 링크를 미리 보거나 열기만 해서는 화면이나 소리가 전송되지 않습니다.
 
-![모바일 연결과 예시 QR 코드](Tests/link-0.7.0.png)
+![모바일 연결과 예시 QR 코드](Tests/link-0.7.1.png)
 
 <p align="center">
-  <img src="Tests/mobile-0.7.0.png" width="30%" alt="연결할 컴퓨터 확인">
-  <img src="Tests/mobile-session-0.7.0.png" width="30%" alt="테스트 화면과 터치 도구">
-  <img src="Tests/mobile-keyboard-0.7.0.png" width="30%" alt="문자 입력과 편집 키">
+  <img src="Tests/mobile-0.7.1.png" width="30%" alt="연결할 컴퓨터 확인">
+  <img src="Tests/mobile-session-0.7.1.png" width="30%" alt="테스트 화면과 터치 도구">
+  <img src="Tests/mobile-keyboard-0.7.1.png" width="30%" alt="문자 입력과 편집 키">
 </p>
 
 | 원하는 동작 | 휴대폰에서 |
@@ -139,11 +139,11 @@ Remote Rium 0.6.0 이상이 설치된 컴퓨터와 Tailscale을 연결한 휴대
 
 짧게 누르기는 0.28초 안에 단독으로 눌렀다 떼는 동작입니다. 오른쪽 Option·Alt나 F18을 길게 누르거나 해당 옵션을 끄면 원래 키를 보냅니다. 예를 들어 Windows에서 Alt + Tab을 누르면 원격 앱 전환을 요청합니다. 키보드가 오른쪽 Alt 자체를 한영 키로 보고하는 경우에는 전용 한영 키 규칙을 따릅니다.
 
-![원격 한영 전환의 기본 설정](Tests/keyboard-0.7.0.png)
+![원격 한영 전환의 기본 설정](Tests/keyboard-0.7.1.png)
 
 ## 시스템 단축키
 
-[키별 대응표](Tests/KeyboardMatrix-0.7.0.md)에서 접속하는 컴퓨터가 보낼 수 있는 키와 제어받는 컴퓨터가 처리할 수 있는 키를 확인할 수 있습니다. Windows의 Help와 숫자 패드 Clear도 원격 Mac으로 보냅니다. 반대로 Mac의 Fn과 방향키는 원격 Windows의 Home·End·Page Up·Page Down으로 변환합니다. Fn 단독, 원격 Mac의 F21–F24와 Print Screen 등에는 대응 키가 없습니다.
+[키별 대응표](Tests/KeyboardMatrix-0.7.1.md)에서 접속하는 컴퓨터가 보낼 수 있는 키와 제어받는 컴퓨터가 처리할 수 있는 키를 확인할 수 있습니다. Windows의 Help와 숫자 패드 Clear도 원격 Mac으로 보냅니다. 반대로 Mac의 Fn과 방향키는 원격 Windows의 Home·End·Page Up·Page Down으로 변환합니다. Fn 단독, 원격 Mac의 F21–F24와 Print Screen 등에는 대응 키가 없습니다.
 
 **원격 창에 포커스가 있고 커맨드 모드가 켜져 있을 때** 시스템 단축키를 보냅니다. Mac에서 접속할 때는 이쪽 Mac에서도 Remote Rium의 **손쉬운 사용** 권한을 확인하세요. 설정 화면에서 최근 연결의 단축키 경고가 보이면 안내에 따라 권한을 확인한 뒤 앱을 다시 여세요.
 
@@ -169,13 +169,13 @@ Command와 Windows 키, Option과 Alt가 서로 대응합니다. Control은 양�
 | 마우스 | 기본 5버튼, 동시 누름, 드래그, 두 축 휠을 처리합니다. `입력 설정`에서 포인터 고정과 앱이 수신한 버튼 6–10의 F13–F17 변환을 설정합니다. |
 | MX Master 4·3S | 엄지 휠과 부가 버튼은 운영체제가 넘겨주는 이벤트에 따라 달라집니다. 입력 테스트에 나타나지 않는 버튼은 사용 중인 Logitech 프로필에서 키 조합으로 할당해 확인합니다. 장치 자체의 햅틱, 휠 모드, 전용 제스처의 완전한 재현은 보장하지 않습니다. |
 
-![동시 키와 마우스 조합을 확인하는 입력 테스트](Tests/input-0.7.0.png)
+![동시 키와 마우스 조합을 확인하는 입력 테스트](Tests/input-0.7.1.png)
 
 ## 연결 상태별 확인 방법
 
 | 표시 | 확인할 점 |
 | --- | --- |
-| 화면만 보이고 입력되지 않음 | 접속하는 앱을 0.7.0 이상으로 업데이트하고 원격 창을 선택하세요. 수신하는 Mac에서는 손쉬운 사용을 확인하세요. |
+| 화면만 보이고 입력되지 않음 | 접속하는 앱을 0.7.1 이상으로 업데이트하고 원격 창을 선택하세요. 수신하는 Mac에서는 손쉬운 사용을 확인하세요. |
 | 연결 가능 | 기기 이름이나 화살표를 누르면 연결합니다. 동시에 한 사람만 제어할 수 있습니다. |
 | 온라인 | Tailscale에 연결된 상태입니다. 원격 앱이 실행 중인지 따로 확인합니다. 모바일 기기에는 연결 버튼이 없습니다. |
 | 수신 전용 | 이 컴퓨터를 상대 사용자에게 공유한 상태입니다. 반대 방향으로 접속하려면 상대 쪽에서도 컴퓨터를 공유하거나 같은 네트워크에서 양방향 접근을 허용해야 합니다. |

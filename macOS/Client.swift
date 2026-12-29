@@ -187,7 +187,9 @@ final class Client: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         menu.addItem(wr)
         NSApp.mainMenu = menu
     }
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    // AppKit can ask after orderOut even when windowShouldClose vetoed the close.
+    // Only an explicit quit, update or system termination ends the menu-bar host.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
     @objc func restoreInstalledWindow(_ note: Notification) {
         guard !testMode, !distribution.didClose, !sleeping, !screenLocked, !distribution.installing else { return }
         openWindow()
@@ -215,23 +217,30 @@ final class Client: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
             finish("")
             return false
         }
-        if !testMode && !distribution.didClose && statusItem != nil {
+        if !distribution.didClose && statusItem != nil {
             if distribution.installing { return false }
             openGeneration += 1
             opening = nil
             detach()
             probeTask?.cancel()
             sender.orderOut(nil)
-            _ = NSApp.setActivationPolicy(.accessory)
+            if !testMode { _ = NSApp.setActivationPolicy(.accessory) }
             reconcileHost()
             return false
         }
         return true
     }
     func windowWillClose(_ notification: Notification) {
+        // NSWindow.close() bypasses windowShouldClose. The retained window can
+        // reopen and only applicationWillTerminate should stop a listening host.
+        guard !distribution.didClose else { return }
+        if destination != nil { finish(""); return }
+        openGeneration += 1
+        opening = nil
+        probeTask?.cancel()
         detach()
-        closeDistribution()
-        stopNetwork()
+        if !testMode { _ = NSApp.setActivationPolicy(.accessory) }
+        reconcileHost()
     }
     func applicationWillTerminate(_ notification: Notification) {
         detach()

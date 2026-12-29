@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/contentriumkorea/Remote-Rium/releases/latest"><img src="Tests/Readme-version.svg" alt="Release v0.7.0"></a>
+  <a href="https://github.com/contentriumkorea/Remote-Rium/releases/latest"><img src="Tests/Readme-version.svg" alt="Release v0.7.1"></a>
   <a href="#운영체제별-설치와-업데이트"><img src="Tests/Readme-platforms.svg" alt="대상 환경은 macOS 13 이상과 Windows 11 x64"></a>
   <a href="LICENSE"><img src="Tests/Readme-license.svg" alt="MIT License"></a>
 </p>
@@ -52,7 +52,7 @@
 ## 사용 모습
 
 <p align="center">
-  <img src="Tests/devices-0.7.0.png" alt="Mac과 Windows의 이름, 연결 가능 상태, 오프라인 상태를 보여 주는 Remote Rium 컴퓨터 목록" width="880">
+  <img src="Tests/devices-0.7.1.png" alt="Mac과 Windows의 이름, 연결 가능 상태, 오프라인 상태를 보여 주는 Remote Rium 컴퓨터 목록" width="880">
 </p>
 
 연결할 컴퓨터의 **연결 ↗**을 누르세요. 접속할 수 있는 컴퓨터가 먼저 보입니다. **전체 · 온라인 · 연결 가능**으로 목록을 좁힐 수 있습니다. **수신 전용** 기기는 Tailscale 공유 방향 때문에 이쪽에서 먼저 연결할 수 없습니다. 모든 화면에는 예시 기기를 사용했습니다.
@@ -64,8 +64,8 @@
 3. 컴퓨터 이름을 확인하고 **연결하기**를 누르세요. 탭하면 클릭, 길게 누르면 오른쪽 클릭입니다. 두 손가락으로 스크롤하거나 확대할 수 있습니다.
 
 <p align="center">
-  <img src="Tests/link-0.7.0.png" width="63%" alt="컴퓨터에서 모바일 연결을 눌러 여는 예시 QR 코드와 접속 주소">
-  <img src="Tests/mobile-0.7.0.png" width="25%" alt="휴대폰의 컴퓨터 이름과 연결하기 버튼">
+  <img src="Tests/link-0.7.1.png" width="63%" alt="컴퓨터에서 모바일 연결을 눌러 여는 예시 QR 코드와 접속 주소">
+  <img src="Tests/mobile-0.7.1.png" width="25%" alt="휴대폰의 컴퓨터 이름과 연결하기 버튼">
 </p>
 
 휴대폰에는 Remote Rium을 설치할 필요가 없습니다. **커맨드 모드**는 양쪽 컴퓨터의 앱에서 사용하세요. 모바일에서는 터치와 화면 키보드로 제어합니다. [모바일 입력과 연결 문제 해결](GUIDE.md#휴대폰에서-접속하기)
@@ -77,15 +77,15 @@
 
 처음 설치할 때 수신과 로그인 시 실행을 각각 끌 수 있습니다. 다음 로그인부터 Mac은 메뉴 막대, Windows는 작업 표시줄 알림 영역에서 창을 열지 않고 시작합니다. **설정 → 일반**에서 언제든 변경할 수 있습니다. 업데이트는 이 두 설정을 유지합니다. 재생음은 예전 소리 설정과 관계없이 접속한 쪽에서 자동으로 들립니다. 마이크는 사용하지 않습니다.
 
-<img src="Tests/install-0.7.0.png" width="750" alt="수신과 로그인 시 백그라운드 실행이 기본으로 켜진 설치 화면">
+<img src="Tests/install-0.7.1.png" width="750" alt="수신과 로그인 시 백그라운드 실행이 기본으로 켜진 설치 화면">
 
 ### Mac에서 필요한 권한 확인
 
-<img src="Tests/permission-0.7.0.png" width="750" alt="화면 기록과 손쉬운 사용 설정 열기">
+<img src="Tests/permission-0.7.1.png" width="750" alt="화면 기록과 손쉬운 사용 설정 열기">
 
 ### 원격 한영 전환
 
-<img src="Tests/keyboard-0.7.0.png" width="800" alt="한영 전환 키와 커맨드 모드 설정">
+<img src="Tests/keyboard-0.7.1.png" width="800" alt="한영 전환 키와 커맨드 모드 설정">
 
 </details>
 
@@ -114,7 +114,7 @@
 
 - Tailscale의 접근 정책과 기기 공유 방향을 따릅니다. 연결할 상대와 방향은 [Tailscale 접근 정책](https://tailscale.com/docs/features/access-control)과 [기기 공유 설정](https://tailscale.com/docs/features/sharing)에서 관리합니다.
 - 기본 디스플레이 한 대를 가로세로 비율에 맞춰 최대 2560×1600으로 전송합니다. 16대9는 최대 2560×1440입니다. 잠금이 풀린 사용자 세션이 필요합니다. 앱을 종료하면 연결도 끊깁니다.
-- 보안 화면, Ctrl + Alt + Delete, 일부 Fn·전용 버튼은 운영체제나 장치가 직접 처리합니다. [운영체제별 키 대응표](Tests/KeyboardMatrix-0.7.0.md)를 확인하세요.
+- 보안 화면, Ctrl + Alt + Delete, 일부 Fn·전용 버튼은 운영체제나 장치가 직접 처리합니다. [운영체제별 키 대응표](Tests/KeyboardMatrix-0.7.1.md)를 확인하세요.
 - Windows와 휴대폰 실기, 다른 컴퓨터 사이의 장시간 원격 사용, MX Master 4·3S의 물리 버튼은 검증이 남아 있습니다.
 
 <details>

@@ -539,6 +539,24 @@ final class Harness {
         expect(
             !c.input.active && c.web == nil && !c.hostService.running,
             "Close cleans up without any external network listener")
+        expect(!c.applicationShouldTerminateAfterLastWindowClosed(NSApp),
+               "Closing the last window never requests termination of the menu-bar host")
+        let item = NSStatusBar.system.statusItem(withLength:0)
+        item.isVisible = false
+        c.statusItem = item
+        c.opening = "fixture"
+        let generation = c.openGeneration
+        c.window.performClose(nil)
+        try await wait(150)
+        expect(c.opening == nil && c.openGeneration > generation && !c.window.isVisible
+            && !c.distribution.didClose && c.statusItem === item,
+            "Closing the computer list cancels a pending dial and keeps the menu available")
+        c.window.close()
+        try await wait(150)
+        expect(!c.distribution.didClose && c.statusItem === item && c.window.delegate === c,
+               "A direct AppKit close keeps the window reusable and does not shut down distribution")
+        c.stopNetwork()
+        expect(c.statusItem == nil, "Explicit shutdown still removes the menu item")
         print("OK", tests, "WebKit checks")
         exit(0)
     }
