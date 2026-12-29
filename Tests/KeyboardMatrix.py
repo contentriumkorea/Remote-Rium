@@ -1,4 +1,6 @@
 """Compare native input adapters using synthetic key codes only. No desktop input."""
+import plistlib
+from pathlib import Path
 import subprocess
 import sys
 from collections import Counter
@@ -46,7 +48,8 @@ def main():
         return
     if sys.argv[3] != "--markdown":
         raise SystemExit("Unknown option")
-    print("""# Remote Rium 0.6.0 키 입력 대응표
+    version = plistlib.loads((Path(__file__).resolve().parents[1] / "macOS/Info.plist").read_bytes())["CFBundleShortVersionString"]
+    print("# Remote Rium " + version + """ 키 입력 대응표
 
 입력 코드 163개에 대해 공통 입력 상태와 두 운영체제의 이벤트 생성 코드를 검사했다. 보낼 수 있는 키는 앱의 키 표와 Windows 라우팅 코드로, 받을 수 있는 키는 합성 이벤트를 주입 직전까지 만들어 판정했다. 실제 키보드나 상대 컴퓨터에서 어떤 기능이 실행됐다는 뜻은 아니다.
 

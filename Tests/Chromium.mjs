@@ -104,10 +104,12 @@ try {
   const example={id:'t',name:'편집실 1',os:'Windows',computer:true,host:'edit.example.ts.net',ips:['100.80.32.11'],open:true,ok:true,online:true,status:'연결 가능'};
   const cards=Array.from({length:90},(_,i)=>({...example,id:'x'+i,name:'컴퓨터 '+i,host:'edit'+i+'.example.ts.net',ips:[]}));
   const model={devices:[example,...cards],running:true,network:'Tailscale 연결됨',self:{...example,id:'me',host:'local.example.ts.net'},lockPointer:false,extraButtons:true,rightLang:true,f18Lang:true,koreanReady:true};
-  const setupDemo={...model,setup:{show:true,installed:false,idle:true,version:"0.6.0",tailscale:true},
+  const setupDemo={...model,setup:{show:true,installed:false,idle:true,version:"0.7.0",tailscale:true},
     sharing:{possible:true,enabled:false},update:{ready:false,automatic:true,idle:true}};
   await js('window.fixture='+JSON.stringify(setupDemo)+';render(fixture);true');
   check(await js("$('setup').open && $('setupGo').textContent==='설치하고 시작' && getComputedStyle(document.querySelector('.hero')).backgroundImage.includes('base64,/9j/')"),'Windows installer loads bundled art');
+  await js("$('setupLater').click()");await pump();
+  check(homeSent.at(-1)?.op==='cancelInstall' && await js("$('setup').open && $('setupLater').textContent==='취소'"),'A downloaded EXE cannot proceed to a portable viewer');
   await js("$('setupGo').click()");await pump();
   check(homeSent.at(-1)?.op==='installApp'&&homeSent.at(-1).receive===true&&homeSent.at(-1).login===true&&
     !homeSent.find(m=>m.op==='host'),'Both options travel with the fresh install and never arm the portable copy');
@@ -116,7 +118,7 @@ try {
   await js("$('initialReceive').click();$('initialLogin').click();render(fixture);$('setupGo').click();true");await pump();
   check(homeSent.at(-1)?.receive===false&&homeSent.at(-1)?.login===true&&
     await js("$('setupInfo').textContent.includes('접속만')"),'Opt out of receiving while keeping login');
-  await js("$('initialLogin').click();$('setupGo').click();true");await pump();
+  await js("$('initialLogin').click();render(fixture);$('setupGo').click();true");await pump();
   check(homeSent.at(-1)?.receive===false&&homeSent.at(-1)?.login===false,'Both Windows install choices can be off');
   check(await js("render({...fixture,setup:{...fixture.setup,preserveSettings:true}});$('setupDefaults').hidden && $('setupText').textContent.includes('유지')"),
     'Windows setup preserves settings when upgrading');
@@ -278,13 +280,26 @@ try {
   check(await js('audioFixture.starts===1&&audioFixture.opened===1'),'Malformed and oversized audio are ignored');
   await js('packet(btoa(String.fromCharCode(0,32,0,0)))');
   check(await js('audioFixture.starts===2&&audioFixture.opened===1')&&!sent.slice(trace).some(m=>m.audio),'Playback continues without a reverse stream or command mode');
+  const basicStart=sent.length;
+  await mouse('mouseMoved',{x:460,y:327});
+  await mouse('mousePressed',{x:460,y:327,button:'left',buttons:1,clickCount:1});
+  await mouse('mouseMoved',{x:513,y:360,button:'left',buttons:1});
+  await mouse('mouseReleased',{x:513,y:360,button:'left',buttons:0});
+  await mouse('mouseWheel',{x:513,y:360,deltaX:4,deltaY:15});
+  await key('KeyA',65);await key('KeyA',65,false);
+  const basic=sent.slice(basicStart).flatMap(e=>e.wire||[]);
+  check(basic.map(e=>e.kind).join(' ')==='begin mousemove mousedown mousemove mouseup wheel keydown keyup'&&
+    basic[3].buttons===1&&basic.at(-1).code==='KeyA'&&basic[5].dy===15&&
+    await js('!document.querySelector("[role=status]")?.textContent?.includes("커맨드 모드")&&!document.pointerLockElement'),
+    'Hover, drag, scroll and typing before the first toggle, without a toast or lock');
+  const elevated=sent.length;
   await toggle();
   await key('ControlRight',17,true,2);await key('KeyC',67,true,2);
   await mouse('mousePressed',{x:300,y:12,button:'left',buttons:1,clickCount:1});
   await mouse('mouseReleased',{x:300,y:12,button:'left',buttons:0});
   await mouse('mousePressed',{x:459,y:327,button:'left',buttons:1,clickCount:1});
   await toggle();
-  const wire=sent.slice(trace).flatMap(m=>m.wire||[]);
+  const wire=sent.slice(elevated).flatMap(m=>m.wire||[]).filter((e,i)=>i||e.kind!=="end");
   check(wire.filter(e=>e.kind==='mousedown').length===1 && Math.abs(wire.find(e=>e.kind==='mousedown').y-.5)<.01,'Black bars ignored and click mapped to desktop centre');
   check(wire[0].kind==='begin'&&wire.at(-1).kind==='end'&&wire.some(e=>e.code==='ControlRight')&&wire.some(e=>e.code==='KeyC')&&!wire.some(e=>e.code==='KeyI'),'Only active session shortcuts go onto the native transport');
   assert.deepEqual(await js('errors'),[]);
@@ -296,6 +311,11 @@ try {
     await pump();
   };
   let mark=sent.length;
+  await mouse('mouseMoved',{x:460,y:327});await key('KeyB',66);await key('KeyB',66,false);
+  check(from(mark).map(e=>e.kind).join(' ')==='begin mousemove keydown keyup'&&
+    await js('document.documentElement.textContent.includes("커맨드 모드 OFF")'),
+    'Ordinary input resumes after OFF without claiming the keyboard or showing ON');
+  mark=sent.length;
   await toggle();
   await key('AltRight',165,true,1);await key('AltRight',165,false);
   await key('F18',129,true);await key('F18',129,false);

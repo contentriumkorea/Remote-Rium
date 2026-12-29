@@ -62,11 +62,20 @@ final class MacDesktop: NSObject, SharedDesktop, SCStreamOutput, SCStreamDelegat
                 }
                 let filter = SCContentFilter(display: screen, excludingWindows: [])
                 let c = Self.streamConfiguration()
-                let w = Double(CGDisplayPixelsWide(display))
-                let h = Double(CGDisplayPixelsHigh(display))
-                let scale = min(1, 1920 / max(w, h), 1080 / min(w, h))
-                c.width = max(2, Int(w * scale))
-                c.height = max(2, Int(h * scale))
+                // CGDisplayBounds is the input coordinate space, not the Retina bitmap.
+                var width = screen.width, height = screen.height
+                if #available(macOS 14.0, *) {
+                    width = Int((filter.contentRect.width * CGFloat(filter.pointPixelScale)).rounded())
+                    height = Int((filter.contentRect.height * CGFloat(filter.pointPixelScale)).rounded())
+                } else if let mode = CGDisplayCopyDisplayMode(display) {
+                    let rotated = (bounds.width < bounds.height) != (mode.pixelWidth < mode.pixelHeight)
+                    width = rotated ? mode.pixelHeight : mode.pixelWidth
+                    height = rotated ? mode.pixelWidth : mode.pixelHeight
+                }
+                let size = rr_capture_size(UInt32(clamping: width), UInt32(clamping: height))
+                guard size != 0 else { throw WireFailure.inaccessible }
+                c.width = Int(size >> 16)
+                c.height = Int(size & 0xffff)
                 c.pixelFormat = kCVPixelFormatType_32BGRA
                 c.queueDepth = 3
                 c.minimumFrameInterval = CMTime(value: 1, timescale: 30)
@@ -144,11 +153,15 @@ final class MacDesktop: NSObject, SharedDesktop, SCStreamOutput, SCStreamDelegat
         }
         guard let buffer else { return nil }
         let image = CIImage(cvPixelBuffer: buffer)
+        return try encode(image)
+    }
+    func encode(_ image: CIImage) throws -> Data {
         let quality = CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String)
-        guard let data = context.jpegRepresentation(of: image, colorSpace: color, options: [quality: 0.78]) else {
-            throw WireFailure.transport
+        for value in [0.93, 0.85, 0.74, 0.60, 0.45] {
+            if let data = context.jpegRepresentation(of: image, colorSpace: color, options: [quality: value]),
+               rr_size_ok(8, UInt32(clamping: data.count)) == 1 { return data }
         }
-        return data
+        throw WireFailure.transport
     }
     func perform(_ event: Frame) { pointer?.accept(event) }
     func stop() {

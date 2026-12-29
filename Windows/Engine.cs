@@ -24,6 +24,7 @@ internal static class Core
     [DllImport(Lib)] internal static extern uint rr_web_request(byte[] request, uint length, byte[] host, uint hostLength);
     [DllImport(Lib)] internal static extern uint rr_web_frame(uint first, uint marker, uint length);
     [DllImport(Lib)] internal static extern uint rr_size_ok(uint kind, uint size);
+    [DllImport(Lib)] internal static extern uint rr_capture_size(uint width, uint height);
     [DllImport(Lib)] internal static extern uint rr_jpeg(byte[] data, uint size);
     internal static string Address(string text)
     {
@@ -215,11 +216,11 @@ internal sealed class Input
     internal bool Active => Core.rr_active(state) != 0;
     internal uint Mods => Core.rr_mods(state);
     internal uint Buttons => Core.rr_mask(state);
-    internal object Begin(bool caps, bool locked, int languageKeys = 0, int commandID = 0)
+    internal object Begin(bool caps, bool locked, int languageKeys = 0, int commandID = 0, bool basic = false)
     {
         x = y = .5;
         Core.rr_begin(state, caps ? 1u : 0u);
-        return new { kind = "begin", @lock = locked, caps, languageKeys, commandID };
+        return new { kind = "begin", @lock = locked, caps, languageKeys, commandID, basic };
     }
     private object Key(string kind, uint id, bool repeat = false) => new { kind, code = Core.Codes[id], mods = Mods, repeat };
     private object Button(string kind, uint id, int clicks = 1) => new { kind, button = id - Core.Mouse, buttons = Buttons, mods = Mods, x, y, clicks };

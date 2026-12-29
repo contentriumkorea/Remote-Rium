@@ -53,10 +53,9 @@ internal sealed partial class Client
         if (installing || updaterStarted || Done) return;
         switch (e.Text("op"))
         {
-            case "reopenSetup": showSetup = true; setupError = ""; break;
-            case "finishSetup":
-                showSetup = false;
-                break;
+            case "cancelInstall":
+                if (!Installation.Installed && showSetup && ContainsFocus) Close();
+                return;
             case "launchAtLogin":
                 if (ContainsFocus && Installation.Installed)
                 {
@@ -116,7 +115,7 @@ internal sealed partial class Client
         {
             installing = false;
             setupError = "설치된 Remote Rium을 종료하고 저장 공간과 쓰기 권한을 확인한 뒤 다시 시도하세요.";
-            if (!Done) { Reconcile(); Render(); }
+            if (!Done) Render();
         }
     }
     private void TickDistribution(long now)

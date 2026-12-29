@@ -1,8 +1,26 @@
 import AppKit
 import Carbon
 import Foundation
+import Darwin
 
-/// The installer owns the choice. An update, a portable launch or a login launch
+enum MacInstance {
+    static let reopen = Notification.Name("com.contentrium.remoterium.reopen")
+    // The OS releases this directory lock on every exit, including a crash.
+    static func acquire(in parent:URL = FileManager.default.temporaryDirectory) -> Int32 {
+        let dir = parent.appendingPathComponent("com.contentrium.remoterium.instance", isDirectory:true)
+        if mkdir(dir.path, 0o700) != 0 && errno != EEXIST { return -2 }
+        let fd = open(dir.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard fd >= 0 else { return -2 }
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_uid == getuid() else { close(fd); return -2 }
+        if flock(fd, LOCK_EX | LOCK_NB) == 0 { return fd }
+        let busy = errno == EWOULDBLOCK
+        close(fd)
+        return busy ? -1 : -2
+    }
+}
+
+/// The first interactive launch owns the choice. Updates and login launches
 /// must never apply first-install defaults to an existing user.
 struct InstallPreferences: Equatable {
     var receive = true
@@ -13,13 +31,8 @@ struct InstallPreferences: Equatable {
         return Self(receive: receive, login: login)
     }
 
-    var arguments: [String] {
-        ["--just-installed"] + (receive ? ["--receive"] : []) + (login ? ["--login-at-start"] : [])
-    }
-
-    static func selection(_ args: [String], installed: Bool, configured: Bool) -> Self? {
-        guard installed, !configured, args.contains("--just-installed") else { return nil }
-        return Self(receive: args.contains("--receive"), login: args.contains("--login-at-start"))
+    static func offerDefaults(installed: Bool, automatic: Bool, configured: Bool) -> Bool {
+        installed && !automatic && !configured
     }
 
     static func knownUser(_ prefs: UserDefaults) -> Bool {

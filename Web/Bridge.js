@@ -298,7 +298,7 @@
   if(lab)$('backToList')?.addEventListener('click',()=>{
     if(!sending)status.postMessage({labDone:true})
   });
-  // A detached session is view-only. Keep the host toolbar usable while detached.
+  // Only the native adapter forwards trusted viewer events. Suppress duplicate DOM actions.
   const stop=e=>{e.preventDefault();e.stopImmediatePropagation()};
   for(const t of ['keydown','keyup','keypress','paste','copy','cut']){
     window.addEventListener(t,e=>{

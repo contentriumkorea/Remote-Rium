@@ -62,7 +62,7 @@ def download(name, title, detail, bg, fg):
 <text fill="{fg}" x="62" y="50" font-size="12.5" opacity=".84" font-weight="500">{detail}</text>""")
 
 
-download("mac", "macOS 다운로드", "Apple Silicon + Intel  ·  ZIP", violet, ink)
+download("mac", "macOS 다운로드", "Apple Silicon + Intel  ·  DMG", violet, ink)
 download("windows", "Windows 다운로드", "Windows 11 x64  ·  EXE", "#232233", light)
 picture("home", 260, 52, "콘텐츠리움 홈페이지 바로가기", f"""
 <rect width="260" height="52" rx="12" fill="#201d2c"/>

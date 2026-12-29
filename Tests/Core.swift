@@ -22,15 +22,24 @@ struct Verify {
             for login in [false,true] {
                 let selection = InstallPreferences(receive:receive,login:login)
                 let message: [String:Any] = ["receive":receive,"login":login]
-                check(InstallPreferences.parse(message) == selection &&
-                    InstallPreferences.selection(selection.arguments,installed:true,configured:false) == selection,
-                    "Mac installer choice receive=\(receive) login=\(login)")
+                check(InstallPreferences.parse(message) == selection, "Mac setup choice receive=\(receive) login=\(login)")
             }
         }
-        check(InstallPreferences.selection(install.arguments,installed:true,configured:true) == nil &&
-            InstallPreferences.selection(install.arguments,installed:false,configured:false) == nil &&
-            InstallPreferences.selection([],installed:true,configured:false) == nil,
-            "An update or non-installed Mac launch cannot re-enable disabled settings")
+        check(InstallPreferences.offerDefaults(installed:true,automatic:false,configured:false) &&
+            !InstallPreferences.offerDefaults(installed:false,automatic:false,configured:false) &&
+            !InstallPreferences.offerDefaults(installed:true,automatic:true,configured:false) &&
+            !InstallPreferences.offerDefaults(installed:true,automatic:false,configured:true),
+            "Only the first interactive installed Mac launch offers defaults")
+        let instanceParent = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:instanceParent, withIntermediateDirectories:false)
+        defer { try? FileManager.default.removeItem(at:instanceParent) }
+        let lock = MacInstance.acquire(in:instanceParent)
+        check(lock >= 0 && (0..<14).allSatisfy { _ in MacInstance.acquire(in:instanceParent) == -1 },
+              "Rapid launch attempts reuse one per-user process")
+        close(lock)
+        let restored = MacInstance.acquire(in:instanceParent)
+        check(restored >= 0, "An exited Mac process never strands an instance lock")
+        close(restored)
         let defaultsName = "RemoteRium.Test." + UUID().uuidString
         let defaults = UserDefaults(suiteName:defaultsName)!
         defer { defaults.removePersistentDomain(forName:defaultsName) }

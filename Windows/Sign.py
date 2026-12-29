@@ -28,6 +28,9 @@ def main():
     service='Remote Rium Windows signing'
     lookup=['/usr/bin/security','find-generic-password','-a',account,'-s',service]
     found=subprocess.run(lookup,capture_output=True)
+    # Never silently create a replacement identity when moving the project to another Mac.
+    if not pfx.exists() and sys.argv[3:] != ['--initialize-test-identity']:
+        raise SystemExit("Original Windows signing identity missing. Test identities require explicit initialization.")
     if found.returncode==44 and not pfx.exists():
         # The password is passed by a private pipe, never as a command-line argument.
         password=secrets.token_hex(36)

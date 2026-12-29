@@ -1,5 +1,6 @@
 using System;
 using System.Threading.Tasks;
+using System.Linq;
 using System.Windows.Forms;
 using System.Text.Json;
 using System.Collections.Generic;
@@ -13,23 +14,34 @@ internal sealed partial class Client
     private string closeReason = "";
     private readonly ActiveKeyboard keyboard = new();
     private int commandGeneration;
-    private bool shortcutFallback;
-    private bool CanCapture => !Done && !closing && !asleep && !screenLocked && ready &&
-        session is { Visible: true } && input.Active && Foreground && Environment.TickCount64 - heartbeat < 3000;
+    private bool shortcutFallback, commandMode;
+    private System.Drawing.Rectangle? listBounds;
+    private int LanguageKeys => (rightLang ? 1 : 0) | (f18Lang ? 2 : 0) | (capsLang ? 4 : 0) | (shiftLang ? 8 : 0);
+    private bool CanCapture => input.Active && CanDirectInput;
+    private bool CanDirectInput => !Done && !closing && !asleep && !screenLocked && ready &&
+        session is { Visible: true } && Foreground && Environment.TickCount64 - heartbeat < 3000;
     private void StopKeyboard()
     {
+        commandMode = false;
         ++commandGeneration;
         keyboard.Stop();
     }
     private void EnterCommand(bool caps, bool pointerLocked)
     {
-        if (input.Active || !Foreground || !ready || closing || session is null || asleep || screenLocked) return;
+        if (commandMode || !CanDirectInput) return;
+        if (input.Active)
+        {
+            // End any held ordinary keys before the new generation. Don't
+            // discard the pointer lock acquired by the user's toggle gesture.
+            SendEnd();
+            input.End();
+        }
         StopKeyboard();
+        commandMode = true;
         locked = pointerLocked;
         int generation = commandGeneration;
-        int languageKeys = (rightLang ? 1 : 0) | (f18Lang ? 2 : 0) | (capsLang ? 4 : 0) | (shiftLang ? 8 : 0);
-        var first = input.Begin(caps, locked, languageKeys, generation);
-        bool Allowed() => generation == commandGeneration && CanCapture;
+        var first = input.Begin(caps, locked, LanguageKeys, generation);
+        bool Allowed() => commandMode && generation == commandGeneration && CanCapture;
         shortcutFallback = !keyboard.Start(Handle, caps, Allowed, edge =>
         {
             // Return immediately to Windows. Never deliver callbacks queued by an earlier session.
@@ -76,9 +88,20 @@ internal sealed partial class Client
     }
     private async Task StartSession(Machine? selected)
     {
-        if (session != null || Done || closing) return;
+        if (!Installation.Installed || session != null || Done || closing) return;
         probes?.Cancel();
         peer = selected;
+        if (selected != null && WindowState == FormWindowState.Normal)
+        {
+            var area = Screen.FromControl(this).WorkingArea;
+            int width = Math.Min(area.Width, Math.Max(Width, (int)(area.Width * .94)));
+            int height = Math.Min(area.Height, Math.Max(Height, (int)(area.Height * .94)));
+            if (width > Width || height > Height)
+            {
+                listBounds = Bounds;
+                Bounds = new(area.X + (area.Width - width) / 2, area.Y + (area.Height - height) / 2, width, height);
+            }
+        }
         initialCommand = selected != null && Foreground && autoCommand;
         ready = false; locked = false; start = heartbeat = Environment.TickCount64;
         Text = "Remote Rium   ·   " + (peer == null ? "입력 테스트" : DisplayNameFor(peer));
@@ -141,7 +164,7 @@ internal sealed partial class Client
                     if (e.Item("wire") is { ValueKind: JsonValueKind.Array } events && link != null &&
                         e.Number("commandID") == commandGeneration)
                     {
-                        if (input.Active && ready && Foreground) link.Send(System.Text.Encoding.UTF8.GetBytes(events.GetRawText()));
+                        if (CanCapture) link.Send(System.Text.Encoding.UTF8.GetBytes(events.GetRawText()));
                         else if (events.GetArrayLength() == 1 && events[0].Text("kind") == "end") SendEnd();
                     }
                     if (e.Flag("detached")) { initialCommand = false; Detach(); }
@@ -163,12 +186,21 @@ internal sealed partial class Client
                 case "toggle":
                     uint flags = (uint)e.Number("mods");
                     if (Core.rr_hotkey(34, flags) == 0) return;
-                    if (input.Active || !Foreground || !ready) { Detach(); return; }
+                    if (commandMode || !CanDirectInput) { Detach(); return; }
                     EnterCommand((flags & 16) != 0, lockPointer && e.Flag("locked"));
                     break;
                 case "input":
-                    if (!input.Active || !ready) return;
-                    if (!Foreground) { Detach(); return; }
+                    if (!CanDirectInput) { if (input.Active) Detach(); return; }
+                    if (commandMode == e.Flag("basic")) return;
+                    if (!input.Active)
+                    {
+                        if (peer == null || link == null || !e.Flag("basic") ||
+                            e.Text("kind") is not ("mousemove" or "mousedown" or "wheel" or "keydown")) return;
+                        ++commandGeneration;
+                        locked = false;
+                        Send([input.Begin(Control.IsKeyLocked(Keys.CapsLock), false, LanguageKeys, commandGeneration, basic: true)]);
+                        if (!CanCapture) return;
+                    }
                     // Mapped native events are consumed before WebView2. Keep the DOM
                     // fallback for drivers whose virtual key is unknown to Win32.
                     var frame = input.Apply(e, extraButtons, locked);
@@ -208,6 +240,9 @@ internal sealed partial class Client
         frameResult?.TrySetResult(false); frameResult = null; link?.Dispose(); link = null;
         session = null; peer = null; closing = false; ready = false; initialCommand = false; tag = ""; opening = "";
         Controls.Remove(old); old.Dispose();
+        if (listBounds is { } original && WindowState == FormWindowState.Normal &&
+            Screen.AllScreens.Any(s => s.WorkingArea.IntersectsWith(original))) Bounds = original;
+        listBounds = null;
         Text = "Remote Rium"; home.Visible = true; home.BringToFront(); home.Focus();
         error = closeReason; Reconcile(); Render();
         if (!busy) _ = RefreshList();

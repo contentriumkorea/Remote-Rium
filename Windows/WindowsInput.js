@@ -4,7 +4,7 @@
   if (window !== window.top || !window.chrome?.webview) return;
   const view=window.chrome.webview, notify=view.postMessage.bind(view);
   const send=event=>notify({...event,tag:'##RIUM_TOKEN##'});
-  let accepting=false, toggling=false, ready=false, haveLock=false, deliver, display, audio, message, timer;
+  let accepting=false, command=false, toggling=false, ready=false, haveLock=false, deliver, display, audio, message, timer;
   const preferLock=!!##RIUM_LOCK##;
   const rrWindowsClient={
     status:{postMessage(m){
@@ -16,8 +16,12 @@
   };
   const stop=e=>{e.preventDefault();e.stopImmediatePropagation()};
   const awake=()=>document.hasFocus()&&!document.hidden;
+  // The lab remains opt-in. The live viewer accepts focused ordinary input as
+  // soon as the first picture is visible, including mouse movement before a press.
+  const directsInput=()=>ready&&awake()&&(accepting||document.body?.id==='rrPeer');
   function disarm(){
     accepting=false;
+    command=false;
     haveLock=false;
     if(document.pointerLockElement)document.exitPointerLock();
   }
@@ -39,7 +43,7 @@
       display(e.data.jpeg).then(ok=>send({op:'displayed',ok}));return
     }
     if(!deliver||!Array.isArray(e.data?.frames))return;
-    const frames=e.data.frames;
+    const frames=e.data.frames, wasCommand=command;
     const begins=frames.some(f=>f.kind==='begin'),ends=frames.some(f=>f.kind==='end');
     if(begins && !awake()){disarm();send({op:'state',detached:true});return}
     let live=false;
@@ -49,15 +53,16 @@
       if(!ends)send({op:'state',detached:true});
     }else if(begins){
       accepting=true;
+      command=!frames.find(f=>f.kind==='begin').basic;
       haveLock=!!document.pointerLockElement;
     }
-    if(begins&&live)toast(true);
-    if(ends){toast(false);send({op:'released'})}
+    if(begins&&live&&command)toast(true);
+    if(ends){if(wasCommand)toast(false);send({op:'released'})}
   });
   async function toggle(e) {
     const mods=(e.shiftKey?1:0)|(e.ctrlKey?2:0)|(e.altKey?4:0)|(e.metaKey?8:0)|
       (e.getModifierState('CapsLock')?16:0)|(e.getModifierState('Fn')?32:0);
-    if(!accepting && preferLock && ready && document.body.id!=='rrLab' && document.getElementById('stage')?.requestPointerLock){
+    if(!command && preferLock && ready && document.body.id!=='rrLab' && document.getElementById('stage')?.requestPointerLock){
       try{await document.getElementById('stage').requestPointerLock()}catch{}
     }
     if (!awake() || !ready) {disarm();return}
@@ -66,7 +71,7 @@
   // Canceling pointerdown suppresses Chromium's mousedown compatibility events.
   // Keep them available to this listener but out of the viewer's own pointer handlers.
   for(const t of ['pointerdown','pointermove','pointerup'])window.addEventListener(t,e=>{
-    if(!e.isTrusted||!accepting||!ready||!awake())return;
+    if(!e.isTrusted||!directsInput())return;
     if(t==='pointerdown' && e.pointerType==='mouse'){
       try{document.getElementById('stage')?.setPointerCapture(e.pointerId)}catch{}
     }
@@ -81,19 +86,19 @@
         else if(!toggling&&!e.repeat){toggling=true;void toggle(e)}
         return;
       }
-      if(!accepting || !ready)return;
+      if(!directsInput())return;
       stop(e);
       const code=e.key==='HangulMode'?'Lang1':e.key==='HanjaMode'?'Lang2':e.code;
-      if(code)send({op:'input',kind:type,code,repeat:e.repeat,caps:e.getModifierState('CapsLock')})
+      if(code)send({op:'input',basic:!command,kind:type,code,repeat:e.repeat,caps:e.getModifierState('CapsLock')})
     },true);
   }
   for(const type of ['mousedown','mouseup','mousemove','wheel']){
     window.addEventListener(type,e=>{
-      if(!e.isTrusted||!accepting||!ready||!awake())return;
+      if(!e.isTrusted||!directsInput())return;
       stop(e);
       const w=Math.max(innerWidth-1,1),h=Math.max(innerHeight-1,1);
       const unit=e.deltaMode===1?16:e.deltaMode===2?h:1;
-      send({op:'input',kind:type,x:e.clientX/w,y:e.clientY/h,rx:e.movementX/w,ry:e.movementY/h,
+      send({op:'input',basic:!command,kind:type,x:e.clientX/w,y:e.clientY/h,rx:e.movementX/w,ry:e.movementY/h,
             button:e.button,clicks:e.detail,dx:(e.deltaX||0)*unit,dy:(e.deltaY||0)*unit,
             pinch:type==='wheel'&&e.ctrlKey})
     },{capture:true,passive:false})

@@ -1,7 +1,8 @@
-// This executable has no screen capture or input poster. It uses the shipping wire format
+// Tests never start screen capture or post physical input. It uses the shipping wire format
 // and exchange logic with an in-memory desktop and a test-only loopback address.
 import AppKit
 import Carbon
+import CoreImage
 import Foundation
 
 final class TestDesktop: SharedDesktop {
@@ -131,6 +132,13 @@ enum Interop {
             }
             check(phoneEvents.count == 6,"Swift browser input rejects desktop modifiers, control characters and oversized text")
             phone.reset()
+            let high = CIImage(color:CIColor(red:0.08, green:0.16, blue:0.2))
+                .cropped(to:CGRect(x:0, y:0, width:2560, height:1600))
+            let quality = try MacDesktop().encode(high)
+            guard let decoded = NSBitmapImageRep(data:quality) else { throw WireFailure.protocolError }
+            check(decoded.pixelsWide == 2560 && decoded.pixelsHigh == 1600 &&
+                quality.withUnsafeBytes { rr_jpeg($0.bindMemory(to:UInt8.self).baseAddress,UInt32(quality.count)) } == 1,
+                "Full 2560 by 1600 capture encodes and decodes within the existing limits")
             let data = try fixture()
             try data.write(to: jpeg)
             check(

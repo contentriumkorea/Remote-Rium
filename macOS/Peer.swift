@@ -362,7 +362,7 @@ final class HostService {
     }
 }
 
-// A foreground viewer sends only input accepted by the command-mode state machine.
+// The same foreground input ledger handles ordinary input and command mode.
 final class ViewerLink {
     private let wire: Wire
     private let queue = DispatchQueue(label: "com.contentrium.remoterium.input", qos: .userInteractive)

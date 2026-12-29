@@ -1,18 +1,9 @@
 import AppKit
 
-// Optional command-line equivalent of the installer. It only creates a new installation.
-if Array(CommandLine.arguments.dropFirst()) == ["--install"] {
-    do {
-        guard !MacDistribution.installed,
-              !MacDistribution.directories.contains(where:{ FileManager.default.fileExists(
-                atPath:$0.appendingPathComponent(MacDistribution.name).path) }) else { throw UpdateIssue.changed }
-        let installed = try MacDistribution.installCopy()
-        guard installed.fresh else { throw UpdateIssue.changed }
-        try MacDistribution.signed(installed.app,version:MacDistribution.version,gatekeeper:true)
-        try MacDistribution.process("/usr/bin/open",["-g","-n",installed.app.path,"--args","--background-open"] + InstallPreferences().arguments)
-        print("Installed and launched Remote Rium \(MacDistribution.version)")
-        exit(0)
-    } catch { print("Installation unavailable. Check signing, existing apps and folder access."); exit(1) }
+// A disk image or a downloaded archive is never a working copy of the client.
+if CommandLine.arguments.contains("--install") {
+    print("Remote Rium을 응용 프로그램 폴더에 드래그한 뒤 설치한 앱을 여세요.")
+    exit(2)
 }
 // Read-only release self-test. Never accepts a destination path or installs a package.
 if CommandLine.arguments.dropFirst().first == "--verify-update" {
@@ -29,6 +20,24 @@ if CommandLine.arguments.dropFirst().first == "--verify-update" {
         exit(0)
     } catch { print("Rejected update"); exit(1) }
 }
+#if !TESTING
+    if !MacDistribution.installed {
+        if !CommandLine.arguments.dropFirst().contains(where: { $0.hasPrefix("--") }) {
+            _ = RemoteApplication.shared
+            _ = NSApp.setActivationPolicy(.regular)
+            NSApp.activate(ignoringOtherApps: true)
+            let alert = NSAlert()
+            alert.messageText = "Remote Rium을 응용 프로그램에 설치하세요"
+            alert.informativeText = "앱 아이콘을 응용 프로그램 폴더로 드래그하세요. 복사가 끝나면 그 폴더에서 Remote Rium을 여세요."
+            alert.addButton(withTitle: "확인")
+            alert.addButton(withTitle: "응용 프로그램 열기")
+            if alert.runModal() == .alertSecondButtonReturn {
+                NSWorkspace.shared.open(MacDistribution.directories[0])
+            }
+        }
+        exit(2)
+    }
+#endif
 if CommandLine.arguments.contains("--check") {
     Task.detached {
         do {
@@ -46,6 +55,26 @@ if CommandLine.arguments.contains("--check") {
     }
     dispatchMain()
 }
+#if !TESTING
+    // Launch Services reuses the app in normal use. Also serialize simultaneous
+    // launches (including two installed paths) without leaving a stale PID file.
+    let instanceLock = MacInstance.acquire()
+    if instanceLock == -1 {
+        if !CommandLine.arguments.contains("--background") {
+            DistributedNotificationCenter.default().postNotificationName(
+                MacInstance.reopen, object:nil, userInfo:nil, deliverImmediately:true)
+        }
+        exit(0)
+    }
+    if instanceLock < 0 {
+        _ = RemoteApplication.shared
+        let alert = NSAlert()
+        alert.messageText = "Remote Rium을 시작할 수 없습니다"
+        alert.informativeText = "사용자 임시 폴더에 쓰기 권한이 있는지 확인하세요."
+        if !CommandLine.arguments.contains("--background") { alert.runModal() }
+        exit(1)
+    }
+#endif
 let application = RemoteApplication.shared
 let client = Client()
 #if TESTING

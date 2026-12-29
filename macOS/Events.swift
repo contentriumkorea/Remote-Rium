@@ -4,7 +4,7 @@ import Carbon
 
 extension Client {
     func takeCommandKey(_ type: CGEventType, _ event: CGEvent) -> Bool {
-        guard input.active, ready, !closing, !sleeping, !screenLocked, destination != nil,
+        guard commandMode, input.active, ready, !closing, !sleeping, !screenLocked, destination != nil,
               web != nil, NSApp.isActive, window.isKeyWindow, window.attachedSheet == nil,
               NSWorkspace.shared.frontmostApplication?.processIdentifier == ProcessInfo.processInfo.processIdentifier,
               !IsSecureEventInputEnabled(), ProcessInfo.processInfo.systemUptime - heartbeat < 3 else {
@@ -50,24 +50,38 @@ extension Client {
     func consume(_ e: NSEvent) -> Bool {
         guard destination != nil, let w = web, !closing else { return false }
         #if TESTING
-            guard (testMode && destination?.lab == true) || (window.isKeyWindow && NSApp.isActive) else {
+            guard testMode || (window.isKeyWindow && NSApp.isActive) else {
                 return false
             }
         #else
             guard window.isKeyWindow, NSApp.isActive else { return false }
         #endif
         guard e.window == nil || e.window === window else { return false }
-        if e.type == .keyDown || e.type == .keyUp || e.type == .flagsChanged {
-            if !testMode && IsSecureEventInputEnabled() {
-                if input.active { detach() }
-                return false
-            }
-            return physicalKey(e.keyCode, e.type, e.modifierFlags, repeated: e.type == .keyDown && e.isARepeat)
+        guard ready, !sleeping, !screenLocked, window.attachedSheet == nil,
+              ProcessInfo.processInfo.systemUptime - heartbeat < 3,
+              testMode || !IsSecureEventInputEnabled() else {
+            if input.active { detach() }
+            return false
         }
-        guard input.active, ready else { return false }
+        if e.type == .keyDown || e.type == .keyUp || e.type == .flagsChanged {
+            let id = e.keyCode
+            if !commandMode && destination?.peer != nil && !heldLocal.contains(id) {
+                // Let the Mac handle window management and local app switching in ordinary mode.
+                if e.type != .flagsChanged, e.modifierFlags.contains(.command),
+                   [12, 13, 4, 46, 48, 49, 50].contains(id) || (id == 3 && e.modifierFlags.contains(.control)) {
+                    if input.active { detach() }
+                    return false
+                }
+                if !input.active && e.type != .keyUp && Physical.codes[id] != nil
+                    && Physical.hotkey(id, e.modifierFlags) == nil {
+                    beginOrdinaryInput(previousCaps: id == 57 ? !e.modifierFlags.contains(.capsLock) : nil)
+                }
+            }
+            return physicalKey(id, e.type, e.modifierFlags, repeated: e.type == .keyDown && e.isARepeat)
+        }
         switch e.type {
         case .systemDefined:
-            if e.subtype.rawValue == 8, let code = Physical.media[(e.data1 >> 16) & 65535] {
+            if commandMode && input.active, e.subtype.rawValue == 8, let code = Physical.media[(e.data1 >> 16) & 65535] {
                 let phase = (e.data1 >> 8) & 255
                 if phase == 10 || phase == 11 {
                     send(input.key(code, down: phase == 10, repeated: e.data1 & 1 != 0))
@@ -95,6 +109,8 @@ extension Client {
             }
             if input.buttons.isEmpty && extra.isEmpty { return false }
         }
+        if !input.active && !up { beginOrdinaryInput() }
+        guard input.active else { return false }
         let width = max(1, w.bounds.width - 1)
         let height = max(1, w.bounds.height - 1)
         var frames = [Frame]()

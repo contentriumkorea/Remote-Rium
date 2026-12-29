@@ -124,14 +124,15 @@ final class Harness {
               render({...demo,setup:{...demo.setup,show:true,...opts},sharing:{...demo.sharing,...share},...other});
               return $('setupTitle').textContent
             };
-            wizard({installed:false});
+            wizard({installed:true,directSetup:true},{screen:false,control:false});
             """)
         try await wait()
         let canInstall = try await c.home.evaluateJavaScript("""
-            $('setup').open&&$('setupGo').textContent==='설치하고 시작'&&
+            $('setup').open && !$('checklist').hidden && !$('setupScreen').disabled && !$('setupControl').disabled &&
+            $('setupTail').disabled && $('setupLater').hidden &&
             document.querySelector('#setup .hero') && getComputedStyle(document.querySelector('#setup .hero')).backgroundImage.includes('base64,/9j/')
             """)
-        expect(canInstall as? Bool == true, "Installer includes the embedded offline illustration")
+        expect(canInstall as? Bool == true, "First launch checks Tailscale and both Mac permissions with embedded illustration")
         try await snap(c.home, "install")
         let selected = try await c.home.evaluateJavaScript("""
             $('initialReceive').checked&&$('initialLogin').checked&&!$('setupDefaults').hidden&&
@@ -139,19 +140,20 @@ final class Harness {
             """)
         expect(selected as? Bool == true, "Fresh Mac setup discloses access with both options on")
         let retained = try await c.home.evaluateJavaScript("""
-            $('initialReceive').click(); wizard({installed:false});
-            !$('initialReceive').checked && $('initialLogin').checked && $('setupInfo').textContent.includes('접속만')
+            $('initialReceive').click(); wizard({installed:true,directSetup:true},{screen:false,control:false});
+            !$('initialReceive').checked && $('initialLogin').checked && $('setupScreen').parentElement.hidden && $('setupInfo').textContent.includes('접속만')
             """)
         expect(retained as? Bool == true, "Mac refresh preserves a viewer-only selection")
         let preserve = try await c.home.evaluateJavaScript("""
-            wizard({installed:false,preserveSettings:true});
-            $('setupDefaults').hidden && $('setupText').textContent.includes('유지')
+            wizard({installed:true,preserveSettings:true},{screen:true,control:false});
+            $('setupDefaults').hidden && $('setupInfo').textContent.includes('유지') &&
+            $('setupScreen').disabled && !$('setupControl').disabled
             """)
         expect(preserve as? Bool == true, "Mac installer explains settings preservation on upgrade")
         let finder = try await c.home.evaluateJavaScript("""
             render(demo);wizard({installed:true,directSetup:true});
             $('setup').open && $('initialReceive').checked && $('initialLogin').checked &&
-            $('setupGo').textContent==='이 설정으로 시작'
+            $('setupGo').textContent==='시작하기' && $('setupScreen').disabled && $('setupControl').disabled
             """)
         expect(finder as? Bool == true, "Finder copy offers the same visible defaults before enrollment")
         let pending = try await c.home.evaluateJavaScript("""
@@ -259,11 +261,19 @@ final class Harness {
             document.documentElement.scrollWidth <= innerWidth && document.querySelector('footer').getBoundingClientRect().bottom <= innerHeight + 1
             """)
         expect(minimum as? Bool == true, "Footer and search fit at minimum Mac window size")
+        let compact = try await c.home.evaluateJavaScript("""
+            wizard({installed:true,directSetup:true},{enabled:false,possible:true,screen:false,control:false},{trusted:false});
+            $('setup').scrollWidth <= $('setup').clientWidth && $('setupGo').getBoundingClientRect().bottom<=innerHeight &&
+            $('setup').scrollHeight <= $('setup').clientHeight+1
+            """)
+        try await snap(c.home,"setup-minimum")
+        expect(compact as? Bool == true, "First-run permissions and primary action fit 445 by 386")
         c.window.setContentSize(NSSize(width:620,height:456)); c.parent.layoutSubtreeIfNeeded()
         try await wait()
         let small = try await c.home.evaluateJavaScript("""
-            wizard({installed:false},{enabled:false,possible:true},{trusted:false});
-            $('setup').scrollWidth<=$('setup').clientWidth && $('setupGo').getBoundingClientRect().bottom<=innerHeight
+            wizard({installed:true,directSetup:true},{enabled:false,possible:true,screen:false,control:false},{trusted:false});
+            $('setup').scrollWidth<=$('setup').clientWidth &&
+            $('setupGo').getBoundingClientRect().bottom<=innerHeight && $('setup').scrollHeight <= $('setup').clientHeight+1
             """)
         expect(small as? Bool == true, "Onboarding primary action fits 620 by 456")
         try await wait()
@@ -366,6 +376,14 @@ final class Harness {
         c.startSession(Destination(peer: peers[0]))
         try await wait(550)
         guard let remote = c.web else { throw LookupError.invalid }
+        func pointer(_ type: NSEvent.EventType, x: Double = 0.5, y: Double = 0.5) -> Bool {
+            let p = remote.convert(NSPoint(x: remote.bounds.width*x, y: remote.bounds.height*y), to:nil)
+            let event = NSEvent.mouseEvent(with:type, location:p, modifierFlags:[], timestamp:0,
+                windowNumber:c.window.windowNumber, context:nil, eventNumber:1, clickCount:1, pressure:0)!
+            return c.consume(event)
+        }
+        expect(!pointer(.mouseMoved) && !key(0, .keyDown, []) && !c.input.active,
+               "No ordinary key or pointer before a picture")
         let before = try await remote.evaluateJavaScript("document.getElementById('connection').hidden")
         expect(!c.ready && before as? Bool == false, "No command mode before a remote image")
         let image = NSBitmapImageRep(
@@ -402,8 +420,6 @@ final class Harness {
             """, arguments: [:], in: nil, contentWorld: .defaultClient)
         expect(automatic as? Bool == true && !c.input.active,
                "WKWebView schedules host stereo on the first picture without user input or command mode")
-        c.toggle()
-        try await wait()
         func sequence(_ list: [Frame]) -> [String] {
             list.map { frame in
                 (frame["kind"] as? String ?? "") + ((frame["code"] as? String).map { " " + $0 } ?? "")
@@ -417,6 +433,32 @@ final class Harness {
             tap(code)
             c.send(c.input.key(modifier, down: false))
         }
+        let firstLock = wireEvents.count
+        expect(key(57,.flagsChanged,[.capsLock]) && key(57,.flagsChanged,[]), "First ordinary Caps Lock edge captured")
+        try await wait()
+        expect(sequence(Array(wireEvents.dropFirst(firstLock))) ==
+               ["begin","keydown CapsLock","keyup CapsLock","keydown CapsLock","keyup CapsLock"],
+               "Initial ordinary Caps Lock changes are complete")
+        c.detach()
+        try await wait()
+        let basicStart = wireEvents.count
+        expect(pointer(.mouseMoved, x:0.37) && pointer(.leftMouseDown) &&
+            pointer(.leftMouseDragged, x:0.62) && pointer(.leftMouseUp, x:0.62) &&
+            key(0, .keyDown, []) && key(0, .keyUp, []),
+            "First hover, drag, click and key are accepted without a shortcut")
+        try await wait()
+        let ordinary = Array(wireEvents.dropFirst(basicStart))
+        expect(sequence(ordinary) == ["begin","mousemove","mousedown","mousemove","mouseup","keydown KeyA","keyup KeyA"]
+            && abs((ordinary[1]["x"] as? Double ?? 0) - 0.37) < 0.01
+            && !c.commandMode && !c.capture.mouseLocked && c.toast?.isHidden == true,
+            "Ordinary input reaches the remote wire silently in order")
+        expect(!key(13, .keyDown, [.command]) && !c.input.active,
+               "Ordinary mode leaves the local close-window shortcut alone")
+        try await wait()
+        expect(pointer(.mouseMoved), "Hover resumes after a detached ordinary stream")
+        try await wait()
+        expect(key() && key(34, .keyUp) && c.commandMode, "One toggle upgrades ordinary input to command mode")
+        try await wait()
         let start = wireEvents.count
         _ = c.physicalKey(61, .flagsChanged, [.option], repeated: false)
         _ = c.physicalKey(61, .flagsChanged, [], repeated: false)
@@ -484,6 +526,14 @@ final class Harness {
         expect(
             abs((clicks.first?["y"] as? Double ?? 0) - 0.5) < 0.005 && clicks.first?["button"] as? Int == 4,
             "Native session applies letterbox geometry")
+        let resumed = wireEvents.count
+        expect(pointer(.mouseMoved) && key(11,.keyDown,[]) && key(11,.keyUp,[]) && !c.commandMode,
+               "OFF immediately restores ordinary control")
+        try await wait()
+        expect(sequence(Array(wireEvents.dropFirst(resumed))) == ["begin","mousemove","keydown KeyB","keyup KeyB"],
+               "OFF no longer leaves a live session view-only")
+        c.windowDidResignKey(Notification(name:NSWindow.didResignKeyNotification))
+        expect(!c.input.active && !c.commandMode && c.input.buttons.isEmpty, "Ordinary focus loss releases the ledger")
         c.finish("")
         try await wait(520)
         expect(

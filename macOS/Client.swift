@@ -46,6 +46,8 @@ final class Client: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     var sessionStarted = ProcessInfo.processInfo.systemUptime
     var ready = false
     var initialCommand = false
+    var commandMode = false
+    var listFrame: NSRect?
     var input = InputState()
     let capture = LocalCapture()
     static let languageOptions = ["rightLang", "f18Lang", "capsLang", "shiftLang"]
@@ -127,8 +129,10 @@ final class Client: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
             loginEvent:loginLaunch || InstallPreferences.loginEvent(NSAppleEventManager.shared().currentAppleEvent),
             args:CommandLine.arguments)
         distribution.configure()
-        configureFirstLaunch()
         setupHosting()
+        configureFirstLaunch()
+        DistributedNotificationCenter.default().addObserver(
+            self, selector: #selector(restoreInstalledWindow(_:)), name: MacInstance.reopen, object: nil)
         if !loginLaunch {
             _ = app.setActivationPolicy(.regular)
             if CommandLine.arguments.contains("--background-open") { window.orderBack(nil) }
@@ -184,6 +188,10 @@ final class Client: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         NSApp.mainMenu = menu
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    @objc func restoreInstalledWindow(_ note: Notification) {
+        guard !testMode, !distribution.didClose, !sleeping, !screenLocked, !distribution.installing else { return }
+        openWindow()
+    }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if window != nil { openWindow() }
         return false
@@ -207,7 +215,7 @@ final class Client: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
             finish("")
             return false
         }
-        if !testMode && !distribution.didClose && statusItem != nil && (MacDistribution.installed || !distribution.setup) {
+        if !testMode && !distribution.didClose && statusItem != nil {
             if distribution.installing { return false }
             openGeneration += 1
             opening = nil
@@ -274,7 +282,7 @@ final class Client: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         guard msg.frameInfo.isMainFrame, let d = msg.body as? [String: Any] else { return }
         if msg.webView === home, msg.name == "home", destination == nil, let op = d["op"] as? String {
             if distributionMessage(op, d) { return }
-            guard !distribution.installing else { return }
+            guard !distribution.installing, !distribution.setup || op == "ready" else { return }
             switch op {
             case "ready":
                 loaded = true

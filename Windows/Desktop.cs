@@ -47,7 +47,13 @@ internal sealed class WindowsDesktop : ISharedDesktop
     private Graphics? capture, resize;
     private WindowsPointer? pointer;
     private readonly ImageCodecInfo codec = ImageCodecInfo.GetImageEncoders().Single(i => i.FormatID == ImageFormat.Jpeg.Guid);
-    private readonly EncoderParameters parameters = new(1);
+    private static EncoderParameters Compression(long quality)
+    {
+        var parameters = new EncoderParameters(1);
+        parameters.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, quality);
+        return parameters;
+    }
+    private readonly EncoderParameters[] encoders = [Compression(93), Compression(85), Compression(74), Compression(60), Compression(45)];
     private readonly MemoryStream jpg = new();
     private byte[]? previous;
     private long previousUpdate;
@@ -62,17 +68,19 @@ internal sealed class WindowsDesktop : ISharedDesktop
         var all = SystemInformation.VirtualScreen;
         pointer = new WindowsPointer(Post, key => (ushort)MapVirtualKeyW(key, 0),
             bounds.Left - all.Left, bounds.Top - all.Top, bounds.Width, bounds.Height, all.Width, all.Height, Korean.Prepare);
-        double scale = Math.Min(1, Math.Min(1920d / Math.Max(bounds.Width, bounds.Height), 1080d / Math.Min(bounds.Width, bounds.Height)));
+        uint size = Core.rr_capture_size((uint)bounds.Width, (uint)bounds.Height);
+        if (size == 0) throw new InvalidOperationException();
+        int width = (int)(size >> 16), height = (int)(size & 0xffff);
         full = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format32bppRgb);
         capture = Graphics.FromImage(full);
-        if (scale < 1)
+        if (width != bounds.Width || height != bounds.Height)
         {
-            scaled = new Bitmap(Math.Max(2, (int)(bounds.Width * scale)), Math.Max(2, (int)(bounds.Height * scale)), PixelFormat.Format32bppRgb);
+            scaled = new Bitmap(width, height, PixelFormat.Format32bppRgb);
             resize = Graphics.FromImage(scaled);
-            resize.InterpolationMode = InterpolationMode.Bilinear;
+            resize.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            resize.PixelOffsetMode = PixelOffsetMode.Half;
             resize.CompositingMode = CompositingMode.SourceCopy;
         }
-        parameters.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 78L);
     }
     private void DrawPointer(Graphics surface)
     {
@@ -106,8 +114,13 @@ internal sealed class WindowsDesktop : ISharedDesktop
         capture!.CopyFromScreen(bounds.Location, Point.Empty, bounds.Size, CopyPixelOperation.SourceCopy);
         DrawPointer(capture);
         if (scaled != null) resize!.DrawImage(full!, 0, 0, scaled.Width, scaled.Height);
-        jpg.SetLength(0);
-        (scaled ?? full!).Save(jpg, codec, parameters);
+        foreach (var parameters in encoders)
+        {
+            jpg.SetLength(0);
+            (scaled ?? full!).Save(jpg, codec, parameters);
+            if (Core.rr_size_ok(8, (uint)jpg.Length) == 1) break;
+        }
+        if (Core.rr_size_ok(8, (uint)jpg.Length) != 1) throw new InvalidOperationException();
         if (previous != null && jpg.GetBuffer().AsSpan(0, (int)jpg.Length).SequenceEqual(previous)) return null;
         previous = jpg.ToArray();
         return previous;
@@ -128,6 +141,7 @@ internal sealed class WindowsDesktop : ISharedDesktop
         pointer = null;
         resize?.Dispose(); capture?.Dispose();
         scaled?.Dispose(); full?.Dispose();
-        parameters.Dispose(); jpg.Dispose(); previous = null;
+        foreach (var parameters in encoders) parameters.Dispose();
+        jpg.Dispose(); previous = null;
     }
 }

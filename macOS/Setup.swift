@@ -16,8 +16,6 @@ final class DistributionState {
         let defaults = UserDefaults.standard
         defaults.register(defaults: ["automaticUpdates":true])
         automatic = defaults.bool(forKey:"automaticUpdates")
-        setup = !MacDistribution.installed
-        preserveSettings = setup && (MacDistribution.existing != nil || InstallPreferences.knownUser(defaults))
         due = ProcessInfo.processInfo.systemUptime + 8
     }
     func cancel() {
@@ -34,13 +32,14 @@ final class DistributionState {
 extension Client {
     func configureFirstLaunch() {
         guard MacDistribution.installed, !testMode, !loginLaunch else { return }
-        let prefs = UserDefaults.standard
-        let configured = InstallPreferences.knownUser(prefs)
-        if let selection = InstallPreferences.selection(CommandLine.arguments, installed:true, configured:configured) {
-            completeFirstLaunch(selection)
-        } else if !configured && SMAppService.mainApp.status == .notRegistered {
-            // Finder copies do not pass through our installer. Explain the scope before receiving.
+        let configured = InstallPreferences.knownUser(UserDefaults.standard)
+        if InstallPreferences.offerDefaults(installed:MacDistribution.installed, automatic:loginLaunch, configured:configured) {
             distribution.directSetup = true
+            distribution.setup = true
+        } else if (pendingReceive || (!access.owner.isEmpty && !access.paused)) && !MacDesktop.permitted {
+            // On upgrades, guide only users who already receive connections.
+            // Never re-enroll someone who deliberately turned receiving off.
+            distribution.preserveSettings = true
             distribution.setup = true
         }
     }
@@ -100,6 +99,12 @@ extension Client {
         let s = distribution
         guard !s.didClose, !s.installing else { return true }
         switch op {
+        case "setupScreen", "setupControl":
+            guard s.setup, MacDistribution.installed, NSApp.isActive, window.isKeyWindow,
+                  window.attachedSheet == nil, !screenLocked, !sleeping else { return true }
+            if op == "setupScreen" { MacDesktop.requestScreen() }
+            else { MacDesktop.requestControl() }
+            s.poll = 0
         case "launchAtLogin":
             guard NSApp.isActive, window.isKeyWindow, MacDistribution.installed,
                 let value = d["value"] as? Bool else { return true }
@@ -112,28 +117,23 @@ extension Client {
                 s.setupError = ""
             } catch { s.setupError = "시스템 설정의 로그인 항목에서 Remote Rium을 확인하세요." }
         case "reopenSetup":
+            guard MacDistribution.installed, NSApp.isActive, window.isKeyWindow, canReplace else { return true }
             s.setupError = ""
+            s.preserveSettings = !s.directSetup
             s.setup = true
         case "finishSetup":
+            guard s.setup, MacDistribution.installed, NSApp.isActive, window.isKeyWindow else { return true }
             if s.directSetup {
-                guard NSApp.isActive, window.isKeyWindow else { return true }
-                completeFirstLaunch(InstallPreferences(receive:false, login:false))
-                s.directSetup = false
+                guard let selection = InstallPreferences.parse(d) else { return true }
+                completeFirstLaunch(selection)
             }
+            s.directSetup = false
             s.setup = false
+            reconcileHost()
         case "setupRefresh":
             s.setupError = ""
             reconcileHost()
             if !loading && opening == nil { refresh() }
-        case "installApp":
-            guard s.setup, canReplace, window.isKeyWindow, NSApp.isActive,
-                  let selection = InstallPreferences.parse(d) else { return true }
-            if s.directSetup && MacDistribution.installed {
-                s.setup = false
-                s.directSetup = false
-                completeFirstLaunch(selection)
-                reconcileHost()
-            } else if !MacDistribution.installed { installThisMac(selection) }
         case "startTailscale":
             guard NSApp.isActive && window.isKeyWindow else { return true }
             if let binary = Network.binaries.prefix(2).first(where:FileManager.default.isExecutableFile(atPath:)) {
@@ -167,14 +167,25 @@ extension Client {
         renderHome()
         return true
     }
-    func relaunch(_ app:URL, initial:InstallPreferences? = nil) {
+    func relaunch(_ app:URL) {
+        guard MacDistribution.installed, app == MacDistribution.running else { return }
         let s = distribution
         s.installing = true
         hostService.stopAndDrain()
         do {
             let task = Process()
-            task.executableURL = URL(fileURLWithPath:"/usr/bin/open")
-            task.arguments = ["-n", app.path] + (initial.map { ["--args"] + $0.arguments } ?? [])
+            // Wait for our own process to finish releasing the instance lock. The
+            // path and pid are separate arguments, never evaluated as shell text.
+            task.executableURL = URL(fileURLWithPath:"/bin/sh")
+            task.arguments = ["-c", """
+                tries=0
+                while /bin/kill -0 "$1" 2>/dev/null; do
+                    tries=$((tries+1))
+                    [ "$tries" -lt 200 ] || exit 1
+                    /bin/sleep 0.1
+                done
+                exec /usr/bin/open "$2"
+                """, "RemoteRium", String(ProcessInfo.processInfo.processIdentifier), app.path]
             try task.run()
             NSApp.terminate(nil)
         } catch {
@@ -183,36 +194,6 @@ extension Client {
             s.status = s.setupError
             reconcileHost()
             renderHome()
-        }
-    }
-    func installThisMac(_ selection:InstallPreferences) {
-        let s = distribution
-        s.setupError = ""
-        s.installing = true
-        hostService.stopAndDrain()
-        Task { @MainActor in
-            do {
-                // Do not replace an installed copy that is currently accepting connections.
-                let copies = NSRunningApplication.runningApplications(withBundleIdentifier:MacDistribution.bundleID)
-                if let other = copies.first(where:{ $0.processIdentifier != ProcessInfo.processInfo.processIdentifier &&
-                    $0.bundleURL.map(MacDistribution.supported) == true }) {
-                    s.installing = false
-                    s.setupError = "이미 실행 중인 Remote Rium을 종료한 뒤 다시 설치하세요."
-                    _ = other.activate(options:[])
-                    reconcileHost()
-                    renderHome()
-                    return
-                }
-                let result = try await Task.detached(priority:.userInitiated) { try MacDistribution.installCopy() }.value
-                if !s.didClose {
-                    relaunch(result.app, initial:result.fresh && !s.preserveSettings ? selection : nil)
-                }
-            } catch {
-                s.setupError = "설치를 완료하지 못했습니다. 정식 배포본과 응용 프로그램 폴더의 쓰기 권한을 확인하세요."
-                s.installing = false
-                reconcileHost()
-                renderHome()
-            }
         }
     }
     func checkRelease() {

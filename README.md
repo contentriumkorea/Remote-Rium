@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/contentriumkorea/Remote-Rium/releases/latest"><img src="Tests/Readme-version.svg" alt="Release v0.6.0"></a>
+  <a href="https://github.com/contentriumkorea/Remote-Rium/releases/latest"><img src="Tests/Readme-version.svg" alt="Release v0.7.0"></a>
   <a href="#운영체제별-설치와-업데이트"><img src="Tests/Readme-platforms.svg" alt="대상 환경은 macOS 13 이상과 Windows 11 x64"></a>
   <a href="LICENSE"><img src="Tests/Readme-license.svg" alt="MIT License"></a>
 </p>
@@ -29,13 +29,13 @@
 제어할 컴퓨터와 접속할 기기에서 [Tailscale](https://tailscale.com/download)을 연결하세요. 컴퓨터끼리 연결할 때는 양쪽에 Remote Rium을 설치합니다. **휴대폰은 [모바일 연결](#휴대폰에서-접속하기) 링크만 열면 됩니다.**
 
 <p align="center">
-  <a href="https://github.com/contentriumkorea/Remote-Rium/releases/latest/download/RemoteRium-macOS.zip"><img src="Tests/Readme-mac.svg" width="290" alt="macOS 앱 다운로드 · Apple Silicon과 Intel 범용 ZIP"></a>
+  <a href="https://github.com/contentriumkorea/Remote-Rium/releases/latest/download/RemoteRium-macOS.dmg"><img src="Tests/Readme-mac.svg" width="290" alt="macOS 앱 다운로드 · Apple Silicon과 Intel 범용 DMG"></a>
   <a href="https://github.com/contentriumkorea/Remote-Rium/releases/latest/download/RemoteRium-Windows-x64.exe"><img src="Tests/Readme-windows.svg" width="290" alt="Windows 11 x64 다운로드 · 자체 서명 EXE"></a>
 </p>
 
-1. 컴퓨터에서 **설치하고 시작**을 누르세요. 처음 설치할 때 **원격 접속 받기**와 **로그인할 때 백그라운드에서 실행**이 켜져 있습니다. Mac에서는 **권한 설정**에서 화면 기록과 손쉬운 사용을 허용하세요.
-2. **연결 가능**한 컴퓨터를 선택하거나 이름과 Tailscale 주소 중 하나를 입력하고 Enter를 누르세요. 원격 화면과 함께 그 컴퓨터의 재생음이 들립니다.
-3. 양쪽에 앱이 있으면 원격 화면에서 **Ctrl + Shift + I**로 커맨드 모드를 켜거나 끕니다.
+1. **Mac**에서는 DMG를 열고 Remote Rium을 **응용 프로그램** 폴더로 드래그하세요. 복사한 앱을 열고 화면 기록과 손쉬운 사용을 허용합니다. **Windows**에서는 EXE를 열고 **설치하고 시작**을 누르세요.
+2. **연결 가능**한 컴퓨터를 누르세요. 이름이나 Tailscale 주소로도 찾을 수 있습니다. 화면이 뜨면 바로 마우스를 움직이고 글자를 입력할 수 있습니다.
+3. 시스템 단축키까지 원격 컴퓨터에 보내려면 **Ctrl + Shift + I**로 커맨드 모드를 켜세요. 다시 눌러도 일반 키와 마우스는 계속 작동합니다.
 
 > [!IMPORTANT]
 > 수신이 켜져 있으면 Tailscale을 통해 접근할 수 있는 **다른 계정과 공유 기기도 별도 승인 없이 화면을 제어하고 재생 소리를 들을 수 있습니다.** [접속 범위](SECURITY.md)를 먼저 확인하세요. 수신은 메뉴 막대나 작업 표시줄의 알림 영역에서 즉시 멈출 수 있습니다.
@@ -47,12 +47,12 @@
 | 01 · 컴퓨터 목록 | 02 · 커맨드 모드 | 03 · 양방향 접속 |
 | :--- | :--- | :--- |
 | **이름과 주소로 찾기** | **한 번 눌러 제어하기** | **어느 쪽에서든 시작하기** |
-| Tailscale에 연결된 기기를 불러옵니다. 알아보기 어려운 이름은 별칭을 붙여 구별하세요. | 단축키 하나로 제어 대상을 바꿉니다. 전환할 때 화면 상단에 ON 또는 OFF가 잠깐 나타납니다. | 창을 닫아도 메뉴 막대와 작업 표시줄에 남습니다. 아이콘 메뉴에서 바로 연결하세요. |
+| Tailscale에 연결된 기기를 불러옵니다. 알아보기 어려운 이름은 별칭을 붙여 구별하세요. | 일반 입력은 연결 직후 작동합니다. 시스템 단축키 전송을 바꿀 때만 화면 위에 ON 또는 OFF가 잠깐 나타납니다. | 창을 닫아도 메뉴 막대와 작업 표시줄에 남습니다. 아이콘 메뉴에서 바로 연결하세요. |
 
 ## 사용 모습
 
 <p align="center">
-  <img src="Tests/devices-0.6.0.png" alt="Mac과 Windows의 이름, 연결 가능 상태, 오프라인 상태를 보여 주는 Remote Rium 컴퓨터 목록" width="880">
+  <img src="Tests/devices-0.7.0.png" alt="Mac과 Windows의 이름, 연결 가능 상태, 오프라인 상태를 보여 주는 Remote Rium 컴퓨터 목록" width="880">
 </p>
 
 연결할 컴퓨터의 **연결 ↗**을 누르세요. 접속할 수 있는 컴퓨터가 먼저 보입니다. **전체 · 온라인 · 연결 가능**으로 목록을 좁힐 수 있습니다. **수신 전용** 기기는 Tailscale 공유 방향 때문에 이쪽에서 먼저 연결할 수 없습니다. 모든 화면에는 예시 기기를 사용했습니다.
@@ -64,8 +64,8 @@
 3. 컴퓨터 이름을 확인하고 **연결하기**를 누르세요. 탭하면 클릭, 길게 누르면 오른쪽 클릭입니다. 두 손가락으로 스크롤하거나 확대할 수 있습니다.
 
 <p align="center">
-  <img src="Tests/link-0.6.0.png" width="63%" alt="컴퓨터에서 모바일 연결을 눌러 여는 예시 QR 코드와 접속 주소">
-  <img src="Tests/mobile-0.6.0.png" width="25%" alt="휴대폰의 컴퓨터 이름과 연결하기 버튼">
+  <img src="Tests/link-0.7.0.png" width="63%" alt="컴퓨터에서 모바일 연결을 눌러 여는 예시 QR 코드와 접속 주소">
+  <img src="Tests/mobile-0.7.0.png" width="25%" alt="휴대폰의 컴퓨터 이름과 연결하기 버튼">
 </p>
 
 휴대폰에는 Remote Rium을 설치할 필요가 없습니다. **커맨드 모드**는 양쪽 컴퓨터의 앱에서 사용하세요. 모바일에서는 터치와 화면 키보드로 제어합니다. [모바일 입력과 연결 문제 해결](GUIDE.md#휴대폰에서-접속하기)
@@ -73,19 +73,19 @@
 <details>
 <summary><strong>설치와 권한, 키보드 설정 보기</strong></summary>
 
-### 설치하고 시작
+### 첫 실행과 권한
 
 처음 설치할 때 수신과 로그인 시 실행을 각각 끌 수 있습니다. 다음 로그인부터 Mac은 메뉴 막대, Windows는 작업 표시줄 알림 영역에서 창을 열지 않고 시작합니다. **설정 → 일반**에서 언제든 변경할 수 있습니다. 업데이트는 이 두 설정을 유지합니다. 재생음은 예전 소리 설정과 관계없이 접속한 쪽에서 자동으로 들립니다. 마이크는 사용하지 않습니다.
 
-<img src="Tests/install-0.6.0.png" width="750" alt="수신과 로그인 시 백그라운드 실행이 기본으로 켜진 설치 화면">
+<img src="Tests/install-0.7.0.png" width="750" alt="수신과 로그인 시 백그라운드 실행이 기본으로 켜진 설치 화면">
 
 ### Mac에서 필요한 권한 확인
 
-<img src="Tests/permission-0.6.0.png" width="750" alt="화면 기록과 손쉬운 사용 설정 열기">
+<img src="Tests/permission-0.7.0.png" width="750" alt="화면 기록과 손쉬운 사용 설정 열기">
 
 ### 원격 한영 전환
 
-<img src="Tests/keyboard-0.6.0.png" width="800" alt="한영 전환 키와 커맨드 모드 설정">
+<img src="Tests/keyboard-0.7.0.png" width="800" alt="한영 전환 키와 커맨드 모드 설정">
 
 </details>
 
@@ -93,8 +93,8 @@
 
 | 배포 파일 | 설치와 실행 |
 | :--- | :--- |
-| [macOS 13 이상 · 범용 ZIP](https://github.com/contentriumkorea/Remote-Rium/releases/latest/download/RemoteRium-macOS.zip) | 압축을 풀고 앱을 여세요. 응용 프로그램에 설치한 뒤 자동으로 열립니다. Apple Developer ID 서명과 공증을 거쳤습니다. |
-| [Windows 11 x64 · EXE](https://github.com/contentriumkorea/Remote-Rium/releases/latest/download/RemoteRium-Windows-x64.exe) | 사용자 계정에 설치하거나 **설치 없이 사용**을 선택하세요. .NET을 포함하며 Microsoft Edge WebView2 Runtime이 필요합니다. |
+| [macOS 13 이상 · 범용 DMG](https://github.com/contentriumkorea/Remote-Rium/releases/latest/download/RemoteRium-macOS.dmg) | DMG에서 앱을 응용 프로그램으로 옮긴 뒤 그곳에서 여세요. 내부 앱은 Apple Developer ID 서명과 공증을 거쳤습니다. |
+| [Windows 11 x64 · EXE](https://github.com/contentriumkorea/Remote-Rium/releases/latest/download/RemoteRium-Windows-x64.exe) | 현재 사용자 계정에 설치한 뒤 앱이 열립니다. .NET을 포함하며 Microsoft Edge WebView2 Runtime이 필요합니다. |
 | 자동 업데이트 | 설치한 앱은 GitHub에서 새 버전을 확인하고 배포 서명과 파일을 검증합니다. 원격 연결이 없을 때 앱을 종료하거나 **지금 재시작**을 누르면 적용됩니다. |
 
 [상세 설치 및 업데이트 안내 →](GUIDE.md) · [릴리스 파일의 SHA-256 확인](https://github.com/contentriumkorea/Remote-Rium/releases/latest/download/SHA256SUMS.txt)
@@ -104,6 +104,7 @@
 ```text
 노트북에서 편집실 PC를 제어하려면
   편집실 PC에서 접속 대기 → 노트북에서 ‘편집실 01’ 선택
+  바로 클릭하고 입력 → 시스템 단축키가 필요할 때
   Ctrl + Shift + I     커맨드 모드 ON
   오른쪽 Option / Alt   짧게 눌러 원격 한영 전환
   Ctrl + Shift + I     커맨드 모드 OFF
@@ -112,8 +113,8 @@
 ## 적용 범위와 제한
 
 - Tailscale의 접근 정책과 기기 공유 방향을 따릅니다. 연결할 상대와 방향은 [Tailscale 접근 정책](https://tailscale.com/docs/features/access-control)과 [기기 공유 설정](https://tailscale.com/docs/features/sharing)에서 관리합니다.
-- 잠금이 풀린 사용자 세션의 기본 디스플레이 한 대를 대상으로 합니다. 앱을 종료하면 연결도 끊깁니다.
-- 보안 화면, Ctrl + Alt + Delete, 일부 Fn·전용 버튼은 운영체제나 장치가 직접 처리합니다. [운영체제별 키 대응표](Tests/KeyboardMatrix-0.6.0.md)를 확인하세요.
+- 기본 디스플레이 한 대를 가로세로 비율에 맞춰 최대 2560×1600으로 전송합니다. 16대9는 최대 2560×1440입니다. 잠금이 풀린 사용자 세션이 필요합니다. 앱을 종료하면 연결도 끊깁니다.
+- 보안 화면, Ctrl + Alt + Delete, 일부 Fn·전용 버튼은 운영체제나 장치가 직접 처리합니다. [운영체제별 키 대응표](Tests/KeyboardMatrix-0.7.0.md)를 확인하세요.
 - Windows와 휴대폰 실기, 다른 컴퓨터 사이의 장시간 원격 사용, MX Master 4·3S의 물리 버튼은 검증이 남아 있습니다.
 
 <details>

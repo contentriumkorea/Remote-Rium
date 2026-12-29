@@ -1,28 +1,21 @@
-# Remote Rium 0.6.0
+## Remote Rium 0.7.0
 
-컴퓨터를 선택하는 화면이 먼저 열립니다. **연결 ↗**을 누르면 바로 접속합니다. 휴대폰에서는 Tailscale만 연결한 뒤 컴퓨터의 **모바일 연결**에서 만든 QR 코드나 링크를 여세요. 별도 Remote Rium 로그인이나 모바일 앱은 필요 없습니다.
+원격 화면이 열리면 바로 마우스를 움직이고 키보드로 입력할 수 있습니다. 시스템 단축키를 원격 컴퓨터로 보내려면 **Ctrl + Shift + I**로 커맨드 모드를 켜세요. 같은 키로 끈 뒤에도 일반 입력은 계속됩니다.
 
-## 달라진 점
+### 설치하기
 
-- 컴퓨터 이름과 연결 상태를 카드에 표시합니다. 전체, 온라인, 연결 가능으로 걸러 보거나 이름과 Tailscale 주소를 검색할 수 있습니다.
-- 휴대폰에서는 **연결하기**를 누르면 화면이 열립니다. 클릭, 드래그, 두 손가락 스크롤과 확대, 한글 입력을 지원합니다. 커맨드 모드는 양쪽 컴퓨터에 앱을 설치한 경우에 사용합니다.
-- Mac과 Windows에 처음 설치하면 **원격 접속 받기**와 **로그인할 때 백그라운드에서 실행**이 기본으로 켜집니다. 설치 화면에서 두 항목을 각각 끌 수 있습니다.
-- 원격 컴퓨터에서 재생되는 소리가 접속한 컴퓨터로 자동 전달됩니다. 예전에 소리 공유를 꺼 둔 경우에도 적용됩니다. 반대 방향 전송이나 마이크 입력은 없습니다.
-- 첫 설치가 끝나면 기기 목록이 열립니다. 다음 로그인부터는 창을 열지 않고 Mac 메뉴 막대나 Windows 알림 영역에 표시됩니다.
-- Tailscale이 늦게 연결되면 앱이 수신을 준비한 채 기다립니다. 이때도 수신을 취소할 수 있습니다.
-- 기존 설치를 업데이트할 때는 수신과 자동 실행 설정을 유지합니다. 기존 사용자도 **설정 → 일반**에서 각각 켤 수 있습니다.
-- Mac에서 응용 프로그램 폴더에 직접 복사한 경우 첫 실행 화면에서 **이 설정으로 시작**을 선택합니다.
+- **[Mac용 DMG](https://github.com/contentriumkorea/Remote-Rium/releases/download/v0.7.0/RemoteRium-macOS.dmg)** · macOS 13 이상, Apple Silicon과 Intel. 앱을 오른쪽 응용 프로그램 폴더로 드래그한 후 설치한 앱을 여세요. 내부 앱에 Apple Developer ID 서명과 공증 티켓이 포함됩니다.
+- **[Windows용 설치 EXE](https://github.com/contentriumkorea/Remote-Rium/releases/download/v0.7.0/RemoteRium-Windows-x64.exe)** · Windows 11 x64. **설치하고 시작**을 누르세요. 테스트용 자체 서명이라 Windows에서 게시자 경고가 표시될 수 있습니다.
+- 데스크톱은 두 운영체제 모두 설치 후 실행합니다. Mac ZIP은 기존 앱의 자동 업데이트에 사용됩니다. 휴대폰은 기존처럼 Tailscale을 연결하고 호스트의 모바일 링크를 여세요.
 
-**수신을 켜면 이 컴퓨터의 Tailscale TCP 47831에 접근할 수 있는 다른 계정과 공유 기기도 별도 승인 없이 화면을 제어하고 재생음을 들을 수 있습니다.** [접속 범위와 수신 중지](https://github.com/contentriumkorea/Remote-Rium/blob/main/SECURITY.md)를 확인하세요. 운영체제 사용자 로그인 전과 잠금 화면에서는 원격 제어할 수 없습니다.
+### 달라진 점
 
-## 설치와 사용
+- Mac 앱이 스스로 복사하던 단계를 없앴습니다. 앱을 여러 번 열어도 설치 경로에서 한 프로세스만 실행합니다.
+- 첫 실행 때 Tailscale 연결, 화면 기록, 손쉬운 사용을 한곳에서 확인합니다. 시스템 설정에서 권한을 허용하고 돌아오면 자동으로 상태를 갱신합니다.
+- 기본 모드에서 마우스 이동, 클릭, 드래그, 휠, 키 입력을 전달합니다. 원격 창을 떠나면 눌려 있던 키와 버튼을 해제합니다.
+- 화면에 맞게 원격 창을 넓히고, 레티나 픽셀과 원본 비율을 기준으로 16대9는 최대 2560×1440, 16대10은 최대 2560×1600으로 전송합니다. 두 컴퓨터를 모두 업데이트하세요.
+- 신규 설치는 수신과 로그인 시 백그라운드 실행이 기본으로 켜집니다. 업데이트는 기존 선택을 유지합니다.
 
-1. 양쪽에서 [Tailscale](https://tailscale.com/download)을 연결합니다.
-2. Mac은 **RemoteRium-macOS.zip**을 풀고 앱을 엽니다. Windows는 **RemoteRium-Windows-x64.exe**를 엽니다. 두 옵션을 확인하고 **설치하고 시작**을 누르세요.
-3. Mac에서 수신하려면 화면 기록과 손쉬운 사용을 허용합니다. 접속할 기기를 목록에서 선택하고 **Ctrl + Shift + I**로 커맨드 모드를 전환합니다.
+**수신 범위** · Tailscale을 통해 이 컴퓨터의 TCP 47831에 접근할 수 있는 다른 계정과 공유 기기도 별도 승인 없이 제어할 수 있습니다. 신뢰하는 기기에만 접근을 허용하세요.
 
-Mac용 범용 앱은 Developer ID 서명과 Apple 공증을 거쳤습니다. **Windows 11 x64용 실행 파일은 자체 서명한 테스트 빌드**이며 게시자 경고가 표시될 수 있습니다. WebView2가 필요합니다. 실제 Windows PC와 휴대폰에서의 연결, 로그인과 장치별 입력 검증은 남아 있습니다.
-
-파일 해시는 **SHA256SUMS.txt**에서 확인할 수 있습니다. **RemoteRium-Update.json**은 앱이 사용합니다.
-
-[사용법](https://github.com/contentriumkorea/Remote-Rium/blob/main/GUIDE.md) · [빌드와 검증 범위](https://github.com/contentriumkorea/Remote-Rium/blob/main/BUILD.md) · [MIT 라이선스](https://github.com/contentriumkorea/Remote-Rium/blob/main/LICENSE)
+[설치 및 입력 안내](https://github.com/contentriumkorea/Remote-Rium/blob/v0.7.0/GUIDE.md) · [검증 범위와 실기 제한](https://github.com/contentriumkorea/Remote-Rium/blob/v0.7.0/BUILD.md) · [SHA-256](https://github.com/contentriumkorea/Remote-Rium/releases/download/v0.7.0/SHA256SUMS.txt)

@@ -165,41 +165,6 @@ enum MacDistribution {
     static var existing: URL? {
         directories.map { $0.appendingPathComponent(name, isDirectory:true) }.first { fm.fileExists(atPath:$0.path) }
     }
-    static func installCopy() throws -> (app: URL, fresh: Bool) {
-        guard !installed else { return (running, false) }
-        try signed(running,version:version,gatekeeper:true)
-        let existing = Self.existing
-        var previous: String?
-        if let existing {
-            guard supported(existing) else { throw UpdateIssue.location }
-            let found = try info(existing)
-            try signed(existing,version:found,gatekeeper:true)
-            if found.compare(version,options:.numeric) != .orderedAscending { return (existing, false) }
-            previous = found
-        }
-        let dir = existing?.deletingLastPathComponent() ??
-            directories.first(where: { fm.isWritableFile(atPath:$0.path) }) ?? directories[1]
-        try fm.createDirectory(at:dir,withIntermediateDirectories:true)
-        let dest=dir.appendingPathComponent(name,isDirectory:true)
-        let stage=try fm.url(for:.itemReplacementDirectory,in:.userDomainMask,appropriateFor:dir,create:true)
-        var cleanup = true
-        defer { if cleanup { try? fm.removeItem(at:stage) } }
-        let copy=stage.appendingPathComponent(name,isDirectory:true)
-        try fm.copyItem(at:running,to:copy)
-        try signed(copy,version:version,gatekeeper:true)
-        if let previous {
-            try signed(dest,version:previous,gatekeeper:false)
-            do {
-                try promote(copy,to:dest) { try signed($0,version:version,gatekeeper:false) }
-            } catch UpdateIssue.changed {
-                cleanup = false
-                throw UpdateIssue.changed
-            }
-        } else {
-            guard renamex_np(copy.path,dest.path,UInt32(RENAME_EXCL)) == 0 else { throw UpdateIssue.changed }
-        }
-        return (dest, previous == nil)
-    }
 }
 
 struct StagedMac {

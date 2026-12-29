@@ -18,6 +18,8 @@ uint32_t rr_authorize(uint64_t self_user, uint64_t peer_user, uint32_t flags);
 uint32_t rr_web_request(const uint8_t *request, uint32_t length, const uint8_t *host, uint32_t host_length);
 uint32_t rr_web_frame(uint32_t first, uint32_t marker, uint32_t length);
 uint32_t rr_size_ok(uint32_t kind, uint32_t size);
+// Output packs width in the high half and height in the low half. Zero is invalid.
+uint32_t rr_capture_size(uint32_t width, uint32_t height);
 uint32_t rr_jpeg(const uint8_t *bytes, uint32_t length);
 uint32_t rr_hostname(const char *bytes, uint32_t length);
 uint32_t rr_device(const char *os, uint32_t length, uint32_t flags);

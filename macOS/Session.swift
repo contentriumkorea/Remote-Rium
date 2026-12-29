@@ -37,6 +37,17 @@ extension Client {
         heartbeat = sessionStarted
         ready = false
         home.isHidden = true
+        if dest.peer != nil, !testMode, !window.styleMask.contains(.fullScreen),
+           let area = window.screen?.visibleFrame {
+            let old = window.frame
+            let width = min(area.width, max(old.width, (area.width * 0.94).rounded()))
+            let height = min(area.height, max(old.height, (area.height * 0.94).rounded()))
+            if width > old.width || height > old.height {
+                listFrame = old
+                window.setFrame(NSRect(x: (area.midX - width/2).rounded(), y: (area.midY - height/2).rounded(),
+                                       width: width, height: height), display: true)
+            }
+        }
         window.title = "Remote Rium   ·   " + (dest.peer.map { label($0) } ?? dest.name)
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
@@ -90,14 +101,27 @@ extension Client {
         toastWork = task
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.35, execute: task)
     }
+    // Ordinary input uses only events delivered to the focused viewer by AppKit.
+    // It never requests an event tap, locks the pointer or shows a mode notice.
+    func beginOrdinaryInput(previousCaps: Bool? = nil) {
+        guard !input.active, !commandMode, destination?.peer != nil, ready, !closing,
+              !sleeping, !screenLocked, window.attachedSheet == nil,
+              ProcessInfo.processInfo.systemUptime - heartbeat < 3,
+              testMode || (NSApp.isActive && window.isKeyWindow && !IsSecureEventInputEnabled()) else { return }
+        commandID += 1
+        input.begin(capsLock: previousCaps ?? (!testMode && NSEvent.modifierFlags.contains(.capsLock)))
+        send([["kind": "begin", "lock": false, "caps": (input.mods & 16) != 0,
+               "languageKeys": languageKeys, "commandID": commandID]])
+    }
     @objc func toggle() {
-        if input.active {
+        if commandMode {
             detach()
             return
         }
         guard !closing, ready, let w = web, destination != nil,
             testMode || (NSApp.isActive && window.isKeyWindow)
         else { return }
+        if input.active { detach() }
         window.makeFirstResponder(w)
         let lock = UserDefaults.standard.bool(forKey: "lockPointer")
         if !testMode {
@@ -107,6 +131,7 @@ extension Client {
             }, lost: { [weak self] in self?.detach() })
         }
         commandID += 1
+        commandMode = true
         if !testMode { shortcutFallback = !capture.available }
         input.begin(capsLock: !testMode && NSEvent.modifierFlags.contains(.capsLock))
         send([["kind": "begin", "lock": capture.mouseLocked, "caps": (input.mods & 16) != 0,
@@ -114,6 +139,8 @@ extension Client {
         showMode(true)
     }
     func detach() {
+        let announce = commandMode
+        commandMode = false
         capture.stop()
         if input.active, destination?.peer != nil { sendToPeer([["kind":"end"]]) }
         heldLocal.removeAll()
@@ -126,7 +153,7 @@ extension Client {
             // Do not replay a backlog of old presses after local control has been requested.
             batch.removeAll()
             send(release)
-            showMode(false)
+            if announce { showMode(false) }
         }
     }
 
@@ -167,6 +194,10 @@ extension Client {
         closing = false
         initialCommand = false
         window.title = "Remote Rium"
+        if let frame = listFrame, !window.styleMask.contains(.fullScreen) {
+            window.setFrame(window.constrainFrameRect(frame, to: window.screen), display: true)
+        }
+        listFrame = nil
         home.isHidden = false
         window.makeFirstResponder(home)
         homeError = error

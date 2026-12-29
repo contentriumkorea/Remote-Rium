@@ -12,6 +12,28 @@ fn state() -> Vec<u32> {
 }
 
 #[test]
+fn display_native_or_bounded() {
+    for (w,h,ww,hh) in [
+        (1280,720,1280,720), (1920,1080,1920,1080), (3840,2160,2560,1440),
+        (2160,3840,1440,2560), (3456,2234,2475,1600), (2880,1800,2560,1600),
+        (2560,1600,2560,1600), (5120,1440,2560,720), (3840,3840,1600,1600),
+    ] {
+        assert_eq!(rr_capture_size(w,h), ww << 16 | hh);
+    }
+    for (w,h) in [(0,1), (0,0), (1920,1), (u32::MAX,1440), (2,65535)] {
+        assert_eq!(rr_capture_size(w,h), 0);
+    }
+    for w in (32..=16384).step_by(59) {
+        for h in (32..=16384).step_by(67) {
+            let size = rr_capture_size(w,h);
+            let (x,y) = (size >> 16, size & 65535);
+            assert!(x >= 2 && y >= 2 && x <= w && y <= h && x*y <= 4_194_304);
+            assert!((x*h).abs_diff(y*w) <= w.max(h)/2);
+        }
+    }
+}
+
+#[test]
 fn valid_dns_name_only() {
     for h in [
         "a.b.ts.net",

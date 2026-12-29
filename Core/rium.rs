@@ -98,6 +98,30 @@ pub extern "C" fn rr_size_ok(kind: u32, n: u32) -> u32 {
     })
 }
 
+// Keep the existing 4 MiB / 4,194,304-pixel protocol. Limit the longer
+// edge to 2560, the shorter to 1600, preserving orientation and never upscaling.
+#[unsafe(no_mangle)]
+pub extern "C" fn rr_capture_size(width: u32, height: u32) -> u32 {
+    let (long, short) = (width.max(height), width.min(height));
+    if short < 2 || long > 65_535 {
+        return 0;
+    }
+    let (w, h) = if long <= 2560 && short <= 1600 {
+        (long, short)
+    } else if long * 1600 >= short * 2560 {
+        (2560, (short * 2560 + long / 2) / long)
+    } else {
+        ((long * 1600 + short / 2) / short, 1600)
+    };
+    if h < 2 {
+        0
+    } else if width >= height {
+        (w << 16) | h
+    } else {
+        (h << 16) | w
+    }
+}
+
 // Constrain decoded size before handing untrusted frames to the platform image decoder.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rr_jpeg(p: *const u8, n: u32) -> u32 {

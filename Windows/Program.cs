@@ -19,6 +19,7 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        if (args.Contains("--check") && !Installation.Installed) return 2;
         if (args.Contains("--check"))
         {
             try
@@ -36,10 +37,12 @@ internal static class Program
             if (args.Length > 0 && args[0] == "--finish-update") return Installation.Finish(args);
             if (args.Length == 1 && args[0] == "--uninstall") return Installation.Remove();
             bool own = true;
-            using var guard = Installation.Installed ? Installation.Lock(out own) : null;
+            using var guard = Installation.Installed ? Installation.Lock(out own)
+                : new Mutex(true, @"Local\Contentrium.RemoteRium.Setup", out own);
             if (!own)
             {
                 if (args.Contains("--background")) return 0;
+                if (!Installation.Installed) { MessageBox.Show("설치 창이 이미 열려 있습니다.", "Remote Rium"); return 0; }
                 if (EventWaitHandle.TryOpenExisting(Installation.ReopenName, out var wake))
                 { using (wake) wake.Set(); }
                 else MessageBox.Show("작업 표시줄의 Remote Rium 아이콘을 눌러 창을 여세요.", "Remote Rium");
@@ -122,7 +125,7 @@ internal sealed partial class Client : Form
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { }
         showSetup = !Installation.Installed;
-        Activated += (_, _) => { if (loaded && session == null && !Done && !busy && opening == "" && !installing) _ = RefreshList(); };
+        Activated += (_, _) => { if (Installation.Installed && loaded && session == null && !Done && !busy && opening == "" && !installing) _ = RefreshList(); };
         var status = new Label { Text = "Remote Rium   ·   Tailscale 확인 중", ForeColor = Color.FromArgb(194, 166, 255), Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, Font = new Font("Segoe UI", 13) };
         Controls.Add(status);
         home = MakeView();
@@ -134,10 +137,14 @@ internal sealed partial class Client : Form
             initialized = true;
             try
             {
-                SetupHosting();
-                tick.Tick += (_, _) => Tick();
-                tick.Start();
-                _ = RefreshList();
+                if (Installation.Installed)
+                {
+                    SetupHosting();
+                    tick.Tick += (_, _) => Tick();
+                    tick.Start();
+                    _ = RefreshList();
+                }
+                else status.Text = "Remote Rium   ·   설치 준비 중";
                 _ = home.Handle;
                 await Initialize(home);
                 if (Done) return;
@@ -149,7 +156,7 @@ internal sealed partial class Client : Form
             catch
             {
                 if (Done) return;
-                if (sharing == null)
+                if (Installation.Installed && sharing == null)
                 {
                     // An invisible host must never keep running without a tray.
                     quitRequested = true;
@@ -181,7 +188,7 @@ internal sealed partial class Client : Form
             if (e.CloseReason == CloseReason.UserClosing && !updaterStarted && !quitRequested && !installing)
             {
                 if (session != null) { e.Cancel = true; Finish(""); return; }
-                if (sharing != null && (Installation.Installed || !showSetup))
+                if (sharing != null && Installation.Installed)
                 {
                     e.Cancel = true;
                     openGeneration++;
@@ -190,7 +197,7 @@ internal sealed partial class Client : Form
                     return;
                 }
             }
-            if (e.CloseReason == CloseReason.UserClosing && !updaterStarted && !installing) ApplyOnWindows(false);
+            if (Installation.Installed && e.CloseReason == CloseReason.UserClosing && !updaterStarted && !installing) ApplyOnWindows(false);
             tick.Stop(); Detach(); probes?.Cancel(); life.Cancel(); StopHosting();
         };
         FormClosed += (_, _) => { StopKeyboard(); tick.Dispose(); };
@@ -245,6 +252,9 @@ internal sealed partial class Client : Form
         {
             using var doc = JsonDocument.Parse(args.WebMessageAsJson);
             var e = doc.RootElement;
+            // A downloaded EXE can install or close. No device list, listener,
+            // tray, viewer, settings writes or update checks until the installed app starts.
+            if (!Installation.Installed && e.Text("op") is not ("ready" or "installApp" or "cancelInstall")) return;
             string id = e.Text("id");
             switch (e.Text("op"))
             {
@@ -299,6 +309,12 @@ internal sealed partial class Client : Form
     private void Render()
     {
         if (!loaded || Done || session != null) return;
+        if (!Installation.Installed)
+        {
+            var installer = new { setup = SetupModel(), devices = Array.Empty<object>(), network = "", heading = "", detail = "" };
+            _ = home.ExecuteScriptAsync("render(" + JsonSerializer.Serialize(installer) + ")");
+            return;
+        }
         var inv = inventory;
         bool running = inv?.Running == true;
         string network = running ? "Tailscale 연결됨" : inv == null && busy ? "Tailscale 확인 중" : "Tailscale 연결 필요";

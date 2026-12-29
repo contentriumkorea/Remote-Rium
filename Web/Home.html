@@ -212,6 +212,20 @@ input[type=checkbox]:disabled{opacity:.5;cursor:default}
 #setupInfo{margin-top:7px;font-size:12.5px;line-height:1.55}
 #setup .choices{flex-wrap:wrap}
 #setupError:not(:empty){margin-top:6px}
+#setup.macStart{width:min(512px,94vw)}
+#setup.macStart .hero{height:clamp(72px,15vh,120px)}
+#setup.macStart .body{padding:17px 23px 19px}
+#setup.macStart .choices{margin-top:13px}
+#setup.macStart #setupDefaults{margin:9px 0}
+#setup.macStart #setupDefaults .pair{padding:6px 0;font-size:13px}
+#checklist{margin:12px 0 8px;border-radius:13px;border:1px solid var(--hair);background:var(--field);padding:1px 13px}
+#checklist .pair{padding:3px 0;display:flex;align-items:center;gap:10px;min-height:42px;justify-content:space-between;font-size:13px;font-weight:550}
+#checklist .pair+.pair{border-top:1px solid var(--hair)}
+#checklist .pair span{display:flex;align-items:center;gap:9px}
+#checklist .pair span:before{content:'';display:inline-block;width:13px;height:13px;box-shadow:inset 0 0 0 1px var(--second);border-radius:50%}
+#checklist .done span:before{content:'✓';text-align:center;line-height:14px;font-size:10px;font-weight:750;color:#102921;background:#93e5c6;box-shadow:none}
+#checklist button{font-size:12px;min-width:66px;padding:5px 10px}
+#checklist .done button{background:transparent;color:#92dfbd;opacity:1;box-shadow:none;cursor:default;padding-right:1px;text-align:right}
 #setup .quiet{margin-right:auto;color:var(--second);padding:6px 0}
 
 @media(min-width:1000px){#devices{grid-template-columns:repeat(3,minmax(0,1fr))}}
@@ -324,7 +338,30 @@ input[type=checkbox]:disabled{opacity:.5;cursor:default}
  #setupDefaults .pair{font-size:13px;padding:6px 0}
  #setup .choices{margin-top:9px}
 }
+@media(max-height:559px){
+ #setup.macStart .hero{height:48px}
+ #setup.macStart .hero .word{display:none}
+ #setup.macStart .hero strong{font-size:20px}
+ #setup.macStart .body{padding:11px 19px}
+ #setup.macStart .choices{margin-top:9px}
+ #setup.macStart #setupDefaults{margin:5px 0}
+ #setup.macStart #setupDefaults .pair{padding:4px 0}
+ #checklist{margin-top:8px;padding:0 11px}
+ #checklist .pair{min-height:35px}
+ #checklist button{font-size:12px;min-height:26px;padding-block:3px}
+}
+@media(max-height:489px){
+ #setup.macStart .hero{display:none}
+ #setup.macStart #setupInfo{line-height:1.35}
+}
 @media(max-height:425px){
+ #setup.macStart{max-height:calc(100vh - 10px)}
+ #setup.macStart .body{padding:9px 14px}
+ #checklist .pair{padding:2px 0}
+ #setup.macStart .choices{margin-top:5px}
+ #setup.macStart #setupDefaults .pair{padding:2px 0}
+ #setup.macStart #setupInfo{margin-top:4px;font-size:11.5px}
+ #checklist .pair{min-height:32px}
  header .identity{gap:1px}
  header{padding-block:6px}
  #direction{line-height:1.3}
@@ -397,12 +434,17 @@ input[type=checkbox]:disabled{opacity:.5;cursor:default}
  <div class="body">
   <h2 tabindex="-1" autofocus id="setupTitle"></h2>
   <p id="setupText"></p>
+  <div id="checklist" hidden>
+   <div class="pair"><span>Tailscale</span><button id="setupTail" class="secondary"></button></div>
+   <div class="pair"><span>화면 및 시스템 오디오 녹음</span><button id="setupScreen" class="secondary"></button></div>
+   <div class="pair"><span>손쉬운 사용</span><button id="setupControl" class="secondary"></button></div>
+  </div>
   <div id="setupDefaults">
    <label class="pair"><span id="initialReceiveLabel">원격 접속 받기</span><input id="initialReceive" type="checkbox" role="switch" checked aria-describedby="setupInfo"></label>
    <label class="pair"><span>로그인할 때 백그라운드에서 실행</span><input id="initialLogin" type="checkbox" role="switch" checked></label>
   </div>
   <p id="setupInfo"></p><p id="setupError" role="alert"></p>
-  <div class="choices"><button id="setupLater" class="quiet">설치 없이 사용</button><button id="setupGo" class="primary">설치하고 시작</button></div>
+  <div class="choices"><button id="setupLater" class="quiet" hidden>취소</button><button id="setupGo" class="primary">설치하고 시작</button></div>
  </div>
 </dialog>
 <dialog id="tips" aria-labelledby="settingsTitle">
@@ -425,6 +467,7 @@ input[type=checkbox]:disabled{opacity:.5;cursor:default}
  </section>
  <section id="keys" hidden>
   <div class="between sectionTitle"><h3>커맨드 모드</h3><span><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>I</kbd></span></div>
+  <p>기본 입력은 연결 직후부터 작동합니다. 시스템 단축키를 보낼 때 커맨드 모드를 켜세요.</p>
   <p id="access"></p>
   <div class="actions wrap" id="inputActions"><button class="secondary" id="controlAccess" hidden>손쉬운 사용 열기</button><button class="secondary" id="inputAccess" hidden>입력 모니터링 열기</button></div>
   <label class="pair"><span>연결할 때 커맨드 모드 켜기</span><input type="checkbox" id="autoCommand" role="switch"></label>
@@ -443,7 +486,7 @@ input[type=checkbox]:disabled{opacity:.5;cursor:default}
   <div class="between notice"><h3>Remote Rium</h3><span id="version"></span></div>
   <label class="pair"><span>새 버전 자동 확인 및 설치</span><input type="checkbox" id="automaticUpdates" role="switch"></label>
   <p id="updateStatus" role="status"></p>
-  <div class="actions wrap"><button id="reopenSetup" class="secondary">앱 설치</button><button class="secondary" id="checkUpdate">업데이트 확인</button><button id="applyUpdate" class="primary" hidden>지금 재시작</button></div>
+  <div class="actions wrap"><button id="reopenSetup" class="secondary">권한 확인</button><button class="secondary" id="checkUpdate">업데이트 확인</button><button id="applyUpdate" class="primary" hidden>지금 재시작</button></div>
   <details hidden id="licenses" class="divider"><summary>소프트웨어 고지</summary><pre id="licenseText"></pre></details>
  </section>
  <p id="prefError" role="alert"></p>
@@ -783,9 +826,22 @@ function renderSharing(){
    '창을 닫아도 '+(onWindows?'작업 표시줄의 알림 영역':'메뉴 막대')+'에서 계속 실행됩니다.';
  $('prefError').textContent=a.error||''
 }
-$('setup').oncancel=e=>{e.preventDefault();if(!model.setup?.busy)send('finishSetup')};
-$('setupLater').onclick=()=>send('finishSetup');
-$('setupGo').onclick=()=>toHome({op:'installApp',receive:$('initialReceive').checked,login:$('initialLogin').checked});
+let permissionRequested=false;
+$('setup').oncancel=e=>{
+ e.preventDefault();
+ if(onWindows&&!model.setup?.busy)send('cancelInstall')
+};
+$('setupLater').onclick=()=>send(onWindows?'cancelInstall':'setupRestart');
+$('setupGo').onclick=()=>{
+ if(model.setup?.busy||!$('setup').open)return;
+ $('setupGo').disabled=true;
+ toHome({op:onWindows?'installApp':'finishSetup',receive:$('initialReceive').checked,login:$('initialLogin').checked})
+};
+$('setupTail').onclick=()=>send('startTailscale');
+for(const id of ['setupScreen','setupControl'])$(id).onclick=()=>{
+ permissionRequested=true;
+ send(id);renderSetup()
+};
 $('initialReceive').onchange=()=>renderSetup();
 $('reopenSetup').onclick=()=>{$('tips').close();send('reopenSetup')};
 $('checkUpdate').onclick=()=>send('checkUpdate');
@@ -795,7 +851,7 @@ function renderSetup(){
  const a=model.setup||{},u=model.update||{},box=$('setup');
  $('version').textContent=a.version?'v'+a.version:'';
  $('automaticUpdates').checked=!!u.automatic;
- $('reopenSetup').hidden=!!a.installed;
+ $('reopenSetup').hidden=onWindows||!a.installed;
  $('checkUpdate').disabled=!!u.checking||!!u.ready;
  $('checkUpdate').textContent=u.checking?'확인 중…':'업데이트 확인';
  $('applyUpdate').hidden=!u.ready;
@@ -803,24 +859,50 @@ function renderSetup(){
  $('updateStatus').textContent=u.ready&&!u.idle?'원격 연결을 마치면 업데이트할 수 있습니다.':
     u.status||(!a.installed?'설치한 앱에서 자동 업데이트를 사용할 수 있습니다.':u.automatic?
     '새 버전의 서명을 확인하고 연결이 없을 때 앱을 종료하면 설치합니다.':'필요할 때 직접 업데이트를 확인할 수 있습니다.');
- if(!a.show||(a.installed&&!a.directSetup)){if(box.open)box.close();return}
- const preserve=!!a.preserveSettings,direct=!!a.directSetup;
+ if(!a.show || (onWindows?a.installed:!a.installed||(!a.directSetup&&!a.preserveSettings))){
+   if(box.open)box.close();
+   return
+ }
+ const preserve=!!a.preserveSettings, s=model.sharing||{};
+ const mac=!onWindows;
  if(!box.open){
+    permissionRequested=false;
     $('initialReceive').checked=true;
     $('initialLogin').checked=true
  }
- $('setupTitle').textContent=a.busy?'설치하는 중…':direct?'이 Mac에서 Remote Rium 시작':preserve?'Remote Rium 설치 확인':'이 '+machine+'에 Remote Rium 설치';
- $('setupText').textContent=direct?'처음 사용할 설정을 선택하세요. 나중에 설정에서 변경할 수 있습니다.':preserve?'기존의 원격 수신과 로그인 실행 설정을 유지합니다.':(onWindows?'시작 메뉴와 바탕 화면에 바로가기를 만들고 앱을 엽니다.':'응용 프로그램 폴더에 설치한 뒤 앱을 엽니다.');
+ const receive=preserve?true:$('initialReceive').checked;
+ const missing=receive&&(!s.screen||!s.control);
+ box.classList.toggle('macStart',mac);
+ $('checklist').hidden=!mac;
+ const row=(id,ok,yes,no,active=true)=>{
+    const b=$(id);
+    b.parentElement.hidden=!active;
+    b.parentElement.classList.toggle('done',!!ok);
+    b.textContent=ok?yes:no;
+    b.disabled=!!ok||!!a.busy
+ };
+ row('setupTail',model.running,'연결됨',a.tailscale?'열기':'설치하기');
+ row('setupScreen',s.screen,'허용됨','허용하기',receive);
+ row('setupControl',s.control,'허용됨','허용하기',receive);
+ $('setupTitle').textContent=mac?(missing?'이 Mac의 권한을 확인하세요':model.running?'준비가 끝났습니다':'Tailscale에 연결하세요'):
+   a.busy?'설치하는 중…':preserve?'Remote Rium 설치 확인':'이 PC에 Remote Rium 설치';
+ $('setupText').textContent=mac?
+   missing?'시스템 설정에서 Remote Rium을 허용하세요. 돌아오면 상태가 자동으로 바뀝니다.':
+   !model.running?'Tailscale 앱에 로그인하면 컴퓨터 목록이 표시됩니다.':
+   receive?'화면을 공유하고 원격 키보드와 마우스 입력을 받을 수 있습니다.':'다른 컴퓨터의 화면을 열고 바로 제어할 수 있습니다.':
+   preserve?'기존의 원격 수신과 로그인 실행 설정을 유지합니다.':'시작 메뉴와 바탕 화면에 바로가기를 만들고 앱을 엽니다.';
  $('setupDefaults').hidden=preserve;
  $('initialReceiveLabel').textContent='이 '+(onWindows?'PC로':'Mac으로')+' 원격 접속 받기';
  $('initialReceive').disabled=$('initialLogin').disabled=!!a.busy;
- $('setupInfo').textContent=preserve?'설치 후 설정 → 일반에서 두 항목을 변경할 수 있습니다.':!$('initialReceive').checked?'지금은 다른 컴퓨터에 접속만 합니다. 수신은 설정에서 켤 수 있습니다.':
-    'Tailscale에서 이 '+machine+'에 접근할 수 있는 다른 계정과 공유 기기도 별도 승인 없이 화면을 제어하고 재생 소리를 들을 수 있습니다.'+(onWindows?'':' 화면 기록과 손쉬운 사용 권한이 필요합니다.');
+ $('setupInfo').textContent=preserve?(mac?'기존 원격 수신과 로그인 실행 설정을 유지합니다.':'설치 후 설정 → 일반에서 두 항목을 변경할 수 있습니다.'):
+   !receive?'지금은 다른 컴퓨터에 접속만 합니다. 수신은 설정에서 켤 수 있습니다.':
+   '수신을 켜면 Tailscale에서 이 '+machine+'에 접근할 수 있는 공유 기기도 별도 승인 없이 화면을 제어하고 재생 소리를 들을 수 있습니다.';
  $('setupError').textContent=a.error||'';
- $('setupLater').textContent=direct?'둘 다 끄고 시작':'설치 없이 사용';
- $('setupLater').disabled=!!a.busy;
- $('setupGo').textContent=direct?'이 설정으로 시작':'설치하고 시작';
- $('setupGo').disabled=!!a.busy||!a.idle;
+ $('setupLater').hidden=mac&&!(missing&&permissionRequested);
+ $('setupLater').textContent=mac?'허용 후 앱 다시 열기':'취소';
+ $('setupLater').disabled=!!a.busy||(mac&&!a.idle);
+ $('setupGo').textContent=mac?(preserve?'목록으로':missing?'설정 저장 후 시작':'시작하기'):'설치하고 시작';
+ $('setupGo').disabled=!!a.busy||(!mac&&!a.idle);
  if(!box.open)box.showModal()
 }
 const options=['lockPointer','extraButtons','autoCommand','rightLang','f18Lang','capsLang','shiftLang'];

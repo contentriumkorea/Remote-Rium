@@ -48,6 +48,8 @@ if (args[0] == "--interop") { await Interop.Run(args); return; }
 if (args[0] == "--events")
 {
     var live = new Input();
+    bool command = false;
+    int generation = 0;
     string? line;
     while ((line = Console.ReadLine()) != null)
     {
@@ -59,13 +61,25 @@ if (args[0] == "--events")
             case "toggle":
                 uint flags = (uint)e.Number("mods");
                 if (Core.rr_hotkey(34, flags) == 1)
-                    frames = live.Active ? live.End().ToArray() : [live.Begin((flags & 16) != 0, false, 3)];
+                {
+                    if (command) frames = live.End().ToArray();
+                    else
+                    {
+                        if (live.Active) live.End();
+                        frames = [live.Begin((flags & 16) != 0, false, 3, ++generation)];
+                    }
+                    command = !command;
+                }
                 break;
             case "input":
-                if (live.Apply(e, true, false) is object value) frames = [value];
+                if (command == e.Flag("basic")) break;
+                if (!live.Active && e.Flag("basic") && e.Text("kind") is "mousemove" or "mousedown" or "wheel" or "keydown")
+                    frames = [live.Begin(false, false, 3, ++generation, basic:true)];
+                if (live.Apply(e, true, false) is object value) frames = [.. frames, value];
                 break;
             case "state":
-                if (e.Flag("detached") || e.Item("ready").ValueKind == JsonValueKind.False) frames = live.End().ToArray();
+                if (e.Flag("detached") || e.Item("ready").ValueKind == JsonValueKind.False)
+                { frames = live.End().ToArray(); command = false; }
                 break;
         }
         Console.WriteLine(JsonSerializer.Serialize(new { frames }));
@@ -78,6 +92,8 @@ void Assert(bool ok, string name)
     if (!ok) throw new Exception(name);
     count++; Console.WriteLine("PASS " + name);
 }
+Assert(Core.rr_capture_size(3840,2160) == (2560u << 16 | 1440u) &&
+       Core.rr_capture_size(1280,720) == (1280u << 16 | 720u), "Windows and Mac use a shared QHD bound without upscaling");
 var defaults = new InstallPreferences(true,true);
 foreach (var receive in new[] { false, true })
 foreach (var login in new[] { false, true })

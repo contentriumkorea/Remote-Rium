@@ -2,7 +2,7 @@
 # Cross-publish on macOS using the installed .NET 10 SDK and Rust MSVC target.
 set -eu
 cd "$(dirname "$0")"
-out="${1:-../Remote Rium.exe}"
+out="${1:?빌드 임시 EXE 경로를 지정하세요. 설치본은 build-local.sh로 만드세요.}"
 if [ -e "$out" ] || [ -L "$out" ]; then
   echo "기존 파일 보존을 위해 새 출력 경로가 필요합니다. $out" >&2
   exit 2
