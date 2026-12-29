@@ -1,0 +1,298 @@
+/* Installed only in the session WebView. A private WKContentWorld on macOS,
+   a closure bound to the foreground WebView2 controller on Windows. */
+(() => {
+  'use strict';
+  const win=typeof rrWindowsClient==='undefined'?null:rrWindowsClient;
+  if (window !== top || (!win && window.rrSession)) return;
+  const status = win?.status || window.webkit?.messageHandlers?.session;
+  if (!status) return;
+  const $ = id => document.getElementById(id);
+  const lab = location.protocol === 'about:' && !!$('rrLab');
+  const native = location.protocol === 'about:' && !!$('rrPeer');
+  let painted = false;
+  async function displayJpeg(encoded) {
+    if (!native || typeof encoded!=='string' || encoded.length>5592408) return false;
+    try {
+      const img=new Image();
+      img.src='data:image/jpeg;base64,'+encoded;
+      await img.decode();
+      const canvas=$('screen'), w=img.naturalWidth,h=img.naturalHeight;
+      if(!w||!h||w*h>4194304)return false;
+      if (canvas.width!==w || canvas.height!==h) {canvas.width=w;canvas.height=h}
+      canvas.getContext('2d',{alpha:false}).drawImage(img,0,0);
+      $('connection').hidden=true;
+      if(!painted){painted=true;report(true)}
+      return true
+    } catch {return false}
+  }
+  let soundContext,nextSound=0;
+  function audio(packet) {
+    if(!native||!painted||document.hidden||typeof packet!=='string'||packet.length>65536)return;
+    try {
+      const s=atob(packet), frames=s.length/4;
+      if(!Number.isInteger(frames)||frames<1)return;
+      const context=soundContext ||= new AudioContext({latencyHint:'interactive',sampleRate:48000});
+      if(context.state!=='running')return;
+      const now=context.currentTime;
+      if(nextSound>now+0.24)return;
+      const buffer=context.createBuffer(2,frames,48000);
+      for(let ch=0;ch<2;ch++){
+        const samples=buffer.getChannelData(ch);
+        for(let i=0;i<frames;i++){
+          const k=i*4+ch*2,n=s.charCodeAt(k)|(s.charCodeAt(k+1)<<8);
+          samples[i]=(n>32767?n-65536:n)/32768;
+        }
+      }
+      const src=context.createBufferSource();
+      src.buffer=buffer;src.connect(context.destination);
+      if(nextSound<now+.005)nextSound=now+.065;
+      src.start(nextSound);nextSound+=frames/48000
+    }catch{/* Keep viewing when this machine has no working output device. */}
+  }
+  if(native) {
+    for(const name of ['pointerdown','keydown'])window.addEventListener(name,()=>{
+      if(soundContext?.state==='suspended')soundContext.resume().catch(()=>{})
+    },true);
+    if(win)win.display(displayJpeg,audio);
+    else {window.rrDisplay=displayJpeg;window.rrAudio=audio}
+    status.postMessage({viewer:true})
+  }
+  let sending = false, locked = false, pointer, lastReady, lastPost = 0, down = new Set(), buttons = new Set();
+  let lastXY = {clientX:0,clientY:0}, cumulativeScale = 1, pinching = false;
+  const bits = [1,4,2,8,16];
+  const isReady = () => {
+    if (!$('stage')) return false;
+    if (lab) return true;
+    if (native) return painted && !document.hidden;
+    if (document.hidden || $('panel')?.open) return false;
+    const v = $('screen');
+    return !!(v && $('connection')?.hidden && v.videoWidth > 0 && v.readyState >= 2 && !v.paused && !v.ended);
+  };
+  const display = () => {
+    const r = $('stage').getBoundingClientRect(), v = $('screen');
+    const width=native?v?.width:v?.videoWidth, height=native?v?.height:v?.videoHeight;
+    if (lab || !width || !height) return r;
+    const p = v.getBoundingClientRect(), aspect = width / height;
+    if (p.width < 1 || p.height < 1) return r;
+    const fit=getComputedStyle(v).objectFit;
+    const w = fit==='contain' ? Math.min(p.width,p.height*aspect) : p.width;
+    const h = fit==='contain' ? Math.min(p.height,p.width/aspect) : p.height;
+    return {left:p.left+(p.width-w)/2,top:p.top+(p.height-h)/2,width:w,height:h};
+  };
+  function report(force=false) {
+    const ready = isReady(), now = performance.now();
+    if (!ready && sending) release();
+    if (force || ready !== lastReady || now-lastPost > 1000) {
+      lastReady = ready;lastPost=now;
+      const needsCode=!!(!lab && $('authForm') && !$('authForm').hidden && !$('connection')?.hidden);
+      status.postMessage({ready,sending,needsCode,waitingForUser:!!($('panel')?.open || document.hidden || (!$('connection')?.hidden && $('connection')?.classList.contains('failed')))});
+    }
+  }
+  function opts(mods) {
+    return {bubbles:true,cancelable:true,view:window,composed:true,
+      shiftKey:!!(mods&1),ctrlKey:!!(mods&2),altKey:!!(mods&4),metaKey:!!(mods&8),
+      modifierCapsLock:!!(mods&16),modifierFn:down.has('Fn')};
+  }
+  function key(f) {
+    const name=f.code, on=f.kind==='keydown';
+    if (on) down.add(name); else down.delete(name);
+    const modifier=name.match(/^(Shift|Control|Meta|Alt)(Right|Left)$/);
+    const k = modifier ? modifier[1] : name==='Space' ? ' ' :
+      /^Key[A-Z]$/.test(name) ? name.slice(3).toLowerCase() :
+      /^Digit[0-9]$/.test(name) ? name.slice(5) : name;
+    const init={...opts(f.mods),key:k,code:name,repeat:!!f.repeat,
+       location:modifier ? (modifier[2]==='Right'?2:1) : name.startsWith('Numpad') ? 3:0};
+    const event = new KeyboardEvent(f.kind,init);
+    // WebKit versions vary in support for the nonstandard lock/Fn init fields.
+    if (event.getModifierState('CapsLock') !== !!(f.mods&16)) {
+      const get = event.getModifierState.bind(event);
+      Object.defineProperty(event,'getModifierState',{value:mod=>mod==='CapsLock'?!!(f.mods&16):get(mod)});
+    }
+    $('stage')?.dispatchEvent(event);
+  }
+  function coords(f) {
+    if (!Number.isFinite(f.x)||!Number.isFinite(f.y)) return lastXY;
+    const r=locked?display():{left:0,top:0,width:innerWidth,height:innerHeight};
+    lastXY = {clientX:Math.max(0,Math.min(innerWidth-1,r.left+f.x*Math.max(0,r.width-1))),
+              clientY:Math.max(0,Math.min(innerHeight-1,r.top+f.y*Math.max(0,r.height-1)))};
+    if (pointer) pointer.style.transform='translate3d('+lastXY.clientX+'px,'+lastXY.clientY+'px,0)';
+    return lastXY;
+  }
+  function mouse(f) {
+    if (f.kind==='mousedown') buttons.add(f.button);
+    if (f.kind==='mouseup') buttons.delete(f.button);
+    const o={...opts(f.mods),...coords(f),buttons:f.buttons||0,button:f.button||0,detail:f.clicks||0};
+    let e;
+    if(f.kind==='wheel') e=new WheelEvent('wheel',{...o,deltaMode:0,deltaX:f.dx,deltaY:f.dy});
+    else if(f.kind.startsWith('gesture')) {
+      pinching=f.kind!=='gestureend';
+      cumulativeScale=f.kind==='gesturestart'?1:Math.min(1000,Math.max(.01,cumulativeScale*(1+(f.amount||0))));
+      e=new MouseEvent(f.kind,{...o,detail:Math.round(cumulativeScale*1000000)});
+      if(win)Object.defineProperty(e,'scale',{value:cumulativeScale});
+    } else e=new MouseEvent(f.kind,o);
+    $('stage')?.dispatchEvent(e);
+  }
+  // Keep the physical stream intact except for a user-selected, unmodified
+  // language tap. A mouse chord or second key commits the pending modifier first.
+  // Tag every trip through the asynchronous view, including timer callbacks.
+  // An OFF -> ON transition must not revive a queued key from the previous mode.
+  let commandID=0, languageKeys=0, delayed, tapTimer=0;
+  const physical=new Set(), pressedButtons=new Set(), translated=new Set();
+  function clearKeyboard(){
+    clearTimeout(tapTimer);
+    delayed=null;languageKeys=0;
+    physical.clear();pressedButtons.clear();translated.clear()
+  }
+  function commitTap(out) {
+    if(!delayed)return;
+    clearTimeout(tapTimer);
+    out.push(delayed);delayed=null
+  }
+  function language(out,shift=[]) {
+    for(const code of shift)out.push({kind:'keyup',code});
+    out.push({kind:'keydown',code:'Lang1',korean:true},{kind:'keyup',code:'Lang1',korean:true});
+    for(const code of shift)out.push({kind:'keydown',code});
+  }
+  function route(f,out) {
+    const name=f.code,press=f.kind==='keydown',up=f.kind==='keyup';
+    if(delayed && up && name===delayed.code && (name==='AltRight'||name==='F18')) {
+      clearTimeout(tapTimer);delayed=null;
+      physical.delete(name);language(out);return
+    }
+    if(press||up||f.kind==='mousedown'||f.kind==='mouseup'||f.kind==='wheel'||
+       f.kind.startsWith('gesture')||(f.kind==='mousemove'&&f.buttons))commitTap(out);
+    if(f.kind==='mousedown')pressedButtons.add(f.button);
+    if(f.kind==='mouseup')pressedButtons.delete(f.button);
+    if(!press&&!up){out.push(f);return}
+    if(translated.has(name)){
+      if(up){translated.delete(name);physical.delete(name)}
+      return
+    }
+    const first=press&&!f.repeat&&!physical.has(name);
+    const alone=first&&!physical.size&&!pressedButtons.size;
+    if(press)physical.add(name);else physical.delete(name);
+    // Korean dedicated keys can arrive without a matching keyup on Windows.
+    if(name==='Lang1' && (win || languageKeys!==0) && (f.mods&15)===0){
+      if(press&&!f.repeat)language(out);
+      physical.delete(name);return
+    }
+    // Hold only the second modifier in the local mode toggle briefly. A real
+    // remote shortcut or pointer chord always flushes it before the next edge.
+    const togglePrefix=first && physical.size===2 && !pressedButtons.size && (f.mods&15)===3 &&
+      [...physical].every(k=>/^(Shift|Control)(Left|Right)$/.test(k));
+    if(togglePrefix || (alone&&((name==='AltRight'&&(languageKeys&1))||(name==='F18'&&(languageKeys&2))))){
+      delayed=f;
+      tapTimer=setTimeout(()=>{
+        if(!delayed)return;
+        const held=delayed;delayed=null;
+        if(sending&&isReady())status.postMessage({commandID,wire:[held]})
+      },togglePrefix?180:280);
+      return
+    }
+    if(first && !pressedButtons.size){
+      if(alone && name==='CapsLock' && (languageKeys&4)) {
+        translated.add(name);language(out);return
+      }
+      if(name==='Space' && (languageKeys&8) && (f.mods&15)===1 &&
+         [...physical].every(k=>k==='Space'||k==='ShiftLeft'||k==='ShiftRight')) {
+        translated.add(name);
+        language(out,[...physical].filter(k=>k!=='Space'));return
+      }
+    }
+    out.push(f)
+  }
+  function release() {
+    clearKeyboard();
+    if(!sending)return;
+    sending=false;
+    if(native)status.postMessage({commandID,wire:[{kind:'end'}]});
+    if(pinching)mouse({kind:'gestureend',mods:0});
+    for(const b of [...buttons].reverse()) {
+      const mask=[...buttons].reduce((a,n)=>a|(bits[n]||0),0)&~bits[b];
+      mouse({kind:'mouseup',button:b,buttons:mask,mods:0});
+    }
+    for(const code of [...down].reverse()) key({kind:'keyup',code,mods:0});
+    buttons.clear();down.clear();
+    locked=false;pointer?.remove();pointer=null;
+    document.getElementById('rrHideTools')?.remove();
+    window.dispatchEvent(new Event('blur'));
+  }
+  function begin(lock) {
+    if(!isReady()) return false;
+    release();
+    sending=true;locked=lock;
+    if(native&&soundContext?.state==='suspended')soundContext.resume().catch(()=>{});
+    if (!lab) {
+      const sheet=document.createElement('style');sheet.id='rrHideTools';
+      sheet.textContent='#toolbar,#revealBar{visibility:hidden!important;pointer-events:none!important}';
+      document.documentElement.appendChild(sheet);
+    }
+    $('stage').focus({preventScroll:true});
+    if (locked) {
+      pointer=document.createElement('div');
+      pointer.setAttribute('aria-hidden','true');
+      pointer.style.cssText='pointer-events:none;position:fixed;left:0;top:0;width:13px;height:13px;z-index:2147483646;border:2px solid #9ff4d3;background:#0e282888;box-shadow:0 0 0 1.5px #132c2b;border-radius:50%;margin:-7px;';
+      document.documentElement.appendChild(pointer);coords({x:.5,y:.5});
+    }
+    return true;
+  }
+  function remote(frames) {
+    if(frames.some(e=>e.kind==='end') && !frames.some(e=>e.kind==='begin')){
+      release();return false
+    }
+    const pending=[];
+    function flush(){while(pending.length)status.postMessage({commandID,wire:pending.splice(0,128)})}
+    const area=display();
+    const clamp=n=>Math.min(1,Math.max(0,n));
+    for(const f of frames) {
+      if(f.kind==='end'){flush();release();continue}
+      if(f.kind==='begin'){
+        flush();if(!begin(f.lock))break;
+        commandID=Number.isSafeInteger(f.commandID)?f.commandID:0;
+        languageKeys=(f.languageKeys|0)&15;
+        pending.push({kind:'begin',caps:!!f.caps&&!(languageKeys&4)});continue
+      }
+      if(!sending||!isReady()){flush();release();break}
+      if(Number.isFinite(f.x)&&Number.isFinite(f.y)){
+        const {clientX,clientY}=coords(f);
+        const x=(clientX-area.left)/Math.max(1,area.width-1),y=(clientY-area.top)/Math.max(1,area.height-1);
+        if((x<0||x>1||y<0||y>1)&&['mousedown','wheel','gesturechange'].includes(f.kind))continue;
+        route({...f,x:clamp(x),y:clamp(y)},pending)
+      }else route(f,pending)
+    }
+    flush();
+    return sending
+  }
+  const accept = frames => {
+    if(native)return remote(frames);
+    for(const f of frames){
+      if(f.kind==='end'){release();continue}
+      if(f.kind==='begin'){if(!begin(f.lock)) break;continue}
+      if(!sending||!isReady()){release();break}
+      if(f.kind==='keydown'||f.kind==='keyup')key(f);
+      else if(f.kind==='mousemove'||f.kind==='mousedown'||f.kind==='mouseup'||f.kind==='wheel'||/^gesture(start|change|end)$/.test(f.kind))mouse(f);
+    }
+    return sending;
+  };
+  if(win)win.bind(accept);else window.rrSession=accept;
+  // A detached session is view-only. Keep the host toolbar usable while detached.
+  const stop=e=>{e.preventDefault();e.stopImmediatePropagation()};
+  for(const t of ['keydown','keyup','keypress','paste','copy','cut']){
+    window.addEventListener(t,e=>{
+      if(!e.isTrusted)return;
+      if(e.target?.matches?.('input,textarea,select,[contenteditable=true]') && !sending && e.target.id!=='softKeyboard')return;
+      if($('stage')) stop(e);
+    },true);
+  }
+  for(const t of ['mousedown','mouseup','mousemove','pointerdown','pointermove','pointerup','wheel','contextmenu','dragenter','dragover','drop','gesturestart','gesturechange','gestureend']){
+    window.addEventListener(t,e=>{
+      if(!e.isTrusted||!$('stage'))return;
+      if(sending || $('stage').contains(e.target) || (t==='mouseup' && !sending) || t==='drop')stop(e);
+    },{capture:true,passive:false});
+  }
+  window.addEventListener('blur',e=>{if(e.isTrusted && e.target===window){release();status.postMessage({detached:true})}},true);
+  window.addEventListener('pagehide',()=>{release();status.postMessage({detached:true,ready:false})});
+  document.addEventListener('visibilitychange',()=>report(true));
+  setInterval(()=>report(),220);
+  report(true);
+})();

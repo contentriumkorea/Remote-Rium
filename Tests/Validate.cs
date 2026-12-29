@@ -1,0 +1,201 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using RemoteRium;
+
+if (args[0] == "--check-release") { UpdateChecks.Run(args[1]); return; }
+if (args[0] == "--verify-update") { UpdateChecks.VerifyReal(args[1],args[2]); return; }
+if (args[0] == "--key-map")
+{
+    // Measure unique physical key identities, not aliases or a keyboard's actual capabilities.
+    var observed = new System.Collections.Generic.HashSet<string>();
+    var router = new CommandKeys();
+    for (uint vk=0; vk<256; ++vk)
+    foreach (var extended in new[] { false, true })
+    foreach (uint scan in new uint[] { 0, 0x36 })
+    {
+        router.Reset(false);
+        if (!router.Route(vk, scan, extended, true, out var first)) continue;
+        if (!first.Down || first.Repeat || first.Exit) throw new InvalidDataException();
+        var client = new Input();
+        client.Begin(false,false);
+        if (client.ApplyKey(first) == null) throw new InvalidDataException(first.Code);
+        if (!router.Route(vk, scan, extended, false, out var last)) throw new InvalidDataException(first.Code);
+        if (first.Code is "Lang1" or "Lang2") last = first with { Down=false };
+        if (last.Down || last.Code != first.Code || client.ApplyKey(last) == null || client.Mods != (first.Code == "CapsLock" ? 16u : 0u))
+            throw new InvalidDataException(first.Code);
+        observed.Add(first.Code);
+    }
+    foreach (var (id, name) in Core.Codes.OrderBy(kv=>kv.Key))
+    {
+        var received = new System.Collections.Generic.List<NativeInput>();
+        var host = new WindowsPointer(received.Add, k=>k, 0,0,1,1,1,1);
+        var testReceiver = new InputReceiver(host.Perform);
+        testReceiver.Accept(JsonSerializer.SerializeToUtf8Bytes(new object[] {
+            new { kind="begin" }, new { kind="keydown", code=name }, new { kind="keyup", code=name }, new { kind="end" }
+        }));
+        ushort key = WindowsPointer.KeyCode(name);
+        if (testReceiver.Active || received.Count != (key==0 ? 0 : 2) ||
+            received.Any(e=>e.Type!=1 || e.Key!=key) ||
+            (key!=0 && ((received[0].KeyFlags&2)!=0 || received[1].KeyFlags!=(received[0].KeyFlags|2))))
+            throw new InvalidDataException(name);
+        Console.WriteLine($"{id}\t{name}\t{(observed.Contains(name)?1:0)}\t{received.Count/2}");
+    }
+    return;
+}
+if (args[0] == "--interop") { await Interop.Run(args); return; }
+if (args[0] == "--events")
+{
+    var live = new Input();
+    string? line;
+    while ((line = Console.ReadLine()) != null)
+    {
+        using var parsed = JsonDocument.Parse(line);
+        var e = parsed.RootElement;
+        object[] frames = [];
+        switch (e.Text("op"))
+        {
+            case "toggle":
+                uint flags = (uint)e.Number("mods");
+                if (Core.rr_hotkey(34, flags) == 1)
+                    frames = live.Active ? live.End().ToArray() : [live.Begin((flags & 16) != 0, false, 3)];
+                break;
+            case "input":
+                if (live.Apply(e, true, false) is object value) frames = [value];
+                break;
+            case "state":
+                if (e.Flag("detached") || e.Item("ready").ValueKind == JsonValueKind.False) frames = live.End().ToArray();
+                break;
+        }
+        Console.WriteLine(JsonSerializer.Serialize(new { frames }));
+    }
+    return;
+}
+int count = 0;
+void Assert(bool ok, string name)
+{
+    if (!ok) throw new Exception(name);
+    count++; Console.WriteLine("PASS " + name);
+}
+var json = File.ReadAllText(args[0]);
+var inv = Inventory.Parse(json);
+Assert(inv.Dns && inv.Running && inv.Sharees == 1 && inv.Self?.CanOpen == false, "Inventory, own machine and sharing");
+Assert(inv.Peers.Count == 7 && inv.Peers.Count(p => p.CanOpen) == 1 && inv.Peers[0].Host == "edit01.example.ts.net", "Only a unique online computer opens");
+Assert(!inv.Peers.Single(p => p.Id == "phone").CanCheck && inv.Peers.Single(p => p.Id == "missing").Name == "title", "Phone remains visible without probing");
+Assert(!inv.Peers.Single(p => p.Id == "expired").Online && inv.Peers.Single(p => p.Id == "bad").Host == "", "Expired or invalid targets");
+Assert(Inventory.Parse(json.Replace("Running", "Stopped")).Peers.Count == 0, "No cached peers when stopped");
+var me = inv.Self!;
+var pc = inv.Peers[0];
+var guest = inv.Candidate("100.82.42.102")!;
+Assert(inv.Peers.Contains(guest) && !guest.CanCheck && !me.Routes(guest).Any(),
+    "Share recipients appear without a reverse route or probe");
+Assert(me.Routes(pc with { IPs = [.. pc.IPs, "fd7a:115c:a1e0::42"] }).Count() == 2, "Dual stack, no non-Tailscale route");
+var grant = new Access(me.Account, []);
+Assert(me.Route(pc) == ("100.80.32.10", "100.80.32.11") && !guest.CanOpen, "Numeric addresses and one-way shares");
+Assert(!Access.Disabled.Allows(me, pc, true) && grant.Allows(me, pc, true) && !grant.Allows(me, guest, true), "Opt-in and same account checks");
+grant.Guests.Add(guest.Account);
+Assert(!grant.Allows(me, guest, false) && grant.Allows(me, guest, true) && !grant.Allows(me, guest with { User = 500 }, true), "Owner change invalidates guest permission");
+string identity = """{"Node":{"StableID":"target","User":10,"Addresses":["100.80.32.11/32"]}}""";
+Assert(Network.Identity(pc, "100.80.32.11", identity) && !Network.Identity(pc, "100.80.32.11", identity.Replace("/32", "/24")), "Verify owner, address and stable ID");
+Assert(Inventory.Parse(json.Replace("edit01.example.ts.net.", "", StringComparison.OrdinalIgnoreCase)).Peers[0].CanOpen, "No DNS requirement");
+Assert(Core.Address("100.70.32.1") != "" && Core.Address("fd7a:115c:a1e0::abcd:e") != "" && Core.Address("127.0.0.1") == "" && Core.Address("100.100.100.100") == "" && Core.Address("0.0.0.0") == "", "No LAN, loopback or wildcard endpoint");
+Assert(Core.rr_hotkey(Core.Ids["KeyI"], 3) == 1 && Core.rr_hotkey(Core.Ids["KeyI"], 7) == 0, "Exact toggle");
+var input = new Input();
+object? Apply(object o) => input.Apply(JsonSerializer.SerializeToElement(o), true, false);
+Assert(Apply(new { kind = "keydown", code = "KeyA" }) == null, "Detached session blocks input");
+input.Begin(false, false);
+foreach (var code in new[] { "ControlLeft", "ControlRight", "AltLeft", "ShiftRight", "MetaRight", "Fn", "F24" })
+    if (Apply(new { kind = "keydown", code }) == null) throw new Exception(code);
+Assert(input.Mods == 15, "Both sides, Fn and F24");
+Apply(new { kind = "keyup", code = "ControlRight" });
+Assert(input.Mods == 15, "One of two Control keys released");
+for (int i = 0; i < 5; i++) Apply(new { kind = "mousedown", button = i, x = .4, y = .8, clicks = 1 });
+Assert(input.Buttons == 31, "All mouse buttons");
+var wheel = Apply(new { kind = "wheel", dx = -12, dy = 48 });
+Assert(JsonSerializer.SerializeToElement(wheel).Number("dx") == -12, "Horizontal scroll");
+Apply(new { kind = "mousedown", button = 5 });
+Assert(Apply(new { kind = "keydown", code = "F13" }) == null && Apply(new { kind = "mouseup", button = 5 }) == null, "Mouse 6 and F13 tracked separately");
+var end = input.End();
+Assert(end.Count == 13 && JsonSerializer.SerializeToElement(end[0]).Text("kind") == "mouseup" && !input.Active && input.Buttons == 0 && input.Mods == 0 && input.End().Count == 0, "Disconnect releases every input");
+var native = new System.Collections.Generic.List<NativeInput>();
+var pointer = new WindowsPointer(native.Add, k => k, 1920, 0, 1920, 1080, 3840, 1080);
+var receiver = new InputReceiver(pointer.Perform);
+receiver.Accept(File.ReadAllBytes("Tests/events.json"));
+Assert(native.Count == 9 && native[0].Key == 91 && native[0].KeyFlags == 1 && native[1].Key == 'C', "Windows virtual-key translation and extended bit");
+Assert(native[2].MouseFlags == 0xc001 && native[2].X > 32768 && native[3].MouseFlags == 2 &&
+    native[5].MouseFlags == 128 && native[5].Data == 2, "Windows multi-display coordinates and XBUTTON2");
+Assert(native[7].MouseFlags == 0x800 && native[8].MouseFlags == 0x1000, "Windows vertical and horizontal wheel packets");
+receiver.Reset();
+Assert(!receiver.Active && native[^1].Key == 91 && native[^1].KeyFlags == 3 && native[^2].Key == 'C' && native[^2].KeyFlags == 2, "Windows simulated disconnect key releases");
+Assert(Enumerable.Range(1, 24).All(n => WindowsPointer.KeyCode("F" + n) == 111 + n) &&
+    WindowsPointer.KeyCode("AltRight") == 165 && WindowsPointer.KeyCode("Lang1") == 21 &&
+    WindowsPointer.KeyCode("ControlRight") == 163, "Windows F1 to F24, Korean IME and right-side modifiers");
+var keys = new CommandKeys();
+bool Route(uint vk, bool down, out KeyEdge edge, bool extended = false, uint sc = 0) =>
+    keys.Route(vk, sc, extended, down, out edge);
+keys.Reset(false);
+Assert(!Route(0x11, false, out _) && !Route(0x10, false, out _) && !Route(0x49, false, out _),
+    "Initial toggle releases do not strand local modifiers");
+keys.Reset(false, toggleHeld:true);
+Assert(!Route(0x49,true,out _) && !Route(0x49,true,out _) && !Route(0x49,false,out _) &&
+    Route(0x49,true,out var nextLetter) && !nextLetter.Repeat && nextLetter.Code == "KeyI" &&
+    Route(0x49,false,out _), "Held entry toggle stays local until released, next letter reaches the host");
+Assert(Route(0x12, true, out var alt) && alt.Code == "AltLeft" &&
+    Route(0x09, true, out var tab) && tab.Code == "Tab" && !tab.Repeat &&
+    Route(0x09, true, out tab) && tab.Repeat && Route(0x09, false, out tab) && !tab.Down &&
+    Route(0x12, false, out alt) && !alt.Down, "Windows Alt Tab and auto-repeat routed as physical edges");
+Assert(Route(0x5b, true, out var logo) && logo.Code=="MetaLeft" && Route(0x44,true,out var desk) &&
+    desk.Code=="KeyD" && Route(0x44,false,out _) && Route(0x5b,false,out _),"Windows desktop command mapped");
+Assert(Route(0x11,true,out _,true) && Route(0x10,true,out _,false,54) && Route(0x49,true,out var off) && off.Exit &&
+    Route(0x49,true,out var repeatedOff) && !repeatedOff.Exit, "Native Ctrl Shift I detaches once and suppresses repeat");
+keys.Reset(true);
+Assert(Route(0xA3,true,out _) && Route(0xA1,true,out _) && Route(0x12,true,out _,true) &&
+    Route(0x49,true,out var chord) && !chord.Exit && chord.Code=="KeyI","Extra modifiers preserve Ctrl Shift Alt I");
+keys.Reset(true);
+Assert(Route(0x14,true,out var changed) && !changed.Caps && Route(0x14,true,out changed) && !changed.Caps &&
+    Route(0x14,false,out changed) && !changed.Caps, "Caps Lock changes once per down edge");
+Assert(!Route(0xE7,true,out _) && !Route(0xEE,true,out _), "Unknown and character injection codes are ignored");
+Assert(Route(0x15,true,out var korean) && korean.Code=="Lang1" &&
+       Route(0x15,true,out korean) && !korean.Repeat && Route(0x19,true,out var hanja) && hanja.Code=="Lang2",
+       "Korean keys work without a hardware release event");
+Assert(Enumerable.Range(0,256).All(vk => {
+    uint id=Core.rr_win_key((uint)vk,0,0);
+    if (id==Core.None || vk is 16 or 17 or 18) return true;
+    return WindowsPointer.KeyCode(Core.Codes[id]) == vk;
+}), "Every mapped Windows key has a return path");
+Assert(Korean.Choose(0x409, [0x409,0x412]) == 0x412 && Korean.Choose(0x409,[0x409,0x411])==0 &&
+    Korean.Choose(unchecked((nint)0xE0010412u), [0x412]) == unchecked((nint)0xE0010412u),
+    "Choose installed Korean IME and preserve current Korean layout");
+Assert(Korean.NeedsKey(true,true,true,true) && Korean.NeedsKey(true,false,true,false) &&
+    !Korean.NeedsKey(true,false,true,true) && !Korean.NeedsKey(false,true,true,false) &&
+    !Korean.NeedsKey(true,false,false,false),"Korean IME selection avoids double switches or wrong window");
+native.Clear();
+int requests = 0;
+var targetKeys = new WindowsPointer(native.Add,k=>k,0,0,1920,1080,1920,1080,()=>{requests++;return true;});
+var nativeReceiver = new InputReceiver(targetKeys.Perform);
+void Feed(string data) => nativeReceiver.Accept(System.Text.Encoding.UTF8.GetBytes(data));
+Feed("""[{"kind":"begin"},{"kind":"keydown","code":"Lang1","korean":true},{"kind":"keydown","code":"Lang1","korean":true,"repeat":true},{"kind":"keyup","code":"Lang1","korean":true}]""");
+Assert(requests == 1 && native.Count == 2 && native[0].Key == 21 && native[1].Key == 21 &&
+    native[0].KeyFlags == 0 && native[1].KeyFlags == 2,"Exactly one VK_HANGUL pulse for the remote language command");
+native.Clear();
+Feed("""[{"kind":"keydown","code":"Fn"},{"kind":"keydown","code":"ArrowLeft"},{"kind":"keyup","code":"Fn"},{"kind":"keyup","code":"ArrowLeft"}]""");
+Assert(native.Count==2 && native[0].Key==36 && native[1].Key==36 && native[1].KeyFlags==3,
+    "Fn navigation uses matching release after Fn is up");
+native.Clear();
+Feed("""[{"kind":"keydown","code":"Fn"},{"kind":"keydown","code":"Backspace"},{"kind":"keyup","code":"Backspace"},{"kind":"keydown","code":"ArrowDown"},{"kind":"end"}]""");
+Assert(native.Select(e=>e.Key).SequenceEqual(new ushort[]{46,46,34,34}) && native[^1].KeyFlags==3,
+    "Fn Delete, Page Down and disconnect cleanup");
+native.Clear();
+Feed("""[{"kind":"begin"},{"kind":"keydown","code":"AltLeft"},{"kind":"keydown","code":"Tab"},{"kind":"keyup","code":"Tab"},{"kind":"keyup","code":"AltLeft"},{"kind":"keydown","code":"MetaLeft"},{"kind":"keydown","code":"KeyD"},{"kind":"end"}]""");
+Assert(native.Select(e=>e.Key).SequenceEqual(new ushort[]{164,9,9,164,91,68,68,91}),"Windows system chords reach the OS boundary in order");
+native.Clear();
+Feed("""[{"kind":"begin"},{"kind":"keydown","code":"Home"},{"kind":"keydown","code":"Fn"},{"kind":"keydown","code":"ArrowLeft"},{"kind":"keyup","code":"Home"},{"kind":"keyup","code":"Fn"}]""");
+Assert(native.Count == 1 && native[0].Key == 36 && native[0].KeyFlags == 1, "Home and Fn Left share exactly one Windows press");
+Feed("""[{"kind":"end"}]""");
+Assert(native.Count == 2 && native[1].Key == 36 && native[1].KeyFlags == 3, "Disconnect releases the last Windows Home source");
+native.Clear();
+Feed("""[{"kind":"begin"},{"kind":"keydown","code":"IntlYen"},{"kind":"keydown","code":"Backslash"},{"kind":"keyup","code":"IntlYen"},{"kind":"keydown","code":"Backslash","repeat":true},{"kind":"end"}]""");
+Assert(native.Select(e=>e.KeyFlags).SequenceEqual(new uint[]{0,0,2}) && native.All(e=>e.Key==220),
+       "Overlapping Windows aliases retain auto-repeat without an early release");
+Console.WriteLine($"OK {count} .NET engine checks");

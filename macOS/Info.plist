@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+<key>CFBundleIdentifier</key><string>com.contentrium.remoterium</string>
+<key>CFBundleDisplayName</key><string>Remote Rium</string>
+<key>CFBundleName</key><string>Remote Rium</string>
+<key>CFBundleExecutable</key><string>RemoteRium</string>
+<key>CFBundleVersion</key><string>6</string>
+<key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
+<key>CFBundleShortVersionString</key><string>0.4.0</string>
+<key>CFBundleDevelopmentRegion</key><string>ko</string>
+<key>CFBundleLocalizations</key><array><string>ko</string><string>en</string></array>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleIconFile</key><string>RemoteRium</string>
+<key>LSMinimumSystemVersion</key><string>13.0</string>
+<key>NSHighResolutionCapable</key><true/>
+<key>NSPrincipalClass</key><string>NSApplication</string>
+<key>NSLocalNetworkUsageDescription</key><string>Tailscale에서 허용한 컴퓨터끼리 원격 화면과 입력을 주고받습니다.</string>
+<key>NSAudioCaptureUsageDescription</key><string>컴퓨터 소리 공유를 켠 경우에만 허용한 원격 컴퓨터에 재생 소리를 보냅니다.</string>
+<key>NSHumanReadableCopyright</key><string>Remote Rium · Contentrium</string>
+</dict></plist>

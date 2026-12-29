@@ -1,0 +1,144 @@
+import AppKit
+import Foundation
+
+@main
+struct Verify {
+    static var tests = 0
+    static func check(_ good: Bool, _ name: String) {
+        if !good {
+            print("FAIL " + name)
+            exit(1)
+        }
+        print("PASS " + name)
+        tests += 1
+    }
+    static func main() throws {
+        let raw = try String(contentsOfFile: CommandLine.arguments[1], encoding: .utf8)
+        let inv = try Inventory.decode(Data(raw.utf8))
+        check(
+            inv.running && inv.dns && inv.me?.canOpen == false && inv.me?.canCheck == true,
+            "Local machine never opens itself")
+        check(
+            inv.sharees == 1 && inv.peers.count == 7 && inv.peers.filter { $0.canOpen }.count == 1,
+            "Sharing direction, aliases, duplicates")
+        check(
+            inv.peers.first?.name == "편집실"
+                && inv.peers.first?.host == "edit01.example.ts.net"
+                && inv.peers.first?.ips.count == 2, "MagicDNS, IPv4 and IPv6")
+        check(
+            inv.peers.first { $0.id == "phone" }?.canCheck == false
+                && inv.peers.first { $0.id == "missing" }?.name == "title",
+            "Show but never contact phones or unnamed hosts")
+        check(
+            inv.peers.first { $0.id == "expired" }?.online == false
+                && inv.peers.first { $0.id == "bad" }?.host == nil, "No expired or invalid target")
+        let stopped = try Inventory.decode(Data(raw.replacingOccurrences(of: "Running", with: "Stopped").utf8))
+        check(!stopped.running && stopped.peers.isEmpty, "Stop clears peers")
+        let missing = try Inventory.decode(
+            Data(raw.replacingOccurrences(of: "\"Self\"", with: "\"Other\"").utf8))
+        check(missing.me == nil && missing.peers.isEmpty, "No self, no outbound connection")
+        check((try? Inventory.decode(Data("{}".utf8))) == nil, "Malformed status rejected")
+        check(
+            [
+                "", "file:///", "127.0.0.1", "a.b.ts.net/", "a.b.ts.net@c.d.ts.net", "a.b.ts.net:7443",
+                "a.b.ts.net.foo", "x.K.ts.net", "x.y.ts.net\u{0}",
+            ].allSatisfy { Inventory.hostname($0) == nil }, "No arbitrary URL or credentials")
+        let me = inv.me!
+        let other = inv.peers.first!
+        let guest = inv.candidate("100.82.42.102")!
+        check(inv.peers.contains(guest) && !guest.canCheck && me.routes(to:guest).isEmpty,
+              "Share recipients appear in the device list without a reverse route or probe")
+        check(
+            inv.incoming.count == 2 && guest.inboundOnly && !guest.canOpen,
+            "Inbound-only guest never opens in reverse")
+        let noDNS = try Inventory.decode(
+            Data(
+                raw.replacingOccurrences(of: "EDIT01.EXAMPLE.ts.net.", with: "").replacingOccurrences(
+                    of: "edit01.example.ts.net.", with: ""
+                ).utf8))
+        check(noDNS.peers.first?.canOpen == true && noDNS.peers.first?.host == nil, "Direct peer route without DNS")
+        var both = other
+        both.ips.append("fd7a:115c:a1e0::42")
+        check(
+            me.routes(to: both).count == 2 && me.routes(to: both).last?.1 == "fd7a:115c:a1e0::42",
+            "Dual stack, no non-Tailscale route")
+        let identity = Data(#"{"Node":{"User":10,"StableID":"target","Addresses":["100.80.32.11/32"]}}"#.utf8)
+        check(
+            Network.identity(other, address: "100.80.32.11", data: identity)
+                && !Network.identity(guest, address: "100.82.42.102", data: identity),
+            "Whois binds source, node ID and owner")
+        var access = Access()
+        check(!access.allows(me, other, verified: true), "Sharing opt-in required")
+        access.owner = me.account
+        check(
+            access.allows(me, other, verified: true) && !access.allows(me, guest, verified: true),
+            "Same account only by default")
+        access.guests.insert(guest.account)
+        check(
+            access.allows(me, guest, verified: true) && !access.allows(me, guest, verified: false),
+            "Individual approval still requires peer verification")
+        var changed = guest
+        changed.user = 26
+        check(
+            !access.allows(me, changed, verified: true) && !changed.matches(guest),
+            "Approval does not follow a changed account")
+        check(
+            Network.address("100.64.4.12") != nil && Network.address("fd7a:115c:a1e0::abcd:1") != nil
+                && Network.address("127.0.0.1") == nil && Network.address("0.0.0.0") == nil
+                && Network.address("100.100.100.100") == nil, "No localhost, wildcard or DNS proxy")
+        check(
+            Physical.codes[34] == "KeyI" && Physical.codes[61] == "AltRight" && Physical.codes[63] == "Fn"
+                && Physical.codes[79] == "F18", "Mac physical key table")
+        check((1...20).allSatisfy { Physical.codes.values.contains("F" + String($0)) }, "F1–F20 on Mac")
+        check(
+            Physical.hotkey(34, [.control, .shift]) != nil && Physical.hotkey(34, [.command, .shift]) == nil
+                && Physical.hotkey(34, [.control, .shift, .function]) == nil, "Exact native shortcut")
+        let leftAndRight = NSEvent.ModifierFlags(rawValue: NSEvent.ModifierFlags.control.rawValue | 0x2001)
+        let onlyRight = NSEvent.ModifierFlags(rawValue: NSEvent.ModifierFlags.control.rawValue | 0x2000)
+        check(
+            Physical.sideIsDown(59, leftAndRight, held: false)
+                && Physical.sideIsDown(62, leftAndRight, held: false)
+                && !Physical.sideIsDown(59, onlyRight, held: true)
+                && Physical.sideIsDown(62, onlyRight, held: true), "Simultaneous left and right Control")
+        check((0...4).map(Physical.browserButton) == [0, 2, 1, 3, 4], "Native to DOM mouse numbering")
+        var input = InputState()
+        check(
+            input.key("KeyK", down: true).isEmpty && input.button(1, down: true).isEmpty,
+            "Inactive input blocked")
+        input.begin(capsLock: false)
+        for k in ["ShiftLeft", "AltRight", "ControlRight", "MetaLeft", "Fn", "KeyF"] {
+            _ = input.key(k, down: true)
+        }
+        check(input.mods == 15 && input.keys.count == 6, "Modifier combination")
+        check(
+            input.key("KeyF", down: true).isEmpty
+                && input.key("KeyF", down: true, repeated: true).first?["repeat"] as? Bool == true,
+            "Repeat distinguished from duplicate press")
+        check(
+            input.lock(true).count == 2 && input.mods == 31 && input.lock(true).isEmpty,
+            "Caps Lock state change")
+        for i in 0...4 { _ = input.button(i, down: true) }
+        check(
+            input.buttons.count == 5 && input.mask == 31 && input.button(9, down: true).isEmpty,
+            "Multiple held buttons")
+        _ = input.move(-5, 8)
+        check(
+            input.x == 0 && input.y == 1 && input.move(.nan, 0).isEmpty
+                && input.scroll(dx: .infinity, dy: 0, precise: false).isEmpty, "Pointer limits")
+        let wheel = input.scroll(dx: 1, dy: -2, precise: false)
+        check(
+            wheel.first?["dx"] as? Double == -32 && wheel.first?["dy"] as? Double == 64, "Wheel axes and units")
+        _ = input.key("F13", down: true, source: 5)
+        check(
+            input.key("F13", down: true).isEmpty && input.key("F13", down: false, source: 5).isEmpty
+                && input.keys.contains("F13"), "Shared mouse and keyboard mapping")
+        let end = input.end()
+        check(
+            end.count == 13 && end.first?["button"] as? Int == 4 && end[5]["code"] as? String == "F13"
+                && end.last?["kind"] as? String == "end", "Mouse then keyboard release order")
+        check(
+            !input.active && input.keys.isEmpty && input.buttons.isEmpty && input.mods == 0
+                && input.end().isEmpty, "Release idempotence")
+        print("OK", tests, "Swift checks")
+    }
+}

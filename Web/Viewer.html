@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';img-src data:;style-src 'unsafe-inline';connect-src 'none';base-uri 'none';form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Remote Rium</title>
+<style>
+*{box-sizing:border-box}
+html,body,#stage,#screen{margin:0;width:100%;height:100%;overflow:hidden;background:#090b0c;user-select:none;-webkit-user-select:none}
+#stage{outline:none;position:relative}
+#screen{display:block;object-fit:contain;pointer-events:none}
+#connection{position:absolute;inset:0;text-align:center;background:#101214;color:#d5e4de;font:500 14px -apple-system,"Segoe UI",sans-serif}
+#connection div{position:absolute;top:46%;width:100%}
+#connection span{display:block;width:22px;height:22px;border-radius:50%;border:2px solid #31554a;border-top-color:#a1edcf;animation:turn 1s infinite linear;margin:0 auto 15px}
+@keyframes turn{to{transform:rotate(1turn)}}
+</style>
+</head>
+<body id="rrPeer"><main id="stage" tabindex="-1" aria-label="원격 화면"><canvas id="screen" width="1" height="1"></canvas>
+<div id="connection" role="status"><div><span></span>원격 화면을 불러오고 있습니다</div></div></main></body></html>

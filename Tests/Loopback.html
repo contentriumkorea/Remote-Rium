@@ -1,0 +1,40 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Local WebRTC fixture</title></head>
+<body><div tabindex="0" id="stage"><video id="screen" autoplay muted playsinline></video></div>
+<div id="connection"></div><nav id="toolbar"></nav><button id="revealBar"></button><dialog id="panel"></dialog>
+<script>
+// No external signaling, STUN or TURN, no camera, microphone, desktop or real host.
+// The desktop is a moving rectangle and input consists exclusively of synthetic test events.
+window.received=[];window.rtcState='init';window.working=false;
+const stage=document.querySelector('#stage'), v=document.getElementById('screen');
+const paint=document.createElement('canvas');paint.width=320;paint.height=180;
+const pen=paint.getContext('2d');let n=0;
+setInterval(()=>{pen.fillStyle='#132230';pen.fillRect(0,0,320,180);pen.fillStyle='#83ede3';pen.fillRect((n++*5)%300,80,20,20)},60);
+const host=new RTCPeerConnection({iceServers:[]}),client=new RTCPeerConnection({iceServers:[]});
+const dc=host.createDataChannel('input');
+for(const event of ['keydown','keyup','mousedown','mouseup','wheel']){
+  stage.addEventListener(event,e=>{
+    e.preventDefault();
+    if(window.tx?.readyState==='open')window.tx.send(JSON.stringify({kind:event,code:e.code,metaKey:e.metaKey,button:e.button}))
+  })
+}
+host.addTrack(paint.captureStream(12).getVideoTracks()[0]);
+client.ontrack=e=>{v.srcObject=new MediaStream([e.track]);v.play().catch(err=>errors.push(err.message))};
+client.ondatachannel=e=>{window.tx=e.channel};
+dc.onmessage=e=>received.push(JSON.parse(e.data));
+host.onconnectionstatechange=()=>window.rtcState=host.connectionState;
+host.onicecandidate=e=>{if(e.candidate)client.addIceCandidate(e.candidate).catch(()=>{})};
+client.onicecandidate=e=>{if(e.candidate)host.addIceCandidate(e.candidate).catch(()=>{})};
+async function connect(){
+  const offer=await host.createOffer();
+  await host.setLocalDescription(offer);await client.setRemoteDescription(offer);
+  const answer=await client.createAnswer();
+  await client.setLocalDescription(answer);await host.setRemoteDescription(answer);
+  const poll=setInterval(()=>{
+    if(v.videoWidth===320&&!v.paused&&window.tx?.readyState==='open'){
+      document.getElementById('connection').hidden=true;
+      window.working=true;clearInterval(poll)
+    }
+  },50)
+}
+setTimeout(()=>connect().catch(e=>errors.push(e.message)),400)
+</script></body></html>

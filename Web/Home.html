@@ -1,0 +1,482 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Remote Rium</title>
+<style>
+:root{color-scheme:dark;--base:#101214;--line:#2b3034;--fg:#f5f6f6;--muted:#a4adb3;--accent:#a1edcf;--dim:#788087}
+*{box-sizing:border-box}
+body{font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:radial-gradient(ellipse at 12% 0%,#1a1f22,transparent 44%),var(--base);color:var(--fg);margin:0;min-height:100vh;user-select:none;-webkit-user-select:none;letter-spacing:-.02em}
+main{max-width:1110px;margin:auto;padding:24px clamp(24px,5vw,60px) 28px;display:flex;flex-direction:column;min-height:100vh;gap:24px}
+header,section,.between,.row,.identity,.device,.actions,.summary,.stat{display:flex;align-items:center;gap:12px}
+.between,header,.row{justify-content:space-between}
+button,input{font:inherit;color:inherit}
+button{border:1px solid var(--line);border-radius:9px;background:#202427;min-height:36px;padding:7px 14px;cursor:pointer;white-space:nowrap;display:inline-flex;gap:7px;align-items:center;justify-content:center}
+button:hover:not(:disabled){background:#303639;border-color:#475156}
+button:disabled{cursor:default;color:var(--dim)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+svg{width:18px;height:18px;display:block;flex-shrink:0;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.brand{font-size:17px;font-weight:650;letter-spacing:-.045em}
+.brand svg{width:32px;height:32px;color:var(--accent)}
+.stat{font-weight:500;font-size:12px;gap:8px;color:var(--muted)}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#787f85;flex-shrink:0}
+.good .dot{background:var(--accent);box-shadow:0 0 0 4px #92ecc412}
+.good{color:var(--accent)}
+h1,h2,h3,p{margin:0;word-break:keep-all}
+h1{font-size:clamp(28px,3.5vw,38px);line-height:1.18;font-weight:680;letter-spacing:-.045em}
+h2{font-size:15px;font-weight:600}
+h3{font-weight:590;font-size:16px}
+p,.sub{font-size:13px;color:var(--muted)}
+.top{margin-top:10px;display:flex;flex-direction:column;gap:18px}
+.summary{align-items:baseline;gap:14px}
+.summary span{color:var(--muted);font-size:14px}
+.search{display:flex;align-items:center;gap:12px;flex:1;padding:0 15px;background:#0c0e10;border:1px solid #353a40;border-radius:11px;min-width:0;height:46px;color:var(--muted)}
+.search:focus-within{border-color:#81cdb0}
+.search input{width:100%;border:0;background:transparent;outline:0;color:var(--fg);height:40px;min-width:0;user-select:text;-webkit-user-select:text}
+.search input:focus-visible{outline:none}
+.search input::placeholder{color:#8d979f}
+kbd{border-radius:5px;border:1px solid #41474d;color:#bfc7cc;background:#202427;padding:2px 6px;font:12px -apple-system,BlinkMacSystemFont,sans-serif;white-space:nowrap}
+#refresh{height:46px;width:46px;padding:0;border-radius:11px}
+#refresh:disabled svg{animation:spin 1.2s infinite linear}
+@keyframes spin{to{transform:rotate(360deg)}}
+#devices{display:flex;flex-direction:column;gap:9px;flex:1;min-height:122px;min-width:0;overflow:auto;padding:4px;margin:-4px}
+#devices .device{flex-shrink:0}
+main{height:100vh;min-height:480px}
+main:has(#tips:not([hidden])){height:auto;min-height:100vh}
+.device{border:1px solid var(--line);background:#191d20;padding:17px 19px;border-radius:13px;min-width:0;gap:16px;width:100%;text-align:left;cursor:default;white-space:normal;justify-content:start}
+button.device:not(:disabled){cursor:pointer}
+button.device:disabled{color:var(--muted);background:#15181a}
+button.device:not(:disabled):hover{background:#20282a;border-color:#52635f}
+button.device .cta{background:var(--accent);color:#10271e;border-radius:8px;font-size:13px;padding:8px 13px;white-space:nowrap;font-weight:650}
+.device .art,.empty .art{display:grid;place-items:center;border-radius:12px;background:#252b2f;width:48px;height:48px;flex-shrink:0;color:#c9d2d8}
+.device .art svg{width:26px;height:26px}
+.device .meta{flex:1;min-width:0}
+.meta h3,.meta .sub{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;display:block}
+.meta .sub{margin-top:4px;font-size:12px;letter-spacing:0}
+.empty{flex:1;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:10px;text-align:center;padding:30px 18px;min-height:178px;background:linear-gradient(110deg,#1b202332,#171b1e68);border-radius:14px;border:1px dashed #32383e}
+.empty p{max-width:460px;line-height:1.65}
+.empty .art{color:var(--accent);background:#1e2c2a;margin-bottom:6px;border:1px solid #2f413b;border-radius:15px}
+.empty .art svg{width:24px;height:24px}
+.empty h3{font-size:17px}
+.local{display:flex;flex-direction:column;gap:10px}
+.local .device{padding:14px 17px;background:#15181a}
+.local .art{width:39px;height:39px}
+.local .art svg{width:22px;height:22px}
+footer{display:flex;align-items:center;justify-content:space-between;border-top:1px solid var(--line);padding-top:16px;gap:10px;flex-wrap:wrap}
+footer p{display:flex;align-items:center;gap:6px}
+#tips{margin-top:-9px;font-size:13px;line-height:1.75;color:var(--muted);padding:15px 18px;background:#181d20;border-radius:12px}
+#tips strong{color:#dde4e7}
+[hidden]{display:none!important}
+#tips .group{border-bottom:1px solid var(--line);padding:0 0 13px;margin-bottom:13px}
+#tips .pick{display:flex;flex-wrap:wrap;gap:6px 18px;margin:7px 0;color:var(--fg)}
+#tips label{display:inline-flex;align-items:center;gap:7px;cursor:pointer;min-height:27px}
+#tips input[type=checkbox]{width:16px;height:16px;margin:0;accent-color:var(--accent)}
+#tips h2{color:var(--fg);font-size:14px;letter-spacing:-.025em}
+#tips .group p{line-height:1.6}
+#tips #controlAccess,#tips #inputAccess{min-height:30px;font-size:12px;padding:3px 11px;margin-top:6px}
+#imeReady{font-size:12px;line-height:1.5}
+#tips .between{flex-wrap:wrap;gap:5px 12px}
+#tips details{margin-top:4px}
+#alert{color:#ffcc9b;line-height:1.6}
+#alert:empty,#direction:empty{display:none}
+#direction{font-size:12px;line-height:1.55;color:#b8c4c6}
+.secondary{background:transparent;font-size:13px;padding:6px 10px}
+#copied{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#e6f9ee;color:#10271e;padding:10px 18px;border-radius:15px;box-shadow:0 4px 20px #0005;z-index:1}
+@media(max-width:670px){main{gap:17px;padding-top:17px}.device{gap:10px;padding:13px 12px}.device .art{width:34px;height:36px}.device .art svg{width:21px;height:21px}.device .stat{font-size:11px}.device .stat .dot{display:none}.actions{gap:6px}.secondary{padding:5px 8px}.search kbd{display:none}.stat{font-size:11px}.local .device{padding:13px 10px}.local .art{display:none}.summary span{font-size:12px}}
+@media(max-height:730px){main{gap:18px;padding:18px clamp(24px,4.6vw,48px)}.top{margin-top:0;gap:12px}.device{padding:11px 16px}.device .art{height:44px;width:44px}.local .device{padding:9px 15px}.local .art{width:35px;height:35px}.local{gap:6px}footer{padding-top:12px}.empty{min-height:140px;padding:15px;gap:7px}.empty .art{margin-bottom:0}}
+@media(max-height:570px){main{min-height:455px;padding-block:12px;gap:11px}.brand svg{width:26px;height:26px}.local h2{display:none}.local .art{display:none}.local .device{padding:6px 10px}.top{gap:9px}.empty{min-height:116px;padding:12px}.empty .art{display:none}.device{padding:9px 13px}footer{padding-top:9px}.device .art{width:32px;height:36px}h1{font-size:25px}.search,#refresh{height:40px}}
+@media(max-width:590px){main{padding-inline:15px}footer p{font-size:12px}.device .art{display:none}.brand{font-size:15px}.device{gap:9px}.secondary{font-size:12px}.identity{gap:6px}}
+@media(max-height:490px){#devices .device{min-height:54px;padding:5px 10px}#devices .meta h3{font-size:14px}#devices .sub{margin-top:1px;font-size:11px}}
+@media(min-height:571px){.local .selfLabel{display:none}}
+#share{color:var(--fg);background:#171b1e;border-radius:18px;border:1px solid #3c4448;padding:22px;width:min(490px,92vw);max-height:89vh;box-shadow:0 25px 95px #000b}
+#share::backdrop{background:#080a0bc9}
+#share h2{font-size:19px;letter-spacing:-.04em}
+#share h3{font-size:14px;margin-top:18px}
+#share p{line-height:1.65}
+#shareIntro{padding:12px 0 16px}
+#share .pair,#grants label{display:flex;gap:12px;align-items:center;justify-content:space-between}
+#share .pair{padding:12px 0;border-top:1px solid #343b40}
+#hostToggle{appearance:none;-webkit-appearance:none;cursor:pointer;flex:none;width:44px;height:25px;background:#465056;border-radius:20px;position:relative;margin:0}
+#hostToggle:before{content:'';background:#fff;position:absolute;width:19px;height:19px;top:3px;left:3px;border-radius:50%;display:block;transition:none}
+#hostToggle:checked{background:var(--accent)}
+#hostToggle:checked:before{background:#142e27;left:22px}
+#hostToggle:disabled{opacity:.5;cursor:default}
+#hostHint{color:var(--accent);font-size:13px}
+#share .press,.local .press{font-size:13px;background:#1c352e;color:var(--accent);border-color:#365c4e}
+#share .danger,.local .danger{background:#45292b;color:#ffb5ac;border-color:#714748;font-size:13px}
+#grants{margin-top:10px}
+#grants label{padding:9px 0;border-top:1px solid #2b3134;cursor:pointer}
+#grants input{accent-color:var(--accent);width:18px;height:18px;flex:none}
+#grants .sub{display:block;margin-top:3px;font-size:12px}
+#grants label span{overflow-wrap:anywhere}
+#permissionList:empty{display:none}
+#self .stat{max-width:30%;text-align:right;overflow-wrap:anywhere}
+#self .stat span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(max-width:720px){#self .stat .dot,#self .art,#self #copy{display:none}#self .stat{max-width:26%}#self button{font-size:12px;padding:5px 9px}}
+#updates .actions{flex-wrap:wrap;gap:6px}
+#updates button{min-height:30px;padding:4px 10px;font-size:12px}
+#updates .pick{align-items:center;justify-content:space-between}
+#version{font-variant-numeric:tabular-nums}
+#setup{padding:0;width:min(786px,94vw);max-width:100%;max-height:94vh;border:1px solid #3a4144;border-radius:20px;color:var(--fg);background:#15191b;box-shadow:0 30px 100px #000b;overflow:auto}
+#setup::backdrop{background:#080a0af2}
+body:has(#setup[open]){overflow:hidden}
+#setup .hero{position:relative;background-color:#030404;background-image:linear-gradient(90deg,#050606 1%,#050606ed 27%,#05060605 56%),url("data:image/jpeg;base64,##RIUM_ART##");background-repeat:no-repeat;background-size:cover,89% auto;background-position:center,right 48%;height:clamp(158px,34vh,251px);display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:12px;padding:0 clamp(22px,4.2vw,44px);border-bottom:1px solid #29302f}
+#setup .hero strong{font-size:clamp(29px,4.8vw,48px);line-height:1.02;letter-spacing:-.055em;font-weight:680}
+#setup .word{font-size:15px;font-weight:650;letter-spacing:-.035em}
+#setup .word b{color:var(--accent)}
+#setup .hero p{color:#a9b6b4;line-height:1.6;font-weight:450;font-size:clamp(12px,1.6vw,14px)}
+#setup .body{padding:23px clamp(22px,4.2vw,44px) 26px}
+#steps{display:flex;align-items:center;gap:13px;margin-bottom:20px}
+#steps span{display:inline-flex;align-items:center;font-size:12px;gap:7px;color:#909b9e;font-weight:550;white-space:nowrap}
+#steps span+span:before{content:"";height:1px;width:clamp(13px,3.5vw,32px);background:#363f40;margin-right:5px}
+#steps b{display:grid;place-items:center;font-size:11px;font-weight:600;height:21px;width:21px;background:#2c3336;border-radius:50%;font-variant-numeric:tabular-nums}
+#steps .now{color:#f5fcf9}
+#steps .now b{background:var(--accent);color:#12291f}
+#steps .done{color:var(--accent)}
+#steps .done b{background:#213932}
+#setup h2{font-weight:640;font-size:22px;line-height:1.4;letter-spacing:-.04em;outline:none}
+#setupText{line-height:1.65;color:#b1bbbf;margin-top:6px;min-height:42px;font-size:14px}
+#setupInfo{margin-top:9px;color:var(--accent);font-size:12px;line-height:1.55}
+#setupError{font-size:13px;line-height:1.55;color:#ffb3a3;margin-top:8px}
+#setup .choices{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:21px}
+#setup .quiet{background:transparent;border:0;color:#b2bbbe;padding:4px 0;min-height:32px;font-size:13px;margin-right:auto}
+#setup .quiet:hover{color:#fff}
+#setup .primary,#applyUpdate{background:var(--accent);border-color:var(--accent);color:#122d22;font-weight:640}
+#setup .primary:hover:not(:disabled),#applyUpdate:hover:not(:disabled){background:#baf7dd}
+#setup button:disabled,#applyUpdate:disabled{opacity:.55}
+#setup .primary,#setup .secondary{padding:9px 16px;min-height:40px;font-size:14px}
+#setup .primary:only-child{margin-left:auto}
+#setupInfo:empty,#setupError:empty{display:none}
+@media(max-height:540px),(max-width:660px){
+ #setup .hero{height:clamp(104px,29vh,150px);gap:6px;background-size:cover,77% auto}
+ #setup .hero p{display:none}
+ #setup .body{padding:16px 21px 19px}
+ #setup .choices{gap:7px;margin-top:15px}
+ #setup .primary,#setup .secondary{padding:7px 11px;font-size:13px;min-height:36px}
+ #setup h2{font-size:19px}
+ #setupText{font-size:13px;min-height:0}
+ #steps{gap:7px;margin-bottom:14px}
+ #steps span{font-size:11px;gap:5px}
+ #steps span+span:before{width:12px;margin:0 2px}
+}
+@media(max-width:465px){
+ #steps span+span:before{display:none}
+ #steps{justify-content:space-between}
+ #setup .body{padding-inline:15px}
+ #setup .quiet{width:100%;justify-content:flex-start}
+ #setup .hero strong{font-size:24px}
+}
+</style>
+</head>
+<body><main>
+<header><div class="identity brand"><span data-icon="brand"></span>Remote Rium</div>
+<div class="stat" id="net"><i class="dot"></i><span id="nettext">Tailscale 확인 중</span></div></header>
+<div class="top"><div class="summary"><h1>컴퓨터</h1><span id="total" aria-live="polite"></span></div>
+<div class="actions"><label class="search"><span data-icon="search"></span><input id="query" type="search" spellcheck="false" autocomplete="off" aria-label="컴퓨터 검색" placeholder="컴퓨터 이름 또는 Tailscale 주소"></label><button id="refresh" title="새로고침" aria-label="새로고침"><span data-icon="reload"></span></button></div>
+<p id="alert" role="alert"></p><p id="direction"></p></div>
+<div id="devices" aria-label="Tailscale 기기"></div>
+<div class="local" id="self"></div>
+<footer><p><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>I</kbd> 커맨드 모드</p>
+<div class="actions"><button class="secondary" id="lab"><span data-icon="key"></span>입력 테스트</button><button class="secondary" id="help" aria-expanded="false">설정 · 사용법</button></div></footer>
+<div id="tips" hidden>
+<div class="group"><h2>커맨드 모드</h2><div class="pick">
+<label><input type="checkbox" id="autoCommand"> 첫 연결에 커맨드 모드 자동 ON</label>
+<label><input type="checkbox" id="lockPointer"> 커맨드 모드에서 포인터 고정</label>
+<label><input type="checkbox" id="extraButtons"> 마우스 버튼 6–10을 F13–F17로 변환</label></div>
+<p id="access"></p><button type="button" class="secondary" id="controlAccess" hidden>손쉬운 사용 권한 확인</button><button type="button" class="secondary" id="inputAccess" hidden>입력 모니터링 설정 열기</button></div>
+<div class="group">
+<div class="between"><h2>원격 한영 전환</h2><span id="imeReady"></span></div>
+<div class="pick">
+<label><input type="checkbox" id="rightLang">오른쪽 Option · Alt 짧게</label>
+<label><input type="checkbox" id="f18Lang">F18 짧게</label>
+<label><input type="checkbox" id="capsLang">Caps Lock</label>
+<label><input type="checkbox" id="shiftLang">Shift + Space</label>
+</div>
+<p>선택한 키로 원격 컴퓨터의 한국어와 영어를 전환합니다. 다른 키나 마우스와 함께 쓰는 Option · Alt는 그대로 전달됩니다. 선택을 해제하면 원래 키로 동작합니다.</p>
+</div>
+<div class="group" id="updates">
+<div class="between"><h2>설치 · 업데이트</h2><span id="version"></span></div>
+<div class="pick"><label><input type="checkbox" id="automaticUpdates">새 버전 자동 확인 및 설치</label>
+<div class="actions"><button id="reopenSetup" class="secondary">설치 · 권한 확인</button>
+<button class="secondary" id="checkUpdate">업데이트 확인</button><button id="applyUpdate" hidden>지금 재시작</button></div></div>
+<p id="updateStatus" role="status"></p></div>
+<strong>연결</strong>　양쪽에서 Tailscale과 Remote Rium을 열고 제어를 받을 컴퓨터에서 원격 접속을 허용하세요. 목록에서 이름을 누르거나 Tailscale 주소를 입력하고 Enter를 누르세요.<br>
+<strong>입력</strong>　원격 창에서 Ctrl + Shift + I로 켜거나 끕니다. 창을 벗어나면 자동으로 꺼집니다. Command와 Windows 키, Option과 Alt는 서로 대응합니다.<br>
+<strong>목록</strong>　휴대폰은 목록에만 표시됩니다. 반대 방향의 접속은 상대 컴퓨터에서도 접근을 허용해야 합니다.
+<details hidden id="licenses" style="margin-top:10px"><summary style="cursor:pointer">소프트웨어 고지</summary><pre id="licenseText" style="white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;max-height:240px;user-select:text"></pre></details></div>
+</main>
+<dialog id="setup" aria-labelledby="setupTitle" aria-describedby="setupText">
+ <div class="hero"><div class="word">Contentrium<b>.</b></div><strong>Remote Rium</strong><p>내 컴퓨터를 한곳에서.<br>연결은 Tailscale로.</p></div>
+ <div class="body">
+  <div id="steps" aria-label="설치 진행 상태"><span><b>1</b>설치</span><span><b>2</b>Tailscale</span><span><b>3</b>권한</span><span><b>4</b>완료</span></div>
+  <h2 tabindex="-1" autofocus id="setupTitle"></h2>
+  <p id="setupText" aria-live="polite"></p>
+  <p id="setupInfo"></p><p role="alert" id="setupError"></p>
+  <div class="choices"><button id="setupLater" class="quiet"></button><button id="setupAlt" class="secondary"></button><button id="setupGo" class="primary"></button></div>
+ </div>
+</dialog>
+<dialog id="share" aria-labelledby="shareTitle">
+<div class="between"><h2 id="shareTitle">이 컴퓨터 원격 접속</h2><button id="shareClose" class="secondary">완료</button></div>
+<p id="shareIntro">허용하면 같은 Tailscale 계정의 컴퓨터에서 이 화면을 보고 키보드와 마우스를 제어할 수 있습니다. 앱을 종료하면 연결이 끊깁니다.</p>
+<label class="pair"><strong>원격 접속 허용</strong><input id="hostToggle" type="checkbox" role="switch"></label>
+<p id="hostHint" role="status"></p>
+<div id="permissionList"></div>
+<div id="soundOpt" hidden><label class="pair"><span>컴퓨터 소리 공유</span><input type="checkbox" id="sound"></label>
+<p>이 컴퓨터의 재생 소리만 보냅니다. 마이크는 사용하지 않습니다.</p></div>
+<div id="guests" hidden><h3>다른 계정의 기기</h3>
+<p>접속시킬 컴퓨터만 선택하세요. 기기 이름과 Tailscale IP를 함께 확인하세요.</p>
+<div id="grants"></div></div>
+</dialog>
+<div id="copied" role="status" hidden></div>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const lines={
+ brand:'<rect x="1" y="3" width="17" height="13" rx="3"/><rect x="7" y="9" width="16" height="12" rx="3" fill="#161b1e"/><path d="M12 17l5-5m-4 0h4v4"/>',
+ search:'<circle cx="10.5" cy="10.5" r="7"/><path d="M16 16l5 5"/>',
+ reload:'<path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/>',
+ desktop:'<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4m-5 0h10"/>',
+ pc:'<path d="M3 5l8-1v7H3zm10-1l8-1v8h-8zM3 13h8v7l-8-1zm10 0h8v8l-8-1z"/>',
+ laptop:'<rect x="4" y="4" width="16" height="13" rx="2"/><path d="M2 20h20"/>',
+ mobile:'<rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 19h2"/>',
+ network:'<rect x="3" y="3" width="18" height="12" rx="2"/><path d="M7 21h10m-5-6v6M8 9h8m-3-3 3 3-3 3"/>',
+ key:'<rect x="2" y="5" width="20" height="14" rx="3"/><path d="M6 9h.5m3.5 0h.5m3.5 0h.5m3.5 0h.5M6 12h.5m3.5 0h.5m3.5 0h.5m3.5 0h.5M8 15h8"/>'
+};
+function icon(id){return '<svg viewBox="0 0 24 24" aria-hidden="true">'+lines[id]+'</svg>'}
+document.querySelectorAll('[data-icon]').forEach(a=>a.innerHTML=icon(a.dataset.icon));
+function el(tag,cls,txt){const n=document.createElement(tag);n.className=cls;if(txt!=null)n.textContent=txt;return n}
+const onWindows=!!window.chrome?.webview;
+function toHome(message){
+ if(onWindows)window.chrome.webview.postMessage(message);
+ else window.webkit.messageHandlers.home.postMessage(message)
+}
+function send(op,id){toHome({op,id:id||''})}
+if(onWindows){
+ $('licenses').hidden=false;$('licenses').ontoggle=()=>{if($('licenses').open&&!$('licenseText').textContent)send('notices')};
+}
+let model={devices:[],loading:true},current=[],timer;
+let shareFor='';
+function sharing(value){toHome({op:'host',id:shareFor,value})}
+$('shareClose').onclick=()=>$('share').close();
+$('sound').onchange=e=>toHome({op:'sound',id:shareFor,value:e.target.checked});
+$('hostToggle').onchange=e=>sharing(e.target.checked);
+function renderSharing(){
+ const s=model.sharing||{},box=$('share');
+ if(!box.open)return;
+ if(!model.self||model.self.id!==shareFor){box.close();return}
+ $('hostToggle').checked=!!s.enabled;
+ $('hostToggle').disabled=(!s.enabled&&!s.possible)||!!model.opening;
+ $('hostHint').textContent=s.viewer?s.viewer+'에서 접속하고 있습니다.':!s.possible?'Tailscale을 연결하면 사용할 수 있습니다.':!s.enabled?'지금은 이 컴퓨터에 접속할 수 없습니다.':(!s.screen||!s.control)?'Mac의 두 권한을 허용한 후 이 창으로 돌아오세요. 필요하면 앱을 다시 여세요.':s.ready?'이 컴퓨터에 원격으로 접속할 수 있습니다.':'Tailscale 주소를 확인 중입니다. 연결이 계속 안 되면 중복 실행이나 방화벽을 확인하세요.';
+ const permissions=$('permissionList');
+ permissions.replaceChildren();
+ if(s.enabled&&s.possible&&!onWindows){
+   for(const [id,name] of [['screen','화면 및 시스템 오디오 기록'],['control','손쉬운 사용']]){
+    if(s[id])continue;
+    const row=el('div','pair'),b=el('button','press','권한 설정');
+    b.onclick=()=>send(id);row.append(el('span','',name),b);permissions.append(row)
+   }
+ }
+ $('soundOpt').hidden=!s.enabled;
+ $('sound').checked=!!s.sound;
+ $('sound').disabled=!!s.viewer;
+ $('guests').hidden=!s.enabled||!s.others?.length;
+ const grants=$('grants'),focus=document.activeElement?.dataset?.peer;
+ grants.replaceChildren();
+ for(const g of s.enabled?s.others||[]:[]){
+   const row=el('label',''),desc=el('span','',g.name),b=el('input','');
+   desc.append(el('span','sub',g.address+'  ·  '+(g.online?'온라인':'오프라인')));
+   b.type='checkbox';b.checked=!!g.checked;b.dataset.peer=g.id;b.disabled=!!s.viewer;
+   b.onchange=()=>toHome({op:'grant',id:g.id,account:g.account,value:b.checked});
+   row.append(desc,b);grants.append(row);if(focus===g.id)b.focus({preventScroll:true})
+ }
+}
+function card(d,local=false){
+ const n=el(local?'div':'button','device'); n.dataset.key=d.id;
+ const art=el('div','art'); art.innerHTML=icon(!d.computer?'mobile':d.os==='Windows'?'pc':local?'laptop':'desktop');n.append(art);
+ const b=el('div','meta'),name=el('h3','',d.name);name.title=d.name;b.append(name);
+ const addr=d.host||d.ips[0]||'';
+ const sub=el('span','sub',d.os+(addr?'  ·  '+addr:''));sub.title=sub.textContent;
+ if(local)sub.prepend(el('span','selfLabel','이 컴퓨터  ·  '));
+ b.append(sub);n.append(b);
+ const s=model.sharing||{},healthy=local?s.ready:d.ok;
+ const text=local?(s.viewer?s.viewer+' 접속 중':s.ready?'접속 허용 중':s.enabled?'설정 확인':'접속 꺼짐'):d.inboundOnly?(d.online?'받기만 가능':'오프라인 · 받기만 가능'):d.status;
+ const state=el('span','stat'+(healthy?' good':''));state.append(el('i','dot'),el('span','',text));state.title=text;n.append(state);
+ if(local){
+   if(d.ips.length){const cp=el('button','secondary','주소 복사');cp.id='copy';cp.onclick=()=>send('copy');n.append(cp)}
+   const share=el('button',s.viewer?'danger':s.ready?'secondary':'press',s.viewer?'접속 차단':s.enabled?'접속 설정':'원격 접속 허용');
+   share.id='shareButton';share.disabled=!!model.opening&&!s.viewer;
+   share.onclick=()=>{shareFor=d.id;if(s.viewer){sharing(false);return}$('share').showModal();renderSharing()};n.append(share)
+ }
+ if(!local){n.disabled=!!d.inboundOnly||!d.open||!!model.opening||!!model.sharing?.viewer;n.onclick=()=>send('open',d.id);if(d.open&&!d.inboundOnly)n.append(el('span','cta',model.opening===d.id?'연결 중…':'연결  ↗'))}
+ return n
+}
+function query(){
+ const raw=$('query').value.trim().normalize('NFC').toLowerCase();
+ if(!raw)return '';
+ if(raw.startsWith('https://')){
+   try {
+     const u=new URL(raw);
+     if(u.username||u.password||(u.port&&u.port!=='7443')||u.search||u.hash||(u.pathname!=='/'&&!/^\/display\/[^/]+$/.test(u.pathname)))return raw;
+     return u.hostname.replace(/\.$/,'').replace(/^\[|\]$/g,'')
+   }catch{return raw}
+ }
+ const q=raw.replace(/\/$/,'').replace(/:7443$/,'').replace(/\.$/,'');
+ return q||raw
+}
+function filter(){
+ const q=query();
+ current=model.devices.filter(d=>!q||[d.name,d.os,d.host,...d.ips].some(s=>s.normalize('NFC').toLowerCase().includes(q)));
+ const inbound=current.filter(p=>p.inboundOnly).length;
+ $('direction').textContent=inbound?'‘받기만 가능’으로 표시된 '+inbound+'대는 이 컴퓨터를 공유받은 기기입니다. 이쪽에서 접속하려면 상대 기기도 Tailscale에서 공유하세요.':'';
+ const list=$('devices'),had=document.activeElement?.dataset?.key,scroll=list.scrollTop;
+ list.replaceChildren(...current.map(d=>card(d)));
+ list.scrollTop=scroll;
+ if(had)Array.from(list.children).find(e=>e.dataset.key===had)?.focus({preventScroll:true});
+ if(!current.length){
+  const area=el('div','empty'),art=el('div','art');art.innerHTML=icon(q?'search':'network');
+  const title=q?'일치하는 컴퓨터가 없습니다':model.heading||'컴퓨터를 찾고 있습니다';
+  area.append(art,el('h3','',title),el('p','',q?'이름이나 Tailscale 주소를 다시 확인하세요.':model.detail||'Tailscale 기기 목록을 확인하고 있습니다.'));
+  list.append(area)
+ }
+}
+let showGrantsFor='', viewing='', lastStep='', waitingForScreen=false, askingControl=false;
+function finishSetup(){send('finishSetup')}
+$('setup').oncancel=e=>{e.preventDefault();if(!model.setup?.busy)finishSetup()};
+$('reopenSetup').onclick=()=>send('reopenSetup');
+$('checkUpdate').onclick=()=>send('checkUpdate');
+$('applyUpdate').onclick=()=>send('applyUpdate');
+$('automaticUpdates').onchange=e=>toHome({op:'automaticUpdates',value:e.target.checked});
+function renderSetup(){
+ const a=model.setup||{}, s=model.sharing||{}, u=model.update||{}, box=$('setup');
+ $('updates').hidden=!model.setup;
+ $('version').textContent=a.version?'Remote Rium '+a.version:'';
+ $('automaticUpdates').checked=!!u.automatic;
+ $('checkUpdate').disabled=!!u.checking||!!u.ready;
+ $('checkUpdate').textContent=u.checking?'확인 중…':'업데이트 확인';
+ $('applyUpdate').hidden=!u.ready;
+ $('applyUpdate').disabled=!u.idle;
+ $('updateStatus').textContent=u.ready&&!u.idle?'원격 연결을 마치면 업데이트할 수 있습니다.':
+    u.status||(!a.installed?'설치한 앱에서 자동 업데이트를 사용할 수 있습니다.':u.automatic?
+    'GitHub에서 새 버전을 받아 서명을 확인하고, 연결이 없을 때 앱을 종료하면 설치합니다.':'필요할 때 직접 업데이트를 확인할 수 있습니다.');
+ if(!a.show){
+   if(box.open)box.close();
+   if(showGrantsFor){
+     const current=showGrantsFor;showGrantsFor='';
+     if(model.self?.id===current&&s.enabled&&!s.viewer&&!model.opening)$('shareButton')?.click();
+   }
+   lastStep=viewing='';waitingForScreen=askingControl=false;return;
+ }
+ const name=onWindows?'PC':'Mac', id=model.self?.id;
+ const later=['나중에 설정',finishSetup], retry=['다시 확인',()=>send('setupRefresh')];
+ const start=['컴퓨터 목록 열기',finishSetup], restart=['앱 다시 열기',()=>send('setupRestart'),!a.idle];
+ function button(node,spec){
+   const [text,fn,disabled]=spec||[];
+   node.hidden=!spec;
+   node.disabled=!spec||!!a.busy||!!disabled;
+   node.textContent=text||'';
+   node.onclick=fn||null;
+ }
+ function step(index,title,description,detail,go,other,skip=later){
+   const steps=$('steps').children;
+   for(let i=0;i<steps.length;i++){
+     const n=steps[i];
+     n.className=i<index?'done':i===index?'now':'';
+     n.firstElementChild.textContent=i<index?'✓':String(i+1);
+     if(i===index)n.setAttribute('aria-current','step');else n.removeAttribute('aria-current');
+   }
+   if($('setupTitle').textContent!==title)$('setupTitle').textContent=title;
+   if($('setupText').textContent!==description)$('setupText').textContent=description;
+   $('setupInfo').textContent=detail||'';
+   $('setupError').textContent=a.error||(a.installed&&model.running?model.error:'')||'';
+   button($('setupGo'),go);button($('setupAlt'),other);button($('setupLater'),skip);
+   if(!box.open)box.showModal();
+   if(lastStep!==title){lastStep=title;$('setupTitle').focus({preventScroll:true});box.scrollTop=0}
+ }
+ if(!a.installed){
+   return step(0,a.busy?'앱을 설치하고 있습니다':'이 '+name+'에 Remote Rium 설치',
+    onWindows?'현재 사용자 계정에 앱을 설치하고 바탕 화면과 시작 메뉴에 바로가기를 만듭니다.':'응용 프로그램 폴더에 앱을 복사합니다. 설치한 앱에서 권한 설정을 이어갈 수 있습니다.',
+    '설치가 끝나면 Remote Rium이 자동으로 열립니다.',
+    [a.busy?'설치 중…':'설치하고 시작',()=>send('installApp'),!a.idle],null,['설치 없이 사용',finishSetup]);
+ }
+ if(!model.running||!id||!s.possible){
+   return step(1,model.loading?'Tailscale 연결 확인 중':'Tailscale을 연결하세요',
+     '양쪽 컴퓨터에서 Tailscale을 켜세요. Tailscale에 로그인하면 연결된 기기 목록을 자동으로 가져옵니다.',
+     'Remote Rium 계정이나 접속 암호는 필요하지 않습니다.',
+     [a.tailscale?'Tailscale 열기':'Tailscale 다운로드',()=>send('startTailscale')],retry);
+ }
+ if(!s.enabled&&viewing!==id){
+   const active=id;
+   return step(2,'이 '+name+'에서도 원격 접속을 받을까요?',
+     '허용하면 같은 Tailscale 계정의 다른 컴퓨터에서 이 화면을 보고 키보드와 마우스를 제어할 수 있습니다.',
+     onWindows?'방화벽 알림이 뜨면 Tailscale 연결에 필요한 네트워크만 허용하세요.':'접속을 받으려면 화면 기록과 손쉬운 사용 권한이 필요합니다.',
+     ['이 '+name+'에 접속 허용',()=>toHome({op:'host',id:active,value:true}),!a.idle],
+     ['다른 컴퓨터에만 접속',()=>{viewing=active;renderSetup()}]);
+ }
+ if(s.enabled)viewing='';
+ const revoke=['접속 허용 끄기',()=>toHome({op:'host',id,value:false})];
+ if(!onWindows&&s.enabled&&!s.screen){
+   return step(2,'화면 기록을 허용하세요',
+     '시스템 설정의 ‘화면 및 시스템 오디오 기록’에서 Remote Rium을 켜세요. macOS 버전에 따라 ‘화면 기록’으로 표시됩니다.',
+     '앱을 다시 열라는 안내가 나오면 재실행하세요. 이 단계부터 이어집니다.',
+     ['화면 기록 열기',()=>{waitingForScreen=true;send('screen');renderSetup()}],waitingForScreen?restart:retry,revoke);
+ }
+ if(!onWindows&&(!model.trusted||(s.enabled&&!s.control))){
+   return step(2,'손쉬운 사용을 허용하세요',
+     s.enabled?'시스템 설정의 ‘손쉬운 사용’에서 Remote Rium을 켜세요. 허용한 기기가 이 Mac의 키보드와 마우스를 제어할 수 있습니다.':
+     '시스템 설정의 ‘손쉬운 사용’에서 Remote Rium을 켜면 커맨드 모드에서 시스템 단축키를 상대 컴퓨터로 보낼 수 있습니다.',
+     s.enabled?'화면 기록 허용됨 · 설정 후 이 창으로 돌아오세요.':'다른 컴퓨터에서 이 Mac으로 접속할 수 없습니다.',
+     ['손쉬운 사용 열기',()=>{askingControl=true;send('controlAccess');renderSetup()}],askingControl?restart:retry,s.enabled?revoke:later);
+ }
+ if(s.enabled&&!s.ready&&!s.viewer){
+   return step(2,'연결을 확인하고 있습니다',
+     '이 컴퓨터의 Tailscale 주소를 확인하고 있습니다. 계속 대기 중이면 중복 실행과 방화벽 설정을 확인하세요.',
+     '상대 컴퓨터에서도 Remote Rium을 열어 주세요.',retry,revoke,later);
+ }
+ if(s.enabled&&s.others?.length&&!s.viewer){
+   const select=['기기별 허용 설정',()=>{showGrantsFor=id;finishSetup()}];
+   return step(3,'접속을 허용할 기기를 확인하세요',
+    '같은 계정의 일반 컴퓨터에서 접속할 수 있습니다. 다른 계정이나 태그가 있는 기기, 이 컴퓨터를 공유받은 기기는 한 대씩 허용하세요.',
+    '현재 기기별 허용 '+s.others.filter(g=>g.checked).length+' / '+s.others.length+'대',select,start,revoke);
+ }
+ return step(3,s.enabled?'이 '+name+'에 접속할 수 있습니다':'원격 접속 준비 완료',
+   s.enabled?'같은 Tailscale 계정의 다른 컴퓨터에서 Remote Rium을 열고 이 컴퓨터를 선택하세요. 접속을 받는 동안 앱을 열어 두세요.':
+   '목록에서 연결할 컴퓨터를 선택하세요. 상대 컴퓨터에서도 Remote Rium을 열고 원격 접속을 허용해야 합니다.',
+   '원격 화면에서 Ctrl + Shift + I로 커맨드 모드를 켜고 끕니다.',start,null,s.enabled?revoke:['사용 방식 변경',()=>{viewing='';renderSetup()}]);
+}
+function render(m){
+ model=m;
+ for(const id of ['lockPointer','extraButtons','autoCommand','rightLang','f18Lang','capsLang','shiftLang'])$(id).checked=!!m[id];
+ $('access').textContent=onWindows?'Alt + Tab과 Windows 키 조합을 원격으로 보냅니다. Windows 보안 화면과 일부 기기 전용 키는 제외됩니다.':
+   m.trusted?'Command + Tab과 시스템 단축키를 원격으로 보냅니다. 보안 입력과 일부 기기 전용 키는 제외됩니다.':
+   '시스템 단축키를 원격으로 보내려면 이 Mac에서 손쉬운 사용을 허용하세요.';
+ if(m.shortcutFallback && (onWindows||m.trusted)) $('access').textContent=onWindows?
+   '최근 연결에서 일반 키만 사용할 수 있었습니다. 원격 창을 선택한 뒤 커맨드 모드를 다시 켜세요.':
+   '최근 연결에서 일부 시스템 단축키를 받을 수 없었습니다. 시스템 설정의 손쉬운 사용과 입력 모니터링을 확인한 후 앱을 다시 여세요.';
+ $('controlAccess').hidden=onWindows||!!m.trusted;
+ $('inputAccess').hidden=onWindows||!m.trusted||!m.shortcutFallback;
+ $('imeReady').className=m.koreanReady?'good':'';
+ $('imeReady').textContent=m.koreanReady?'이 컴퓨터 · 한국어 입력 가능':onWindows?'이 PC에서 한영 전환을 쓰려면 한국어 Microsoft IME를 추가하세요.':'이 Mac에서 한영 전환을 쓰려면 한국어와 영문 입력기를 추가하세요.';
+ $('total').textContent=m.running?('온라인 '+m.devices.filter(d=>d.online).length+' / 전체 '+m.devices.length):'';
+ $('nettext').textContent=m.network;$('net').className='stat'+(m.running?' good':'');
+ $('refresh').disabled=m.loading||!!m.opening;$('alert').textContent=m.error||'';
+ $('lab').disabled=!!m.sharing?.viewer||!!m.opening;
+ $('self').replaceChildren();if(m.self)$('self').append(el('h2','','이 컴퓨터'),card(m.self,true));
+ renderSharing();filter();renderSetup()
+}
+function note(text){const t=$('copied');clearTimeout(timer);t.textContent=text;t.hidden=false;timer=setTimeout(()=>t.hidden=true,2200)}
+$('query').oninput=()=>{$('devices').scrollTop=0;filter()};
+$('query').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&!model.opening){
+ const q=query(),exact=current.filter(d=>[d.name,d.host,...d.ips].some(s=>s.normalize('NFC').toLowerCase()===q));
+ const options=(exact.length?exact:current).filter(d=>d.open&&!d.inboundOnly);
+ if(q&&options.length===1&&!model.sharing?.viewer)send('open',options[0].id);
+ else note(options.length?'목록에서 연결할 컴퓨터를 선택하세요.':'연결할 수 있는 컴퓨터가 없습니다.');
+}};
+$('refresh').onclick=()=>send('refresh');$('lab').onclick=()=>send('lab');
+$('controlAccess').onclick=()=>send('controlAccess');
+$('inputAccess').onclick=()=>send('inputAccess');
+$('help').onclick=()=>{const t=$('tips');t.hidden=!t.hidden;$('help').setAttribute('aria-expanded',String(!t.hidden));if(!t.hidden)t.scrollIntoView({block:'nearest'})};
+for(const id of ['lockPointer','extraButtons','autoCommand','rightLang','f18Lang','capsLang','shiftLang'])$(id).onchange=()=>toHome({op:'option',id,value:$(id).checked});
+filter();send('ready');
+</script></body></html>

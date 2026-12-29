@@ -1,0 +1,110 @@
+{
+  "BackendState": "Running",
+  "CurrentTailnet": {
+    "MagicDNSEnabled": true
+  },
+  "Self": {
+    "ID": "me",
+    "DNSName": "local.example.ts.net.",
+    "Online": true,
+    "OS": "macOS",
+    "UserID": 10,
+    "TailscaleIPs": [
+      "100.80.32.10",
+      "fd7a:115c:a1e0::1:2"
+    ]
+  },
+  "Peer": {
+    "a": {
+      "ID": "target",
+      "HostName": "편집실",
+      "DNSName": "EDIT01.EXAMPLE.ts.net.",
+      "Online": true,
+      "OS": "windows",
+      "TailscaleIPs": [
+        "100.80.32.11",
+        "fd7a:abcd::1"
+      ],
+      "UserID": 10
+    },
+    "b": {
+      "ID": "target",
+      "HostName": "편집실",
+      "DNSName": "edit01.example.ts.net.",
+      "Online": true,
+      "OS": "windows",
+      "TailscaleIPs": [
+        "100.80.32.11",
+        "fd7a:abcd::1"
+      ],
+      "UserID": 10
+    },
+    "c": {
+      "ID": "share",
+      "ShareeNode": true,
+      "Online": true,
+      "OS": "windows",
+      "DNSName": "shared.example.ts.net.",
+      "UserID": 90,
+      "TailscaleIPs": [
+        "100.82.42.102"
+      ]
+    },
+    "d": {
+      "ID": "me",
+      "Online": true,
+      "OS": "macOS",
+      "DNSName": "different.example.ts.net.",
+      "UserID": 10
+    },
+    "e": {
+      "ID": "alias",
+      "Online": true,
+      "OS": "macOS",
+      "DNSName": "local.example.ts.net.",
+      "UserID": 10
+    },
+    "f": {
+      "ID": "phone",
+      "Online": true,
+      "OS": "iOS",
+      "DNSName": "phone.example.ts.net.",
+      "UserID": 10
+    },
+    "g": {
+      "ID": "offline",
+      "Online": false,
+      "OS": "darwin",
+      "DNSName": "offline.example.ts.net.",
+      "UserID": 10
+    },
+    "h": {
+      "ID": "expired",
+      "Online": true,
+      "Expired": true,
+      "OS": "windows",
+      "DNSName": "old-win.example.ts.net.",
+      "UserID": 10
+    },
+    "i": {
+      "ID": "missing",
+      "HostName": "‮title\u0000",
+      "Online": true,
+      "OS": "linux",
+      "UserID": 10
+    },
+    "j": {
+      "ID": "bad",
+      "Online": true,
+      "OS": "Mac",
+      "DNSName": "other.example.ts.net.evil.example.",
+      "UserID": 10
+    },
+    "k": {
+      "Online": true,
+      "OS": "windows",
+      "DNSName": "missing-id.example.ts.net.",
+      "UserID": 10
+    }
+  }
+}

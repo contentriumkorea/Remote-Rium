@@ -1,0 +1,359 @@
+using System;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Windows.Forms;
+using System.Text;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Collections.Generic;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+
+namespace RemoteRium;
+
+internal static class Program
+{
+    [STAThread]
+    private static int Main(string[] args)
+    {
+        if (args.Contains("--check"))
+        {
+            try
+            {
+                var inventory = Network.Status(CancellationToken.None).GetAwaiter().GetResult();
+                bool valid = inventory.Self is Machine me && Network.Verify(me, me.Address, CancellationToken.None).GetAwaiter().GetResult();
+                Console.WriteLine($"Tailscale={inventory.State} verifiedSelf={valid} outbound={inventory.Peers.Count(p => p.CanOpen)} inboundCandidates={inventory.Incoming.Count} sharees={inventory.Sharees} listed={inventory.Peers.Count}");
+                return inventory.Running ? 0 : 2;
+            }
+            catch { return 1; }
+        }
+        ApplicationConfiguration.Initialize();
+        try
+        {
+            if (args.Length > 0 && args[0] == "--finish-update") return Installation.Finish(args);
+            if (args.Length == 1 && args[0] == "--uninstall") return Installation.Remove();
+            bool own = true;
+            using var guard = Installation.Installed ? Installation.Lock(out own) : null;
+            if (!own)
+            {
+                MessageBox.Show("Remote Rium이 이미 열려 있습니다. 작업 표시줄에서 기존 창을 선택하세요.", "Remote Rium");
+                return 0;
+            }
+            Application.Run(new Client());
+            return 0;
+        }
+        catch
+        {
+            MessageBox.Show(args.Length > 0 ? "Remote Rium 창을 종료하고 설치 위치를 확인한 후 다시 시도하세요." :
+                "Remote Rium을 시작하지 못했습니다. WebView2 런타임과 프로그램 파일을 확인하세요.", "Remote Rium", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return 1;
+        }
+    }
+}
+
+internal sealed partial class Client : Form
+{
+    private readonly CancellationTokenSource life = new();
+    private readonly System.Windows.Forms.Timer tick = new() { Interval = 500 };
+    private CancellationTokenSource? probes;
+    private readonly Dictionary<string, Check> checks = new();
+    private readonly Input input = new();
+    private Inventory? inventory;
+    private WebView2? session;
+    private readonly WebView2 home;
+    private Machine? peer;
+    private bool busy, loaded, closing, ready, locked, lockPointer, extraButtons = true;
+    private bool autoCommand, initialCommand;
+    private bool rightLang = true, f18Lang = true, capsLang, shiftLang;
+    private long last, heartbeat, start;
+    private string error = "", tag = "", opening = "";
+    private bool Done => life.IsCancellationRequested || IsDisposed;
+    private static readonly string AppDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Contentrium", "Remote Rium");
+    private static string FileText(string name, string prefix = "Web.")
+    {
+        using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(prefix + name) ?? throw new FileNotFoundException(name);
+        using var reader = new StreamReader(stream, Encoding.UTF8);
+        return reader.ReadToEnd();
+    }
+    internal Client()
+    {
+        AutoScaleMode = AutoScaleMode.Dpi;
+        Text = "Remote Rium"; BackColor = Color.FromArgb(16, 18, 20);
+        StartPosition = FormStartPosition.CenterScreen;
+        Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        ClientSize = new Size(940, 680); MinimumSize = new Size(555, 448);
+        try
+        {
+            using var prefs = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppDir, "preferences.json")));
+            automaticUpdates = prefs.RootElement.Item("automaticUpdates").ValueKind != JsonValueKind.False;
+            setupComplete = prefs.RootElement.Flag("setupComplete");
+            lockPointer = prefs.RootElement.Flag("lockPointer");
+            autoCommand = prefs.RootElement.Flag("autoCommand");
+            rightLang = prefs.RootElement.Item("rightLang").ValueKind != JsonValueKind.False;
+            f18Lang = prefs.RootElement.Item("f18Lang").ValueKind != JsonValueKind.False;
+            capsLang = prefs.RootElement.Flag("capsLang");
+            shiftLang = prefs.RootElement.Flag("shiftLang");
+            extraButtons = prefs.RootElement.Flag("extraButtons");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { }
+        showSetup = !Installation.Installed || !setupComplete || Environment.GetCommandLineArgs().Contains("--just-installed");
+        Activated += (_, _) => { if (showSetup && loaded && !Done && !busy && opening == "" && !installing) _ = RefreshList(); };
+        var status = new Label { Text = "Remote Rium   ·   Tailscale 확인 중", ForeColor = Color.FromArgb(161, 237, 207), Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, Font = new Font("Segoe UI", 13) };
+        Controls.Add(status);
+        home = MakeView();
+        home.Visible = false;
+        Controls.Add(home);
+        Shown += async (_, _) =>
+        {
+            try
+            {
+                await Initialize(home);
+                if (Done) return;
+                home.CoreWebView2.NavigationStarting += (_, e) => e.Cancel = e.Uri != "about:blank";
+                home.CoreWebView2.WebMessageReceived += HomeMessage;
+                home.CoreWebView2.ProcessFailed += (_, _) => { if (!Done) { loaded = false; status.Text = "목록을 열 수 없습니다. 앱을 다시 실행하세요."; home.Visible = false; } };
+                home.NavigateToString(HomeDocument());
+                SetupHosting();
+                tick.Tick += (_, _) => Tick();
+                tick.Start();
+                _ = RefreshList();
+            }
+            catch
+            {
+                if (Done) return;
+                status.Text = "WebView2 런타임을 설치하거나 복구한 후 앱을 다시 실행하세요.";
+                var runtime = new Button { Text = "Microsoft WebView2 다운로드 페이지 열기", Dock = DockStyle.Bottom,
+                    Height = 48, BackColor = Color.FromArgb(161,237,207), ForeColor = Color.Black };
+                runtime.Click += (_, _) =>
+                {
+                    try
+                    {
+                        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+                            "https://developer.microsoft.com/microsoft-edge/webview2/#download") { UseShellExecute = true })?.Dispose();
+                    }
+                    catch { status.Text = "Microsoft Edge WebView2 Runtime을 설치한 뒤 앱을 다시 여세요."; }
+                };
+                Controls.Add(runtime);
+                status.BringToFront();
+                runtime.BringToFront();
+            }
+        };
+        Deactivate += (_, _) => { initialCommand = false; Detach(); };
+        Resize += (_, _) => { if (WindowState == FormWindowState.Minimized) Detach(); };
+        FormClosing += (_, e) =>
+        {
+            if (session != null && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Finish(""); return; }
+            if (e.CloseReason == CloseReason.UserClosing && !updaterStarted) ApplyOnWindows(false);
+            tick.Stop(); Detach(); probes?.Cancel(); life.Cancel(); StopHosting();
+        };
+        FormClosed += (_, _) => { StopKeyboard(); tick.Dispose(); };
+        Disposed += (_, _) => StopKeyboard();
+    }
+    private static WebView2 MakeView() => new()
+    {
+        Dock = DockStyle.Fill,
+        DefaultBackgroundColor = Color.FromArgb(16, 18, 20),
+        CreationProperties = new CoreWebView2CreationProperties
+        {
+            UserDataFolder = Path.Combine(AppDir, "WebView2"),
+            IsInPrivateModeEnabled = true,
+            ProfileName = "RemoteRium"
+        }
+    };
+    private static async Task Initialize(WebView2 view)
+    {
+        await view.EnsureCoreWebView2Async();
+        view.AllowExternalDrop = false;
+        var web = view.CoreWebView2;
+        var cfg = web.Settings;
+        cfg.AreBrowserAcceleratorKeysEnabled = false;
+        cfg.AreDevToolsEnabled = false; cfg.AreDefaultContextMenusEnabled = false;
+        cfg.AreDefaultScriptDialogsEnabled = false; cfg.IsSwipeNavigationEnabled = false;
+        cfg.IsStatusBarEnabled = false; cfg.IsGeneralAutofillEnabled = false;
+        cfg.IsPasswordAutosaveEnabled = false; cfg.IsZoomControlEnabled = false;
+        cfg.IsPinchZoomEnabled = false; cfg.AreHostObjectsAllowed = false;
+        web.NewWindowRequested += (_, e) => e.Handled = true;
+        web.DownloadStarting += (_, e) => e.Cancel = true;
+        web.FrameNavigationStarting += (_, e) => e.Cancel = true;
+        web.PermissionRequested += (_, e) =>
+        {
+            if (e.PermissionKind == CoreWebView2PermissionKind.Camera ||
+               e.PermissionKind == CoreWebView2PermissionKind.Microphone ||
+               e.PermissionKind == CoreWebView2PermissionKind.Geolocation)
+                e.State = CoreWebView2PermissionState.Deny;
+        };
+    }
+    private void HomeMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs args)
+    {
+        if (Done || session != null || installing || args.Source != "about:blank") return;
+        try
+        {
+            using var doc = JsonDocument.Parse(args.WebMessageAsJson);
+            var e = doc.RootElement;
+            string id = e.Text("id");
+            switch (e.Text("op"))
+            {
+                case "ready": loaded = true; home.Visible = true; home.BringToFront(); home.Focus(); Render(); break;
+                case "refresh": if (opening == "") _ = RefreshList(); break;
+                case "host": case "grant": case "sound": HandleAccess(e); break;
+                case "open": if (opening == "") _ = Open(id); break;
+                case "lab": if (opening == "" && host.Viewer == "") _ = StartSession(null); break;
+                case "notices":
+                    var text = string.Join("\n\n", new[] { "WebView2", "WebView2.ThirdParty", "DotNet", "WindowsDesktop", "DotNet.ThirdParty" }
+                        .Select(item => item + "\n" + FileText(item, "Notices.")));
+                    _ = home.ExecuteScriptAsync("document.getElementById('licenseText').textContent=" + JsonSerializer.Serialize(text));
+                    break;
+                case "copy":
+                    if (inventory?.Self?.Address is { Length: > 0 } url)
+                    {
+                        Clipboard.SetText(url);
+                        _ = home.ExecuteScriptAsync("note('이 컴퓨터의 Tailscale 주소를 복사했습니다.')");
+                    }
+                    break;
+                case "option":
+                    if (id == "lockPointer") lockPointer = e.Flag("value");
+                    else if (id == "autoCommand") autoCommand = e.Flag("value");
+                    else if (id == "rightLang") rightLang = e.Flag("value");
+                    else if (id == "f18Lang") f18Lang = e.Flag("value");
+                    else if (id == "capsLang") capsLang = e.Flag("value");
+                    else if (id == "shiftLang") shiftLang = e.Flag("value");
+                    else if (id == "extraButtons") extraButtons = e.Flag("value");
+                    else break;
+                    SavePreferences();
+                    break;
+                default: SetupMessage(e); break;
+            }
+        }
+        catch { error = "작업을 마치지 못했습니다. 창을 확인하고 다시 시도하세요."; Render(); }
+    }
+    private void Render()
+    {
+        if (!loaded || Done || session != null) return;
+        var inv = inventory;
+        bool running = inv?.Running == true;
+        string network = running ? "Tailscale 연결됨" : inv == null && busy ? "Tailscale 확인 중" : "Tailscale 연결 필요";
+        string heading = running ? "아직 연결할 컴퓨터가 없습니다" : busy ? "컴퓨터를 찾고 있습니다" : "Tailscale을 먼저 연결하세요";
+        string detail = running ? "상대 컴퓨터에서 Tailscale과 Remote Rium을 열고 원격 접속을 허용하세요. 같은 네트워크에 연결되면 여기에 나타납니다." :
+            busy ? "Tailscale 기기 목록을 확인하고 있습니다." : "Tailscale 앱을 연결하면 목록이 자동으로 갱신됩니다.";
+        if (inv is { Running: true, Sharees: > 0 }) detail = $"이 컴퓨터를 공유받은 기기 {inv.Sharees}대는 반대 방향으로 접속할 수 없습니다. 대상 컴퓨터를 이쪽에 공유하거나 같은 Tailscale 네트워크에 연결하세요.";
+        object Card(Machine p)
+        {
+            Check check = checks.GetValueOrDefault(p.Id);
+            string status = !p.Online ? "오프라인" : !p.Computer ? "온라인 · 원격 미지원" : !p.Accessible ? "주소 확인 필요" : check.Label();
+            return new { id = p.Id, name = p.Name, os = p.Os, host = p.Host, ips = p.IPs, online = p.Online, computer = p.Computer, open = inv?.Self?.Route(p) != null && host.Viewer == "", ok = !p.InboundOnly && p.Online && check == Check.Ready, inboundOnly = p.InboundOnly, status };
+        }
+        var model = new
+        {
+            lockPointer,
+            extraButtons,
+            autoCommand,
+            rightLang, f18Lang, capsLang, shiftLang,
+            koreanReady = Korean.Configured(),
+            shortcutFallback,
+            running,
+            loading = busy,
+            heading,
+            detail,
+            network,
+            devices = inv?.Peers.Select(Card).ToArray() ?? [],
+            opening,
+            error,
+            setup = SetupModel(), update = UpdateModel(),
+            sharing = ShareModel(),
+            self = inv?.Self == null ? null : Card(inv.Self)
+        };
+        _ = home.ExecuteScriptAsync("render(" + JsonSerializer.Serialize(model) + ")");
+    }
+    private void Tick()
+    {
+        long now = Environment.TickCount64;
+        TickDistribution(now);
+        if (session != null)
+        {
+            if (input.Active && !CanCapture) Detach();
+            if ((ready || input.Active) && now - heartbeat > 3000) { ready = false; start = now; Detach(); }
+            if (peer == null || closing) return;
+            if (!ready && now - start > 55000) { Finish("화면 응답이 없습니다. 대상의 화면 기록 권한과 Tailscale 연결을 확인하세요."); return; }
+        }
+        if (!busy && opening == "" && now - last > (host.Viewer != "" ? 4000 : session == null ? 10000 : 8000)) _ = RefreshList();
+    }
+    private async Task RefreshList()
+    {
+        if (busy || Done) return;
+        busy = true; last = Environment.TickCount64; probes?.Cancel(); Render();
+        try
+        {
+            var inv = await Network.Status(life.Token);
+            if (Done) return;
+            var previous = inventory;
+            inventory = inv;
+            Reconcile();
+            if (previous?.State != inv.State) error = "";
+            if (peer != null)
+            {
+                if (!inv.Running || inv.Self?.Matches(previous?.Self) != true || !inv.Peers.Any(p => p.CanOpen && p.Matches(peer)))
+                    Finish("Tailscale 연결 또는 대상 기기 상태가 변경되어 접속을 종료했습니다.");
+            }
+            else if (session == null)
+            {
+                checks.Clear();
+                if (inv.Running)
+                {
+                    probes?.Dispose(); probes = CancellationTokenSource.CreateLinkedTokenSource(life.Token);
+                    _ = CheckList(inv, probes.Token);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            if (Done) return;
+            inventory = null;
+            host.Stop();
+            error = ex is FileNotFoundException ? "Tailscale을 기본 경로에 설치해 주세요." : "Tailscale 상태를 확인하지 못했습니다. 연결 후 새로고침하세요.";
+            if (peer != null) Finish(error);
+        }
+        finally { busy = false; Render(); }
+    }
+    private async Task CheckList(Inventory inv, CancellationToken token)
+    {
+        if (inv.Self is not Machine me) return;
+        var targets = inv.Peers.Where(p => me.Route(p) != null);
+        foreach (var chunk in targets.Chunk(6))
+        {
+            if (token.IsCancellationRequested) return;
+            var pending = chunk.Select(async p => (p.Id, Result: await Network.Probe(me, p, token))).ToList();
+            while (pending.Count > 0)
+            {
+                var task = await Task.WhenAny(pending);
+                pending.Remove(task);
+                var item = await task;
+                if (token.IsCancellationRequested || Done || session != null || inv != inventory) return;
+                checks[item.Id] = item.Result;
+            }
+            Render();
+        }
+    }
+    private async Task Open(string id)
+    {
+        var candidate = inventory?.Peers.FirstOrDefault(p => p.Id == id && p.CanOpen);
+        if (candidate == null || inventory?.Self is not Machine me || me.Route(candidate) == null ||
+            opening != "" || session != null || host.Viewer != "") return;
+        opening = id; error = ""; probes?.Cancel(); Reconcile(); Render();
+        try
+        {
+            var fresh = await Network.Status(life.Token);
+            var current = fresh.Peers.FirstOrDefault(p => p.Matches(candidate) && p.CanOpen);
+            if (current == null || !me.Matches(fresh.Self)) { error = "기기 상태가 바뀌었습니다. 목록을 새로고침해 주세요."; return; }
+            var (result, wire) = await Wire.Dial(me, current, false, life.Token);
+            if (Done || session != null || screenLocked || asleep || !me.Matches(inventory?.Self) ||
+                inventory?.Peers.Any(p => p.Matches(current)) != true) { wire?.Dispose(); return; }
+            if (wire == null) { checks[id] = result; error = current.Name + " · " + result.Reason(); }
+            else { link = new ViewerLink(wire); await StartSession(current); }
+        }
+        catch { error = Check.Unreachable.Reason(); }
+        finally { opening = ""; if (!Done) { Reconcile(); Render(); } }
+    }
+}

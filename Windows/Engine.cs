@@ -1,0 +1,265 @@
+using System;
+using System.Text;
+using System.Net;
+using System.Text.Json;
+using System.Collections.Generic;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Globalization;
+
+namespace RemoteRium;
+
+internal static class Core
+{
+    private const string Lib = "rium";
+    private const uint Local = 1, Sharee = 2, Connected = 4, Expired = 8, Running = 16, Alias = 32, NoSelf = 64, AddressFlag = 128;
+    public const uint Show = 1, Computer = 2, Online = 4, Probe = 8, Open = 16, Mouse = 200, None = 255;
+    public const uint Repeat = 2, Down = 4;
+    [DllImport(Lib)] internal static extern uint rr_version();
+    [DllImport(Lib)] private static extern IntPtr rr_update_channel();
+    internal static string UpdateChannel => Marshal.PtrToStringUTF8(rr_update_channel()) ?? "";
+    [DllImport(Lib)] internal static extern uint rr_update_decide(byte[] payload, uint size, byte[] current, uint length);
+    [DllImport(Lib)] private static extern uint rr_address(byte[] b, uint count);
+    [DllImport(Lib)] internal static extern uint rr_authorize(ulong owner, ulong other, uint flags);
+    [DllImport(Lib)] internal static extern uint rr_size_ok(uint kind, uint size);
+    [DllImport(Lib)] internal static extern uint rr_jpeg(byte[] data, uint size);
+    internal static string Address(string text)
+    {
+        if (text.Length is < 3 or > 45 || text.Contains('%') || text.Contains('\0') || !IPAddress.TryParse(text, out var ip)) return "";
+        var bytes = ip.GetAddressBytes();
+        if (bytes.Length == 4 && ip.ToString() != text) return "";
+        return rr_address(bytes, (uint)bytes.Length) == 0 ? "" : ip.ToString();
+    }
+    [DllImport(Lib)] private static extern uint rr_hostname(byte[] data, uint size);
+    [DllImport(Lib)] private static extern uint rr_device(byte[] os, uint size, uint flags);
+    [DllImport(Lib)] internal static extern uint rr_win_key(uint vk, uint scan, uint extended);
+    [DllImport(Lib)] internal static extern uint rr_hotkey(uint code, uint mods);
+    [DllImport(Lib)] private static extern IntPtr rr_code(uint id);
+    [DllImport(Lib)] internal static extern uint rr_words();
+    [DllImport(Lib)] internal static extern uint rr_begin([In, Out] uint[] state, uint caps);
+    [DllImport(Lib)] internal static extern uint rr_active(uint[] state);
+    [DllImport(Lib)] internal static extern uint rr_caps([In, Out] uint[] state, uint caps);
+    [DllImport(Lib)] internal static extern uint rr_mods(uint[] state);
+    [DllImport(Lib)] internal static extern uint rr_mask(uint[] state);
+    [DllImport(Lib)] internal static extern uint rr_event([In, Out] uint[] state, uint key, uint flags, uint source);
+    [DllImport(Lib)] internal static extern uint rr_release([In, Out] uint[] state);
+
+    internal static readonly Dictionary<uint, string> Codes = new();
+    internal static readonly Dictionary<string, uint> Ids = new(StringComparer.Ordinal);
+    static Core()
+    {
+        if (rr_version() != 4 || rr_words() > 4096 || rr_words() < 2) throw new InvalidOperationException("Rust 구성 요소 버전을 확인하세요.");
+        for (uint id = 0; id < Mouse; id++)
+        {
+            string? name = Marshal.PtrToStringUTF8(rr_code(id));
+            if (name != null) { Codes.Add(id, name); Ids.Add(name, id); }
+        }
+    }
+    internal static string Hostname(string raw)
+    {
+        if (raw.Length == 0 || raw.Length > 254) return "";
+        byte[] b = Encoding.UTF8.GetBytes(raw);
+        int length = (int)rr_hostname(b, (uint)b.Length);
+        return length == 0 ? "" : raw[..length].ToLowerInvariant();
+    }
+    internal static uint Rules(string os, bool local, bool sharee, bool online, bool expired, bool running,
+                               bool alias, bool noSelf, bool address)
+    {
+        var b = Encoding.UTF8.GetBytes(os + "\0");
+        return rr_device(b, (uint)(b.Length - 1), (local ? Local : 0) | (sharee ? Sharee : 0) | (online ? Connected : 0) |
+            (expired ? Expired : 0) | (running ? Running : 0) | (alias ? Alias : 0) | (noSelf ? NoSelf : 0) | (address ? AddressFlag : 0));
+    }
+}
+
+internal static class JsonValue
+{
+    internal static JsonElement Item(this JsonElement e, string key) =>
+        e.ValueKind == JsonValueKind.Object && e.TryGetProperty(key, out var v) ? v : default;
+    internal static ulong IdNumber(this JsonElement e, string key) => e.Item(key) is { ValueKind: JsonValueKind.Number } v && v.TryGetUInt64(out ulong n) ? n : 0;
+    internal static bool Flag(this JsonElement e, string key) => e.Item(key).ValueKind == JsonValueKind.True;
+    internal static string Text(this JsonElement e, string key) => e.Item(key) is { ValueKind: JsonValueKind.String } v ? v.GetString() ?? "" : "";
+    internal static double Number(this JsonElement e, string key) => e.Item(key) is { ValueKind: JsonValueKind.Number } v && v.TryGetDouble(out double n) && double.IsFinite(n) ? n : 0;
+}
+
+internal sealed record Machine(string Id, string Name, string Os, string Host, string[] IPs, uint Flags, ulong User, bool Local, bool InboundOnly, bool Tagged)
+{
+    internal bool CanOpen => !InboundOnly && Accessible && (Flags & Core.Open) != 0;
+    internal bool CanCheck => !InboundOnly && Accessible && (Flags & Core.Probe) != 0;
+    internal bool Computer => (Flags & Core.Computer) != 0;
+    internal bool Online => (Flags & Core.Online) != 0;
+    internal string Account => Id + "@" + User.ToString(CultureInfo.InvariantCulture);
+    internal string[] Addresses => IPs.Select(Core.Address).Where(s => s.Length != 0).Distinct().ToArray();
+    internal string Address => Addresses.FirstOrDefault(s => !s.Contains(':')) ?? Addresses.FirstOrDefault() ?? "";
+    internal bool Accessible => Online && User != 0 && Address != "";
+    internal bool Matches(Machine? other) => other != null && Account == other.Account && Tagged == other.Tagged &&
+        InboundOnly == other.InboundOnly && Accessible && other.Accessible && Addresses.ToHashSet().SetEquals(other.Addresses);
+    internal (string local, string remote)? Route(Machine peer)
+    {
+        foreach (var pair in Routes(peer)) return pair;
+        return null;
+    }
+    internal IEnumerable<(string local, string remote)> Routes(Machine peer)
+    {
+        if (!Local || !Accessible || !peer.CanOpen || Id == peer.Id) yield break;
+        foreach (bool v6 in new[] { false, true })
+        {
+            var a = Addresses.FirstOrDefault(x => x.Contains(':') == v6);
+            var b = peer.Addresses.FirstOrDefault(x => x.Contains(':') == v6);
+            if (a != null && b != null && a != b) yield return (a, b);
+        }
+    }
+}
+
+internal sealed record Access(string Owner, HashSet<string> Guests, bool Sound = false)
+{
+    internal static Access Disabled => new("", []);
+    internal bool Enabled(Machine? me) => me is { Local: true, User: > 0 } && me.Account == Owner;
+    internal bool Allows(Machine me, Machine peer, bool verified)
+    {
+        if (!me.Accessible || !peer.Accessible || peer.Local || me.Id == peer.Id) return false;
+        uint bits = (Enabled(me) ? 1u : 0) | (Guests.Contains(peer.Account) ? 2u : 0) |
+                    (peer.InboundOnly || me.Tagged || peer.Tagged ? 4u : 0) | (verified ? 8u : 0);
+        return Core.rr_authorize(me.User, peer.User, bits) != 0;
+    }
+}
+
+internal sealed record Inventory(string State, bool Dns, Machine? Self, List<Machine> Peers, int Sharees, List<Machine> Incoming)
+{
+    internal bool Running => State == "Running";
+    internal Machine? Candidate(string address)
+    {
+        if (!Running || Self?.Accessible != true || Self.Addresses.Contains(address)) return null;
+        var hits = Incoming.Where(x => x.Accessible && x.Addresses.Contains(address)).Take(2).ToList();
+        return hits.Count == 1 ? hits[0] : null;
+    }
+    private static string Clean(string text)
+    {
+        var chars = text.Where(c => !char.IsControl(c) && char.GetUnicodeCategory(c) != UnicodeCategory.Format).Take(96);
+        return new string(chars.ToArray()).Trim();
+    }
+    internal static Inventory Parse(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+        string state = root.Text("BackendState");
+        if (state == "") throw new JsonException();
+        Machine? Resolve(JsonElement n, bool local, Machine? current = null)
+        {
+            string id = n.Text("ID");
+            if (id.Length == 0 || id.Length > 256) return null;
+            string os = Clean(n.Text("OS")), host = Core.Hostname(n.Text("DNSName"));
+            string label = Clean(n.Text("HostName"));
+            if (label == "") label = host != "" ? host.Split('.')[0] : "이름 없는 기기";
+            var ips = n.Item("TailscaleIPs");
+            string[] addresses = ips.ValueKind == JsonValueKind.Array ?
+                ips.EnumerateArray().Where(a => a.ValueKind == JsonValueKind.String).Select(a => a.GetString() ?? "").ToArray() : [];
+            uint f = Core.Rules(os, local, false, n.Flag("Online"), n.Flag("Expired"),
+                state == "Running", id == current?.Id || host != "" && host == current?.Host, current == null, addresses.Any(a => Core.Address(a) != ""));
+            if ((f & Core.Show) == 0 || current != null && addresses.Intersect(current.IPs).Any()) return null;
+            string platform = os.ToLowerInvariant() switch
+            {
+                "mac" or "macos" or "darwin" => "macOS",
+                "windows" => "Windows",
+                "linux" => "Linux",
+                "ios" => "iOS",
+                "android" => "Android",
+                "tvos" => "tvOS",
+                "" => "기기",
+                _ => os
+            };
+            return new Machine(id, label, platform, host, addresses, f, n.IdNumber("UserID"), local,
+                n.Flag("ShareeNode"), n.Item("Tags") is { ValueKind: JsonValueKind.Array } tags && tags.GetArrayLength() > 0);
+        }
+        Machine? me = Resolve(root.Item("Self"), true);
+        var candidates = new List<Machine>();
+        var ids = new HashSet<string>();
+        var peers = root.Item("Peer");
+        int sharees = 0;
+        if (peers.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var item in peers.EnumerateObject())
+            {
+                if (item.Value.Flag("ShareeNode")) sharees++;
+                var p = Resolve(item.Value, false, me);
+                if (p != null && ids.Add(p.Id)) candidates.Add(p);
+            }
+        }
+        var sorted = candidates.OrderByDescending(p => p.CanOpen).ThenByDescending(p => p.Online)
+            .ThenByDescending(p => p.Computer).ThenBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(p => p.Id).ToList();
+        return new Inventory(state, root.Item("CurrentTailnet").Flag("MagicDNSEnabled"), me, sorted, sharees,
+            sorted.Where(p => p.Computer && p.User > 0 && p.Address != "").ToList());
+    }
+}
+
+internal sealed class Input
+{
+    private readonly uint[] state = new uint[Core.rr_words()];
+    private double x = .5, y = .5;
+    internal bool Active => Core.rr_active(state) != 0;
+    internal uint Mods => Core.rr_mods(state);
+    internal uint Buttons => Core.rr_mask(state);
+    internal object Begin(bool caps, bool locked, int languageKeys = 0, int commandID = 0)
+    {
+        x = y = .5;
+        Core.rr_begin(state, caps ? 1u : 0u);
+        return new { kind = "begin", @lock = locked, caps, languageKeys, commandID };
+    }
+    private object Key(string kind, uint id, bool repeat = false) => new { kind, code = Core.Codes[id], mods = Mods, repeat };
+    private object Button(string kind, uint id, int clicks = 1) => new { kind, button = id - Core.Mouse, buttons = Buttons, mods = Mods, x, y, clicks };
+    internal object? ApplyKey(KeyEdge key)
+    {
+        if (!Active || key.Exit || !Core.Ids.TryGetValue(key.Code, out uint id)) return null;
+        if (id == 57) Core.rr_caps(state, key.Caps ? 1u : 0u);
+        uint edge = Core.rr_event(state, id, (key.Down ? Core.Down : 0) | (key.Repeat ? Core.Repeat : 0), 0);
+        return edge == 0 ? null : Key(key.Down ? "keydown" : "keyup", id, (edge & Core.Repeat) != 0);
+    }
+    internal object? Apply(JsonElement e, bool extra, bool locked)
+    {
+        if (!Active) return null;
+        string kind = e.Text("kind");
+        if (kind == "keydown" || kind == "keyup")
+        {
+            bool caps = e.Item("caps").ValueKind is JsonValueKind.True or JsonValueKind.False ?
+                e.Flag("caps") : ((int)e.Number("mods") & 16) != 0;
+            return ApplyKey(new(e.Text("code"), kind == "keydown", e.Flag("repeat"), caps));
+        }
+        if (locked)
+        {
+            if (kind == "mousemove")
+            {
+                x = Math.Clamp(x + e.Number("rx"), 0, 1);
+                y = Math.Clamp(y + e.Number("ry"), 0, 1);
+            }
+        }
+        else
+        {
+            x = Math.Clamp(e.Number("x"), 0, 1);
+            y = Math.Clamp(e.Number("y"), 0, 1);
+        }
+        if (kind == "mousedown" || kind == "mouseup")
+        {
+            double b = e.Number("button");
+            if (b < 0 || b > 9 || b % 1 != 0) return null;
+            uint flags = kind == "mousedown" ? Core.Down : 0;
+            if (b > 4)
+            {
+                if (!extra || !Core.Ids.TryGetValue("F" + ((int)b + 8), out uint f)) return null;
+                return Core.rr_event(state, f, flags, (uint)b) == 0 ? null : Key(flags == 0 ? "keyup" : "keydown", f);
+            }
+            uint id = Core.Mouse + (uint)b;
+            return Core.rr_event(state, id, flags, 0) == 0 ? null : Button(kind, id, Math.Clamp((int)e.Number("clicks"), 1, 8));
+        }
+        if (kind == "mousemove") return new { kind, x, y, buttons = Buttons, mods = Mods };
+        if (kind == "wheel") return new { kind, x, y, mods = Mods | (e.Flag("pinch") ? 2u : 0u), pinch = e.Flag("pinch") && (Mods & 2) == 0, lines = e.Flag("lines"), buttons = Buttons, dx = e.Number("dx"), dy = e.Number("dy") };
+        return null;
+    }
+    internal List<object> End()
+    {
+        var frames = new List<object>();
+        if (!Active) return frames;
+        for (uint id = Core.rr_release(state); id != Core.None; id = Core.rr_release(state))
+            frames.Add(id >= Core.Mouse ? Button("mouseup", id) : Key("keyup", id));
+        frames.Add(new { kind = "end" });
+        return frames;
+    }
+}

@@ -1,0 +1,296 @@
+// Standalone, headless test process with a fresh disposable profile. It opens only
+// about:blank and uses no user cookies, devices, clipboard, sign-in or live tailnet.
+import {spawn} from 'node:child_process';
+import {readFileSync, mkdtempSync} from 'node:fs';
+import {join} from 'node:path';
+import {createInterface} from 'node:readline';
+import assert from 'node:assert/strict';
+const [engine,out]=process.argv.slice(2), profile=mkdtempSync(join(out,'chrome-'));
+const app=spawn('dotnet',[engine,'--events'],{stdio:['pipe','pipe','inherit']});
+const lines=createInterface({input:app.stdout})[Symbol.asyncIterator]();
+const browser=spawn('chromium',[
+  '--headless=new','--no-first-run','--no-default-browser-check','--disable-background-networking',
+  '--disable-sync','--disable-extensions','--disable-component-update','--no-pings',
+  '--user-data-dir='+profile,'--remote-debugging-pipe','about:blank'
+],{stdio:['ignore','ignore','pipe','pipe','pipe']});
+let err='',buf='',seq=0,sid,count=0;
+browser.stderr.on('data',str=>err=(err+str.toString()).slice(-1600));
+const requests=new Map();
+browser.stdio[4].setEncoding('utf8');
+browser.stdio[4].on('data',str=>{
+  buf+=str;
+  while(buf.includes('\0')){
+    const split=buf.indexOf('\0'),part=buf.slice(0,split);buf=buf.slice(split+1);
+    if(!part)continue;
+    const m=JSON.parse(part);
+    if(!m.id)continue;
+    const c=requests.get(m.id);if(!c)continue;
+    requests.delete(m.id);
+    if(m.error)c.reject(Error(m.error.message));else c.resolve(m.result)
+  }
+});
+function send(method,params={},sessionId=sid){
+  const id=++seq;
+  return new Promise((resolve,reject)=>{
+    requests.set(id,{resolve,reject});
+    browser.stdio[3].write(JSON.stringify({method,params,id,sessionId})+'\0')
+  })
+}
+async function js(expression) {
+  const value=await send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});
+  if(value.exceptionDetails)throw Error(value.exceptionDetails.exception?.description||value.exceptionDetails.text);
+  return value.result?.value
+}
+function check(truth,name){assert.ok(truth,name);count++;console.log('PASS',name)}
+const hold=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+async function waitFor(expression,n=70) {
+  for(let i=0;i<n;i++){if(await js(expression))return;await hold(50)}
+  throw Error('Timed out on '+expression)
+}
+const watchdog=setTimeout(()=>{console.error('Test timeout',err);browser.kill();app.kill();process.exit(3)},38000);
+const read=p=>readFileSync(p,'utf8');
+const adapter=read('Windows/WindowsInput.js').replace('##RIUM_TOKEN##','test').replace('##RIUM_LOCK##','false').replace('/* ##RIUM_BRIDGE## */',read('Web/Bridge.js'));
+const stub='window.errors=[];window.addEventListener("error",e=>errors.push(e.message));window.queue=[];window.chrome=window.chrome||{};window.chrome.webview=Object.assign(new EventTarget(),{postMessage(m){queue.push(m)}});';
+let frames=[],sent=[],homeSent=[];
+async function pump(){
+  for(let i=0;i<6;i++){
+    const messages=await js('queue.splice(0)');
+    if(!messages.length)return;
+    for(const m of messages){
+      if(m.tag!=='test'){homeSent.push(m);continue}
+      sent.push(m);
+      app.stdin.write(JSON.stringify(m)+'\n');
+      const answer=await lines.next();if(answer.done)throw Error('Engine stopped');
+      const reply=JSON.parse(answer.value);
+      if(reply.frames.length){
+        frames.push(...reply.frames);
+        await js('window.chrome.webview.dispatchEvent(new MessageEvent("message",{data:'+answer.value+'}))')
+      }
+    }
+  }
+}
+async function key(code,vk,down=true,modifiers=0,autoRepeat=false) {
+  await send('Input.dispatchKeyEvent',{type:down?'rawKeyDown':'keyUp',code,key:code,
+      windowsVirtualKeyCode:vk,modifiers,autoRepeat});
+  await pump()
+}
+async function toggle(repeat=false){
+  await key('KeyI',73,true,10);
+  if(repeat)await key('KeyI',73,true,10,true);
+  await key('KeyI',73,false,10)
+}
+async function mouse(type,extra={}) {
+  await send('Input.dispatchMouseEvent',{type,x:190,y:150,...extra});await hold(24);await pump()
+}
+const text=id=>'document.getElementById("'+id+'").textContent';
+async function page(html,session=true) {
+  await send('Page.navigate',{url:'about:blank'});
+  await hold(80);
+  const tree=await send('Page.getFrameTree');
+  // A new test document, identical code to the controller's document-start script.
+  html=html.replace('<head>','<head><script>'+stub+(session?adapter:'')+'</script>');
+  await send('Page.setDocumentContent',{html,frameId:tree.frameTree.frame.id});
+  await waitFor('document.readyState==="complete"');
+  assert.deepEqual(await js('errors'),[]);
+}
+try {
+  const info=(await send('Target.getTargets')).targetInfos.find(v=>v.type==='page');
+  sid=(await send('Target.attachToTarget',{targetId:info.targetId,flatten:true})).sessionId;
+  await send('Page.enable');await send('Runtime.enable');
+  await send('Emulation.setFocusEmulationEnabled',{enabled:true});
+  await send('Emulation.setDeviceMetricsOverride',{width:920,height:654,deviceScaleFactor:1,mobile:false});
+  await page(read('Web/Home.html').replace('##RIUM_ART##',readFileSync('Web/Connection.jpg').toString('base64')),false);
+  check((await js('queue[0].op'))==='ready','Windows home ready, no login');
+  const example={id:'t',name:'편집실 1',os:'Windows',computer:true,host:'edit.example.ts.net',ips:['100.80.32.11'],open:true,ok:true,online:true,status:'TailRemote 응답'};
+  const cards=Array.from({length:90},(_,i)=>({...example,id:'x'+i,name:'컴퓨터 '+i,host:'edit'+i+'.example.ts.net',ips:[]}));
+  const model={devices:[example,...cards],running:true,network:'Tailscale 연결됨',self:{...example,id:'me',host:'local.example.ts.net'},lockPointer:false,extraButtons:true,rightLang:true,f18Lang:true,koreanReady:true};
+  const setupDemo={...model,setup:{show:true,installed:false,idle:true,version:"0.4.0",tailscale:true},
+    sharing:{possible:true,enabled:false},update:{ready:false,automatic:true,idle:true}};
+  await js('window.fixture='+JSON.stringify(setupDemo)+';render(fixture);true');
+  check(await js("$('setup').open && $('setupGo').textContent==='설치하고 시작' && getComputedStyle(document.querySelector('.hero')).backgroundImage.includes('base64,/9j/')"),'Windows installer loads bundled art');
+  await js("$('setupGo').click()");await pump();
+  check(homeSent.at(-1)?.op==='installApp'&&!homeSent.find(m=>m.op==='host'),'Install request does not enable hosting');
+  await js("fixture.setup.installed=true;render(fixture);true");
+  await send('Emulation.setDeviceMetricsOverride',{width:538,height:408,deviceScaleFactor:1,mobile:false});
+  check(await js("$('setupGo').textContent==='이 PC에 접속 허용' && $('setup').scrollWidth<=$('setup').clientWidth && $('setupGo').getBoundingClientRect().bottom<=innerHeight"),'Windows setup actions fit small displays');
+  await js("$('setupAlt').click()");await pump();
+  check(await js("$('setupGo').textContent==='컴퓨터 목록 열기'")&&!homeSent.find(m=>m.op==='host'),'Windows viewer skips Mac privacy settings and inbound sharing');
+  await js("$('setupGo').click()");await pump();
+  check(homeSent.at(-1)?.op==='finishSetup','Onboarding finishes at the device list');
+  await js("render({...fixture,setup:{...fixture.setup,show:false},update:{automatic:true,ready:true,idle:false}});true");
+  check(await js("!$('setup').open && $('applyUpdate').disabled"),'Pending update is blocked while a connection is active');
+  await js("$('automaticUpdates').click()");await pump();
+  check(homeSent.at(-1)?.op==='automaticUpdates'&&homeSent.at(-1)?.value===false,'Automatic updates can be disabled');
+  await js("render(fixture);$('setupGo').click()");await pump();
+  check(homeSent.at(-1)?.op==='host'&&homeSent.at(-1)?.id==='me'&&homeSent.at(-1)?.value,'Hosting requires choosing the local machine explicitly');
+  await send('Emulation.setDeviceMetricsOverride',{width:920,height:654,deviceScaleFactor:1,mobile:false});
+  await js('render('+JSON.stringify(model)+')');
+  await js("render({...model,devices:[{...model.devices[0],inboundOnly:true,open:false}]});true");
+  check(await js("$('devices').firstChild.disabled&&$('devices').firstChild.textContent.includes('받기만 가능')&&!$('devices').querySelector('.cta')"),'Inbound-only peers are visible without a connection button');
+  await js('render('+JSON.stringify(model)+')');
+  check(await js('document.querySelectorAll("#devices .device").length===91 && document.querySelector("footer").getBoundingClientRect().bottom<=innerHeight'),'91-device list scrolls independently');
+  await js('document.getElementById("query").value="https://edit.example.ts.net:7443/";filter();document.getElementById("query").focus()');
+  await key('Enter',13);
+  check((await js('current.length===1'))&&homeSent.at(-1)?.op==='open'&&homeSent.at(-1)?.id==='t','Exact address opens only the matching peer');
+  const opened=homeSent.filter(m=>m.op==='open').length;
+  for(const q of ['https://','https://unlisted.example.ts.net:7443/','https://edit.example.ts.net:9443/','https://bad@edit.example.ts.net:7443/']){
+    await js('document.getElementById("query").value='+JSON.stringify(q)+';filter()');
+    await key('Enter',13);
+  }
+  check(homeSent.filter(m=>m.op==='open').length===opened,'Unlisted addresses and credentials cannot open a peer');
+  for(const [width,height,deviceScaleFactor] of [[1920,1080,2],[1440,810,1.5],[620,456,1],[540,408,1.75]]){
+    await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor,mobile:false});
+    check(await js('document.documentElement.scrollWidth<=innerWidth && document.querySelector("header").getBoundingClientRect().width<=innerWidth'),'Responsive list '+width+' at '+deviceScaleFactor+'x')
+  }
+  await send('Emulation.setDeviceMetricsOverride',{width:920,height:654,deviceScaleFactor:1,mobile:false});
+  const host={enabled:false,ready:false,viewer:'',possible:true,screen:true,control:true,others:[{id:'guest',account:'guest@88',name:'다른 계정',address:'100.88.42.10',online:true,checked:false}]};
+  async function setSharing(m){await js('render({...model,sharing:'+JSON.stringify(m)+'})')}
+  await setSharing(host);
+  await js('$("query").value="";filter();$("shareButton").click()');
+  check(await js('$("share").open&&!$("hostToggle").checked&&$("guests").hidden'),'No incoming access until local opt-in');
+  await js('$("hostToggle").click()');await pump();
+  check(homeSent.at(-1)?.op==='host'&&homeSent.at(-1)?.value===true&&homeSent.at(-1)?.id==='me','Single owner-scoped host toggle');
+  await setSharing({...host,enabled:true,ready:true});
+  check(await js('!$("sound").checked'),'System sound is opt-in');
+  await js('$("sound").click()');await pump();
+  check(homeSent.at(-1)?.op==='sound'&&homeSent.at(-1)?.value===true,'Host controls playback audio');
+  await js('document.querySelector("#grants input")?.click()');await pump();
+  check(homeSent.at(-1)?.op==='grant'&&homeSent.at(-1)?.account==='guest@88','Guest approval scoped to device and owner');
+  await js('$("shareClose").click()');
+  await setSharing({...host,enabled:true,ready:true,viewer:'Test client'});
+  check(await js('!document.querySelector("#devices .device:not(:disabled)") && $("shareButton").innerText==="접속 차단"'),'Incoming connection visible, recursive sessions disabled');
+  await js('$("shareButton").click()');await pump();
+  check(homeSent.at(-1)?.op==='host'&&homeSent.at(-1)?.value===false,'One click disables sharing');
+  await js('$("help").click();true');
+  check(await js('$("rightLang").checked && $("f18Lang").checked && !$("capsLang").checked && !$("shiftLang").checked && getComputedStyle($("controlAccess")).display==="none"'), 'Windows shows language defaults and hides Mac permissions');
+  await js('$("shiftLang").click();true');await pump();
+  check(homeSent.at(-1)?.op==='option'&&homeSent.at(-1)?.id==='shiftLang'&&homeSent.at(-1)?.value===true,'Windows keyboard preference sent to native settings');
+  await page(read('Web/Lab.html'));
+  await waitFor('queue.some(x=>x.ready)');await pump();
+  await key('KeyK',75);
+  check(!sent.some(m=>m.op==='input'),'OFF suppresses keys');
+  await toggle(true);
+  check(frames.filter(f=>f.kind==='begin').length===1 && await js('document.documentElement.textContent.includes("커맨드 모드 ON")'),'Ctrl Shift I once, repeat ignored');
+  await key('ControlRight',17,true,2);await key('KeyC',67,true,2);
+  check(await js(text('pressed')+'==="ControlRight + KeyC"'),'Right Control + C');
+  await mouse('mousePressed',{button:'left',buttons:1,clickCount:1});
+  await mouse('mousePressed',{button:'right',buttons:3,clickCount:1});
+  await mouse('mouseMoved',{button:'left',buttons:3,x:250,y:240});
+  check(await js(text('buttonsCount')+'==="2개"'),'Two buttons and drag');
+  await mouse('mouseWheel',{deltaX:18,deltaY:-36,buttons:3});
+  check(await js(text('scroll')+'.includes("18.0") && '+text('scroll')+'.includes("-36.0")'),'Horizontal and vertical wheel');
+  await toggle();
+  check(await js(text('buttonsCount')+'==="0개" && '+text('keysCount')+'==="0개"'),'All inputs up on OFF');
+  await mouse('mouseReleased',{button:'left',buttons:2});await mouse('mouseReleased',{button:'right',buttons:0});
+  await key('ControlRight',17,false);await key('KeyC',67,false);
+  check(!frames.find(e=>e.code==='KeyI'),'Mode toggle never delivered to the viewer');
+  await toggle();
+  await mouse('mousePressed',{button:'back',buttons:8,clickCount:1});
+  await mouse('mousePressed',{button:'forward',buttons:24,clickCount:1});
+  check(frames.at(-1)?.buttons===24,'Side buttons preserve both bits');
+  await mouse('mouseReleased',{button:'forward',buttons:8});
+  await mouse('mouseReleased',{button:'back',buttons:0});
+  await toggle();
+  await hold(1490);
+  check(await js('!Array.from(document.documentElement.children).some(x=>x.getAttribute("role")==="status")'),'Temporary notice removed');
+  await page(read('Tests/Loopback.html'));
+  await pump();await toggle();
+  check(!frames.at(-1) || frames.at(-1).kind==='end','No input before video is live');
+  await waitFor('window.working && queue.some(m=>m.ready)',190);await pump();
+  await toggle();await key('MetaLeft',91,true,4);await key('KeyZ',90,true,4);
+  await waitFor('received.some(e=>e.code==="KeyZ"&&e.metaKey)');
+  check(true,'Local WebRTC video plus shortcut over a data channel');
+  await js('document.getElementById("connection").hidden=false');
+  await waitFor('received.some(e=>e.kind==="keyup"&&e.code==="MetaLeft")');
+  await pump();
+  check(frames.at(-1)?.kind==='end','Connection overlay releases held keys');
+  await js('document.getElementById("connection").hidden=true');
+  await waitFor('queue.some(m=>m.ready)');await pump();
+  const before=frames.length;await key('KeyA',65,true,0);
+  check(before===frames.length,'No automatic capture after recovery');
+  assert.deepEqual(await js('errors'),[]);
+  await page(read('Web/Viewer.html'));
+  await waitFor('queue.some(m=>m.viewer)');
+  await pump();
+  const trace=sent.length;
+  await toggle();await key('KeyC',67);await key('KeyC',67,false);
+  check(!sent.slice(trace).some(m=>m.wire?.length),'No network input before a live remote image');
+  await js('(()=>{const p=document.createElement("canvas");p.width=320;p.height=180;p.getContext("2d").fillRect(0,0,320,180);window.chrome.webview.dispatchEvent(new MessageEvent("message",{data:{jpeg:p.toDataURL("image/jpeg").split(",")[1]}}))})()');
+  await waitFor('queue.some(m=>m.op==="displayed"&&m.ok) && queue.some(m=>m.ready)');
+  await pump();
+  check(await js('document.getElementById("screen").width===320 && document.getElementById("connection").hidden'),'Local viewer decodes a bounded JPEG and acknowledges it');
+  await toggle();
+  await key('ControlRight',17,true,2);await key('KeyC',67,true,2);
+  await mouse('mousePressed',{x:300,y:12,button:'left',buttons:1,clickCount:1});
+  await mouse('mouseReleased',{x:300,y:12,button:'left',buttons:0});
+  await mouse('mousePressed',{x:459,y:327,button:'left',buttons:1,clickCount:1});
+  await toggle();
+  await js('window.audioFixture={};window.AudioContext=class {state="running";currentTime=1;createBuffer(c,n,rate){audioFixture.format=[c,n,rate];const channels=[new Float32Array(n),new Float32Array(n)];return {getChannelData(i){audioFixture[i]=channels[i];return channels[i]}}}createBufferSource(){return {connect(){},start(t){audioFixture.start=t}}}};window.chrome.webview.dispatchEvent(new MessageEvent("message",{data:{audio:btoa(String.fromCharCode(0,64,0,192))}}))');
+  check(await js('audioFixture.format.join(",")==="2,1,48000" && audioFixture[0][0]===.5 && audioFixture[1][0]===-.5 && audioFixture.start>1'),'Stereo playback scheduling without opening an output device');
+  const wire=sent.slice(trace).flatMap(m=>m.wire||[]);
+  check(wire.filter(e=>e.kind==='mousedown').length===1 && Math.abs(wire.find(e=>e.kind==='mousedown').y-.5)<.01,'Black bars ignored and click mapped to desktop centre');
+  check(wire[0].kind==='begin'&&wire.at(-1).kind==='end'&&wire.some(e=>e.code==='ControlRight')&&wire.some(e=>e.code==='KeyC')&&!wire.some(e=>e.code==='KeyI'),'Only active session shortcuts go onto the native transport');
+  assert.deepEqual(await js('errors'),[]);
+  const from = index=>sent.slice(index).flatMap(e=>e.wire||[]);
+  const edges = seq=>seq.filter(e=>e.code).map(e=>e.kind+' '+e.code);
+  const event = (code,down=true,mods=0)=>({kind:down?'keydown':'keyup',code,mods});
+  const inject = async fr=>{
+    await js('window.chrome.webview.dispatchEvent(new MessageEvent("message",{data:{frames:'+JSON.stringify(fr)+'}}))');
+    await pump();
+  };
+  let mark=sent.length;
+  await toggle();
+  await key('AltRight',165,true,1);await key('AltRight',165,false);
+  await key('F18',129,true);await key('F18',129,false);
+  const korean=from(mark).filter(e=>e.korean);
+  check(korean.length===4 && korean.every(e=>e.code==='Lang1') &&
+     edges(korean).join(' ')==='keydown Lang1 keyup Lang1 keydown Lang1 keyup Lang1',
+     'Windows right Alt or F18 each creates a single Korean pulse');
+  mark=sent.length;
+  await key('AltRight',165,true,1);await key('Tab',9,true,1);await key('Tab',9,false,1);await key('AltRight',165,false);
+  check(edges(from(mark)).join(' ')==='keydown AltRight keydown Tab keyup Tab keyup AltRight',
+      'Windows AltRight Tab does not switch the input language');
+  mark=sent.length;
+  await key('AltRight',165,true,1);
+  await mouse('mousePressed',{x:459,y:327,button:'left',buttons:1,clickCount:1});
+  await mouse('mouseReleased',{x:459,y:327,button:'left',buttons:0});
+  await key('AltRight',165,false);
+  check(from(mark).filter(f=>f.kind!=='mousemove').map(f=>f.kind).join(' ')==='keydown mousedown mouseup keyup' &&
+      !from(mark).some(e=>e.korean),'Windows Alt click preserves the modifier on both mouse edges');
+  await toggle();
+  mark=sent.length;
+  await inject([{kind:'begin',languageKeys:15},event('CapsLock'),event('CapsLock',false),
+    event('ShiftLeft',true,1),event('Space',true,1),{...event('Space',true,1),repeat:true},
+    event('Space',false,1),event('ShiftLeft',false)]);
+  check(edges(from(mark)).join(' ')==='keydown Lang1 keyup Lang1 keydown ShiftLeft keyup ShiftLeft keydown Lang1 keyup Lang1 keydown ShiftLeft keyup ShiftLeft',
+      'Caps Lock and Shift Space switch once when enabled and restore held Shift');
+  await inject([{kind:'end'}]);
+  mark=sent.length;
+  await inject([{kind:'begin',languageKeys:0},event('AltRight',true,4),event('AltRight',false),event('F18'),event('F18',false),event('CapsLock'),event('CapsLock',false)]);
+  check(edges(from(mark)).join(' ')==='keydown AltRight keyup AltRight keydown F18 keyup F18 keydown CapsLock keyup CapsLock',
+      'Disabled remapping leaves Alt, F18 and Caps Lock intact');
+  await inject([{kind:'end'}]);
+  mark=sent.length;
+  await inject([{kind:'begin',languageKeys:3},event('AltRight',true,4)]);
+  await inject([{kind:'end'}]);await hold(340);await pump();
+  check(edges(from(mark)).length===0,'Canceling a pending tap cannot send input after OFF');
+  mark=sent.length;
+  await inject([{kind:'begin',languageKeys:3,commandID:501},event('ControlLeft',true,2),event('ShiftLeft',true,3)]);
+  await inject([{kind:'end'}]);await hold(240);await pump();
+  check(!from(mark).some(f=>f.code==='ShiftLeft') && sent.slice(mark).filter(m=>m.wire).every(m=>m.commandID===501),
+    'Quick OFF avoids sending the complete Ctrl Shift prefix and tags callbacks');
+  mark=sent.length;
+  await inject([{kind:'begin',languageKeys:3,commandID:502},event('ControlLeft',true,2),event('ShiftLeft',true,3),
+    event('Escape',true,3),event('Escape',false,3),event('ControlLeft',false,1),event('ShiftLeft',false)]);
+  check(edges(from(mark)).join(' ')==='keydown ControlLeft keydown ShiftLeft keydown Escape keyup Escape keyup ControlLeft keyup ShiftLeft' &&
+    sent.slice(mark).filter(m=>m.wire).every(m=>m.commandID===502),'Real Ctrl Shift Esc is complete in the next generation');
+  await inject([{kind:'end'}]);
+  assert.deepEqual(await js('errors'),[]);
+  console.log('OK',count,'headless Chromium checks')
+}catch(e){
+  console.error('Test error',e.message,'browser:',err.slice(-250));
+  try{console.error('diagnostic',await js('JSON.stringify({errors,ready:document.readyState,focus:document.hasFocus(),queue:queue.slice(-2),rtc:window.rtcState})'),sent.slice(-2),frames.slice(-2))}catch{}
+  process.exitCode=2
+}finally{
+  clearTimeout(watchdog);app.stdin.end();browser.kill();app.kill()
+}

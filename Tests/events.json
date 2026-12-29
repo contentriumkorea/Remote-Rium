@@ -1,0 +1,8 @@
+[
+  {"kind":"begin"},
+  {"kind":"keydown","code":"MetaLeft"},
+  {"kind":"keydown","code":"KeyC"},
+  {"kind":"mousedown","button":0,"x":0.12,"y":0.75},
+  {"kind":"mousedown","button":4,"x":0.14,"y":0.78},
+  {"kind":"wheel","dx":48,"dy":-64,"x":0.14,"y":0.78}
+]

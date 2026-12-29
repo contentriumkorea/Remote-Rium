@@ -1,0 +1,68 @@
+<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'">
+<title>Remote Rium · 입력 테스트</title>
+<style>
+:root{color-scheme:dark;--ink:#f2f6f7;--muted:#a9b3b9;--on:#9ceacc;--b:#33383f}
+*{box-sizing:border-box}
+body{background:#111416;color:var(--ink);font:14px -apple-system,sans-serif;margin:0;user-select:none;-webkit-user-select:none}
+#stage{min-height:100vh;padding:clamp(16px,3.5vw,40px);outline:none}
+main{max-width:1020px;margin:auto}
+h1{font-size:26px;letter-spacing:-.04em;margin:0 0 8px}
+p{color:var(--muted);line-height:1.55;word-break:keep-all;margin:0}
+header,.row{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+small{color:var(--on);font-size:12px}
+.grid{margin:20px 0 14px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+section{border:1px solid var(--b);background:#191d20;padding:18px;border-radius:14px;min-width:0}
+h2{font-size:15px;margin:0}
+.keys{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}
+.key{border-radius:7px;border:1px solid #40464c;background:#22282c;padding:7px 9px;font:13px -apple-system;color:#cbd3d9;white-space:nowrap}
+.key.on{color:#13231f;background:var(--on);border-color:var(--on)}
+#pressed{font-size:17px;min-height:52px;overflow-wrap:anywhere;line-height:1.45;color:var(--on);padding-top:15px}
+#point{height:110px;position:relative;background:radial-gradient(#444a51 1px,transparent 1px) 0 0 / 13px 13px,#111518;margin:14px 0;border-radius:8px;overflow:hidden}
+#spot{position:absolute;top:50%;left:50%;background:var(--on);border-radius:20px;width:11px;height:11px;transform:translate(-50%,-50%);box-shadow:0 0 0 5px #8fffc522}
+.foot{border-top:1px solid var(--b);padding-top:14px;font-size:13px}
+output{display:block;color:var(--on);font:14px ui-monospace,monospace;margin:10px 0}
+@media(max-width:760px){.grid{gap:8px;margin-top:10px}section{padding:12px}.key{padding:5px 6px;font-size:11px}p{font-size:12px}#point{height:80px}h1{font-size:21px}}
+</style></head>
+<body id="rrLab"><div id="stage" tabindex="0"><main>
+<header><h1>입력 테스트</h1><small>이 컴퓨터에서만 작동 · 전송 및 기록 없음</small></header>
+<p>Ctrl + Shift + I를 누른 후 여러 키와 버튼을 함께 누르세요. 손을 떼면 표시가 사라집니다.</p>
+<div class="grid"><section><div class="row"><h2>키보드</h2><small id="keysCount">0개</small></div>
+<div id="pressed">누른 키 없음</div><div class="keys" id="mod"></div><div class="keys" id="fn"></div><output id="caps">Caps Lock · —</output></section>
+<section><div class="row"><h2>마우스 · 트랙패드</h2><small id="buttonsCount">0개</small></div>
+<div id="buttons" class="keys"></div><div id="point"><div id="spot"></div></div>
+<output id="scroll">가로 0 · 세로 0</output><output id="pinch">핀치 —</output>
+<p>가로 휠과 두 손가락 스크롤은 두 축으로 나눠 표시됩니다.</p>
+</section></div>
+<p class="foot">MX Master의 제스처나 햅틱 패널이 표시되지 않으면 Logitech 앱에서 Remote Rium용 키 조합을 할당한 후 확인하세요. Fn과 미디어 키는 운영체제가 앱에 전달한 경우에만 표시됩니다.</p>
+</main></div>
+<script>
+const $=id=>document.getElementById(id),keys=new Set(),buttons=new Set();
+function add(parent,id,name){const n=document.createElement('div');n.className='key';n.id=id;n.textContent=name;$(parent).append(n)}
+const onWindows=!!window.chrome?.webview;
+for (const k of ['Control','Alt','Shift','Meta'])for(const side of ['Left','Right']) add('mod',k+side,(side==='Left'?'L ':'R ')+({Meta:onWindows?'Win':'Cmd',Alt:onWindows?'Alt':'Opt'}[k]||k));
+for(const k of ['CapsLock','Fn'])add('mod',k,k);
+for(let i=1;i<=(onWindows?24:20);i++)add('fn','F'+i,'F'+i);
+['왼쪽','가운데','오른쪽','뒤로','앞으로'].forEach((n,i)=>add('buttons','btn'+i,n));
+const stage=$('stage');
+function draw(){
+ for (const e of document.querySelectorAll('.key'))e.classList.toggle('on',keys.has(e.id)||buttons.has(e.id));
+ $('pressed').textContent=[...keys].join(' + ')||'누른 키 없음';
+ $('keysCount').textContent=keys.size+'개';$('buttonsCount').textContent=buttons.size+'개';
+}
+for(const t of ['keydown','keyup'])stage.addEventListener(t,e=>{
+ e.preventDefault();if(t==='keydown')keys.add(e.code);else keys.delete(e.code);
+ $('caps').textContent='Caps Lock · '+(e.getModifierState('CapsLock')?'ON':'OFF');draw();
+});
+for(const t of ['mousedown','mouseup'])stage.addEventListener(t,e=>{
+ e.preventDefault();if(t==='mousedown')buttons.add('btn'+e.button);else buttons.delete('btn'+e.button);draw();
+});
+stage.addEventListener('mousemove',e=>{$('spot').style.left=e.clientX/innerWidth*100+'%';$('spot').style.top=e.clientY/innerHeight*100+'%'});
+let st,pt;
+stage.addEventListener('wheel',e=>{
+ e.preventDefault();$('scroll').textContent='가로 '+e.deltaX.toFixed(1)+' · 세로 '+e.deltaY.toFixed(1);
+ clearTimeout(st);st=setTimeout(()=>$('scroll').textContent='가로 0 · 세로 0',750);
+},{passive:false});
+stage.addEventListener('gesturechange',e=>{$('pinch').textContent='핀치 ×'+e.scale.toFixed(2);clearTimeout(pt);pt=setTimeout(()=>$('pinch').textContent='핀치 —',800)});
+window.addEventListener('blur',()=>{keys.clear();buttons.clear();draw()});
+</script></body></html>

@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <DefineConstants>RIUM_TESTWIRE</DefineConstants>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Windows/Engine.cs" />
+    <Compile Include="../Windows/Update.cs" />
+    <Compile Include="../Windows/Network.cs" />
+    <Compile Include="../Windows/Wire.cs" />
+    <Compile Include="../Windows/Peer.cs" />
+    <Compile Include="../Windows/Physical.cs" />
+    <Compile Include="../Windows/Keyboard.cs" />
+    <Compile Include="../Windows/Korean.cs" />
+    <Compile Include="Interop.cs" />
+    <Compile Include="Admission.cs" />
+    <Compile Include="Validate.cs" />
+    <Compile Include="ReleaseChecks.cs" />
+  </ItemGroup>
+</Project>

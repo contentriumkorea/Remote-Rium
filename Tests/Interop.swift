@@ -1,0 +1,252 @@
+// This executable has no screen capture or input poster. It uses the shipping wire format
+// and exchange logic with an in-memory desktop and a test-only loopback address.
+import AppKit
+import Carbon
+import Foundation
+
+final class TestDesktop: SharedDesktop {
+    let payload: Data
+    private let lock = NSLock()
+    private var sent = 0
+    var history = [String]()
+    private var soundReady = true
+    var stopped = false
+    init(_ data: Data) { payload = data }
+    func start() throws {}
+    func audio() -> Data? {
+        guard soundReady else { return nil }
+        soundReady = false
+        return Data(repeating: 0x42, count: 3840)
+    }
+    func latest() throws -> Data? {
+        lock.withLock {
+            guard sent < 3 else { return nil }
+            sent += 1
+            return payload
+        }
+    }
+    func perform(_ e: Frame) {
+        var name = e["kind"] as! String
+        if let k = e["code"] as? String { name += " " + k }
+        if let b = e["button"] as? Int { name += " \(b)" }
+        history.append(name)
+    }
+    func stop() { stopped = true }
+}
+@main
+enum Interop {
+    static let loop = "127.0.0.1"
+    static func check(_ test: Bool, _ name: String) {
+        if !test {
+            print("FAIL", name)
+            exit(1)
+        }
+        print("PASS", name)
+        fflush(stdout)
+    }
+    static func fixture() throws -> Data {
+        let image = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: 320, pixelsHigh: 180, bitsPerSample: 8, samplesPerPixel: 3,
+            hasAlpha: false, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        for y in 0..<180 {
+            for x in 0..<320 {
+                let p = image.bitmapData!.advanced(by: y * image.bytesPerRow + x * 3)
+                p[0] = UInt8(x * 200 / 320)
+                p[1] = UInt8(y)
+                p[2] = 110
+            }
+        }
+        return image.representation(using: .jpeg, properties: [.compressionFactor: 0.78])!
+    }
+    static func main() throws {
+        let args = CommandLine.arguments
+        if args[1] == "--key-map" {
+            // Exercise the production input ledger and the host's real CGEvent builder.
+            // No event is posted. Input-source switching is outside this raw-key check.
+            for (id, code) in Physical.names.sorted(by: { $0.key < $1.key }) {
+                var sent = InputState()
+                sent.begin(capsLock: false)
+                var events: [Frame] = [["kind":"begin"]]
+                events += sent.key(code, down: true)
+                events += sent.key(code, down: false)
+                events += sent.end()
+                guard events.count == 4, !sent.active else { throw WireFailure.protocolError }
+                var output = [CGEvent]()
+                let receiver = MacPointer(bounds: .init(x: 0, y: 0, width: 1, height: 1),
+                    post: { output.append($0) })
+                let target = InputReceiver(receiver.accept)
+                try target.accept(JSONSerialization.data(withJSONObject: events))
+                let media = Physical.media.first(where: { $0.value == code })?.key
+                let source = id < 127 || media != nil
+                let nativeKey = code == "Help" ? Int64(kVK_Help)
+                    : code == "NumpadClear" ? Int64(kVK_ANSI_KeypadClear) : Int64(id)
+                let supported = nativeKey < 127 || media != nil
+                guard !target.active, output.count == (supported ? 2 : 0) else { throw WireFailure.protocolError }
+                if let media {
+                    for i in 0..<2 {
+                        guard let native = NSEvent(cgEvent: output[i]), native.type == .systemDefined,
+                              native.data1 >> 16 == media, (native.data1 >> 8) & 255 == 10 + i
+                        else { throw WireFailure.protocolError }
+                    }
+                } else if supported {
+                    let modifier = Physical.sides[UInt16(id)] != nil || id == 57
+                    guard output[0].type == (modifier ? .flagsChanged : .keyDown),
+                          output[1].type == (modifier ? .flagsChanged : .keyUp),
+                          output.allSatisfy({ $0.getIntegerValueField(.keyboardEventKeycode) == nativeKey })
+                    else { throw WireFailure.protocolError }
+                }
+                print("\(id)\t\(code)\t\(source ? 1 : 0)\t\(output.count / 2)")
+            }
+            return
+        }
+        let dir = URL(fileURLWithPath: args[2])
+        let jpeg = dir.appendingPathComponent("fixture.jpg")
+        if args[1] == "fixture" {
+            check(
+                SystemAudio.pcm(5) == 32767 && SystemAudio.pcm(-1) == -32767 && SystemAudio.pcm(.nan) == 0
+                    && SystemAudio.pcm(0.5) == 16384, "macOS signed PCM saturation and rounding")
+            let data = try fixture()
+            try data.write(to: jpeg)
+            check(
+                data.withUnsafeBytes { rr_jpeg($0.bindMemory(to: UInt8.self).baseAddress, UInt32(data.count)) }
+                    == 1, "Decode limits accept native JPEG")
+            try admission(data)
+            let drawer = TestDesktop(data)
+            let receiver = InputReceiver(drawer.perform)
+            for invalid in [
+                "[]", #"[{"kind":"keydown","code":"KeyA"}]"#,
+                #"[{"kind":"begin"},{"kind":"mousedown","button":1,"x":1.2,"y":0}]"#,
+                #"[{"kind":"begin"},{"kind":"mousemove","x":true,"y":0}]"#,
+                #"[{"kind":"begin"},{"kind":"keydown","code":"UnknownKey"}]"#,
+            ] {
+                check((try? receiver.accept(Data(invalid.utf8))) == nil, "Swift rejects invalid or disarmed input")
+                receiver.reset()
+            }
+            var synthetic = [CGEvent]()
+            let pointer = MacPointer(
+                bounds: CGRect(x: 0, y: 0, width: 1920, height: 1080), post: { synthetic.append($0) })
+            let route = InputReceiver(pointer.accept)
+            try route.accept(
+                Data(
+                    #"[{"kind":"begin"},{"kind":"keydown","code":"ControlLeft"},{"kind":"keydown","code":"Fn"},{"kind":"keydown","code":"F18"},{"kind":"mousedown","button":0,"x":1,"y":0},{"kind":"mousedown","button":3,"x":1,"y":0},{"kind":"mousedown","button":4,"x":1,"y":0},{"kind":"mousemove","x":0,"y":1},{"kind":"wheel","x":0,"y":1,"dx":-24,"dy":12}]"#
+                        .utf8))
+            check(
+                synthetic.count == 8 && synthetic[2].flags.contains([.maskControl, .maskSecondaryFn]),
+                "macOS simultaneous Fn, Control and F18")
+            check(
+                synthetic.filter({ $0.type == .otherMouseDown }).count == 2,
+                "macOS back and forward mouse button events")
+            check(
+                synthetic[6].type == .leftMouseDragged && synthetic[6].location == CGPoint(x: 0, y: 1079),
+                "macOS translated drag at edge")
+            route.reset()
+            check(synthetic.count == 14 && !route.active, "macOS synthetic releases never posted to a real desktop")
+            var toggles = 0
+            synthetic.removeAll()
+            let mac = MacPointer(bounds: .init(x: 0, y: 0, width: 1280, height: 720),
+                language: { toggles += 1 }, post: { synthetic.append($0) })
+            let keys = InputReceiver(mac.accept)
+            try keys.accept(Data(contentsOf: URL(fileURLWithPath:"Tests/keyboard-events.json")))
+            check(toggles == 1 && !keys.active, "One authorized semantic Korean switch without desktop input")
+            let types = synthetic.filter { $0.type == .keyDown }
+            check(types.map { $0.getIntegerValueField(.keyboardEventKeycode) } ==
+                [48,48,49,49,2,14,53,126,21], "macOS physical Tab, Space, D, E, Escape, Up and 4 keycodes")
+            let flags: [CGEventFlags] = [.maskCommand,.maskAlternate,.maskCommand,.maskControl,
+                .maskCommand,.maskAlternate,[.maskControl,.maskShift],.maskSecondaryFn,[.maskCommand,.maskShift]]
+            check(zip(types,flags).allSatisfy { $0.flags.contains($1) },
+                "Mac host reconstructs system modifiers in the exact order")
+            let sides: [UInt64] = [8,32,8,1,16,64,0x2002,0,12]
+            check(zip(types, sides).allSatisfy { $0.flags.rawValue & 0x207f == $1 },
+                "Left and right Mac modifier bits accompany each chord")
+            synthetic.removeAll()
+            try keys.accept(Data("""
+                [{"kind":"begin"},{"kind":"keydown","code":"ShiftLeft"},{"kind":"keydown","code":"ShiftRight"},
+                 {"kind":"keyup","code":"ShiftLeft"},{"kind":"mousedown","button":0,"x":0.3,"y":0.2},
+                 {"kind":"end"},{"kind":"begin"},{"kind":"keydown","code":"KeyZ"},{"kind":"end"}]
+                """.utf8))
+            check(synthetic.count == 8 && synthetic[2].flags.contains(.maskShift) &&
+                  synthetic[3].flags.rawValue & 6 == 4 && synthetic[3].type == .leftMouseDown &&
+                  synthetic[6].flags.rawValue & 0x207f == 0 && !synthetic[6].flags.contains(.maskShift),
+                "Release one Shift, retain the other for click, then reset all sides on disconnect")
+            for (alias, primary, native) in [("NumpadClear","NumLock",kVK_ANSI_KeypadClear),("Help","Insert",kVK_Help)] {
+                synthetic.removeAll()
+                let both: [Frame] = [
+                    ["kind":"begin"], ["kind":"keydown","code":alias], ["kind":"keydown","code":primary],
+                    ["kind":"keyup","code":alias]
+                ]
+                try keys.accept(JSONSerialization.data(withJSONObject: both))
+                check(synthetic.count == 1 && synthetic[0].type == .keyDown &&
+                    synthetic[0].getIntegerValueField(.keyboardEventKeycode) == Int64(native),
+                    "One Mac keyDown for overlapping " + alias + " and " + primary)
+                keys.reset()
+                check(synthetic.count == 2 && synthetic[1].type == .keyUp &&
+                    synthetic[1].getIntegerValueField(.keyboardEventKeycode) == Int64(native),
+                    "Disconnect releases the final owner of Mac " + alias)
+            }
+            let kr = KeyboardSource(id:"com.apple.inputmethod.Korean.2SetKorean", languages:["ko"], ascii:false)
+            let other = KeyboardSource(id:"com.apple.inputmethod.Korean.3SetKorean", languages:["ko"], ascii:false)
+            let abc = KeyboardSource(id:"com.apple.keylayout.ABC", languages:["en"], ascii:true)
+            let uk = KeyboardSource(id:"uk", languages:["en-GB"], ascii:true)
+            var pair = InputSourcePair()
+            check(pair.next(uk, among:[other,kr,abc,uk]) == kr && pair.next(kr, among:[other,kr,abc,uk]) == uk,
+                "Korean two-set preferred and original Latin layout restored")
+            check(pair.next(other, among:[other,kr,abc]) == abc && pair.next(abc, among:[other,kr,abc]) == other,
+                "Preserve the user's selected Korean layout")
+            check(pair.next(kr, among:[kr]) == nil && pair.next(abc, among:[abc]) == nil,
+                "No switch when required input sources are missing")
+            return
+        }
+        let frame = try Data(contentsOf: jpeg)
+        if args[1] == "server" {
+            let listener = try Wire.listen(on: loop, port: 0)
+            try String(listener.ephemeralPort).write(
+                to: dir.appendingPathComponent("port"), atomically: true, encoding: .utf8)
+            let until = Wire.now + 14
+            var client: Wire?
+            repeat { client = try? listener.accept().0 } while client == nil && Wire.now < until
+            guard let wire = client else { throw WireFailure.timeout }
+            let (_, target) = try wire.receive([.connect])
+            check(target == Data("test-host".utf8), "Swift sees the selected target")
+            let desktop = TestDesktop(frame)
+            do { try Exchange.serve(wire, desktop) } catch { if !desktop.stopped { throw error } }
+            let requested = [
+                "language", "keydown MetaLeft", "keydown Tab", "keyup Tab",
+                "keyup MetaLeft", "keydown AltLeft", "keydown Tab", "keyup Tab",
+                "keyup AltLeft", "keydown MetaLeft", "keydown Space", "keyup Space",
+                "keyup MetaLeft", "keydown ControlLeft", "keydown Space", "keyup Space",
+                "keyup ControlLeft", "keydown MetaRight", "keydown KeyD", "keyup KeyD",
+                "keyup MetaRight", "keydown AltRight", "keydown KeyE", "keyup KeyE",
+                "keyup AltRight", "keydown ControlRight", "keydown ShiftLeft", "keydown Escape",
+                "keyup Escape", "keyup ShiftLeft", "keyup ControlRight", "keydown Fn",
+                "keydown ArrowUp", "keyup ArrowUp", "keyup Fn", "keydown MetaLeft",
+                "keydown ShiftRight", "keydown Digit4", "keyup Digit4", "keyup ShiftRight",
+                "keyup MetaLeft", "end"
+            ]
+            check(desktop.history.starts(with: requested), "Swift host receives one Korean switch and all nine system chords")
+            check(
+                Array(desktop.history.dropFirst(requested.count)) == [
+                    "keydown MetaLeft", "keydown KeyC", "mousedown 0", "mousedown 4", "wheel", "mouseup 4",
+                    "mouseup 0", "keyup KeyC", "keyup MetaLeft", "end",
+                ], "Swift host reverse-order cleanup after abrupt disconnect")
+            listener.stop()
+        } else {
+            let port = UInt16(args[3])!
+            let wire = try Wire.connect(from: loop, to: loop, port: port)
+            try wire.send(.connect, Data("test-host".utf8))
+            _ = try wire.receive([.accepted])
+            let (_, sound) = try wire.receive([.audio])
+            check(sound == Data(repeating: 0x42, count: 3840), "Swift receives exact stereo PCM packet")
+            for i in 1...3 {
+                let (_, body) = try wire.receive([.picture])
+                check(body == frame, "Swift viewer receives exact JPEG \(i)")
+                try wire.send(.ack)
+            }
+            try wire.send(.input, Data(contentsOf: URL(fileURLWithPath: "Tests/keyboard-events.json")))
+            let input = try Data(contentsOf: URL(fileURLWithPath: "Tests/events.json"))
+            try wire.send(.input, input)
+            _ = try wire.receive([.idle])
+            wire.stop()
+            print("PASS Swift sends held inputs and closes while connected")
+        }
+    }
+}

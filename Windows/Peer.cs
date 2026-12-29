@@ -1,0 +1,313 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Channels;
+using System.Threading.Tasks;
+
+namespace RemoteRium;
+
+internal sealed class InputReceiver(Action<JsonElement> apply)
+{
+    private readonly Input state = new();
+    internal bool Active => state.Active;
+    internal void Reset()
+    {
+        foreach (var item in state.End()) apply(JsonSerializer.SerializeToElement(item));
+    }
+    private static double Need(JsonElement e, string key, double min, double max)
+    {
+        if (e.Item(key) is not { ValueKind: JsonValueKind.Number } n || !n.TryGetDouble(out double value) ||
+            !double.IsFinite(value) || value < min || value > max) throw new InvalidDataException();
+        return value;
+    }
+    internal void Accept(byte[] data)
+    {
+        using var doc = JsonDocument.Parse(data, new JsonDocumentOptions { MaxDepth = 8 });
+        var a = doc.RootElement;
+        if (a.ValueKind != JsonValueKind.Array || a.GetArrayLength() is < 1 or > 512) throw new InvalidDataException();
+        foreach (var e in a.EnumerateArray())
+        {
+            string kind = e.Text("kind");
+            if (kind == "end") { Reset(); continue; }
+            if (kind == "begin") { Reset(); state.Begin(e.Flag("caps"), false); continue; }
+            if (!state.Active && kind is "keyup" or "mouseup") continue;
+            if (!state.Active) throw new InvalidDataException();
+            if (kind is "keydown" or "keyup")
+            {
+                if (!Core.Ids.ContainsKey(e.Text("code"))) throw new InvalidDataException();
+                if (e.Text("code") == "Lang1" && e.Flag("korean") && (state.Mods & 15) == 0)
+                {
+                    if (kind == "keydown" && !e.Flag("repeat")) apply(JsonSerializer.SerializeToElement(new { kind = "language" }));
+                    continue;
+                }
+            }
+            else
+            {
+                Need(e, "x", 0, 1); Need(e, "y", 0, 1);
+                if (kind is "mousedown" or "mouseup")
+                {
+                    if (Need(e, "button", 0, 4) % 1 != 0) throw new InvalidDataException();
+                }
+                else if (kind == "wheel") { Need(e, "dx", -16384, 16384); Need(e, "dy", -16384, 16384); }
+                else if (kind == "gesturechange")
+                {
+                    double amount = Need(e, "amount", -10, 10);
+                    apply(JsonSerializer.SerializeToElement(new { kind, amount, x = e.Number("x"), y = e.Number("y"), mods = state.Mods }));
+                    continue;
+                }
+                else if (kind is "gesturestart" or "gestureend") continue;
+                else if (kind != "mousemove") throw new InvalidDataException();
+            }
+            if (state.Apply(e, false, false) is object valid) apply(JsonSerializer.SerializeToElement(valid));
+        }
+    }
+}
+
+internal interface ISharedDesktop : IDisposable
+{
+    void Start();
+    byte[]? Audio() => null;
+    byte[]? Latest();
+    void Perform(JsonElement e);
+}
+
+internal static class Exchange
+{
+    internal static async Task Serve(Wire wire, ISharedDesktop desktop)
+    {
+        var input = new InputReceiver(desktop.Perform);
+        using var slots = new SemaphoreSlim(2, 2);
+        Task? output = null;
+        try
+        {
+            try { desktop.Start(); }
+            catch { await wire.Send(Packet.Unavailable); throw; }
+            await wire.Send(Packet.Accepted).ConfigureAwait(false);
+            output = Task.Run(async () =>
+            {
+                try
+                {
+                    long last = Environment.TickCount64;
+                    bool first = true;
+                    while (!wire.Token.IsCancellationRequested)
+                    {
+                        if (!await slots.WaitAsync(5000, wire.Token).ConfigureAwait(false)) return;
+                        long start = Environment.TickCount64;
+                        while (!wire.Token.IsCancellationRequested)
+                        {
+                            if (desktop.Audio() is byte[] audio) await wire.Send(Packet.Audio, audio).ConfigureAwait(false);
+                            byte[]? frame = desktop.Latest();
+                            if (frame != null)
+                            {
+                                await wire.Send(Packet.Picture, frame).ConfigureAwait(false);
+                                last = Environment.TickCount64;
+                                first = false;
+                                break;
+                            }
+                            var waiting = Environment.TickCount64 - last;
+                            if (first && waiting > 6000) return;
+                            if (!first && waiting > 800) { await wire.Send(Packet.Idle); last = Environment.TickCount64; break; }
+                            await Task.Delay(10, wire.Token).ConfigureAwait(false);
+                        }
+                        int wait = (int)(33 - (Environment.TickCount64 - start));
+                        if (wait > 0) await Task.Delay(wait, wire.Token).ConfigureAwait(false);
+                    }
+                }
+                finally { wire.Dispose(); }
+            });
+            long lastAck = Environment.TickCount64;
+            while (!wire.Token.IsCancellationRequested)
+            {
+                var (kind, bytes) = await wire.Receive(6, Packet.Ack, Packet.Input, Packet.Close).ConfigureAwait(false);
+                if (kind == Packet.Close || wire.Token.IsCancellationRequested) return;
+                if (kind == Packet.Ack) { slots.Release(); lastAck = Environment.TickCount64; }
+                else
+                {
+                    if (Environment.TickCount64 - lastAck >= 4000) throw new TimeoutException();
+                    input.Accept(bytes);
+                }
+            }
+        }
+        finally
+        {
+            wire.Dispose();
+            try { input.Reset(); }
+            finally
+            {
+                if (output != null) { try { await output.ConfigureAwait(false); } catch { } }
+                desktop.Dispose();
+            }
+        }
+    }
+}
+
+#if !RIUM_TESTWIRE
+internal static class HostEnvironment
+{
+    internal static TcpListener Listen(string address) => Wire.Listen(address);
+    internal static string Source(IPAddress address) => address.ToString();
+    internal static Task<Inventory> Status(CancellationToken token) => Network.Status(token);
+    internal static Task<bool> Verify(Machine peer, string ip, CancellationToken token) => Network.Verify(peer, ip, token);
+}
+#endif
+internal sealed class HostService(Func<bool, ISharedDesktop> create)
+{
+    private readonly object sync = new();
+    private readonly ManualResetEventSlim drained = new(true);
+    private readonly SemaphoreSlim gate = new(6, 6);
+    private readonly Dictionary<string, TcpListener> listeners = new();
+    private Inventory? current;
+    private Access access = Access.Disabled;
+    private Machine? guest;
+    private string source = "";
+    private Wire? active;
+    internal Action? Changed { get; set; }
+    internal bool Running { get { lock (sync) return listeners.Count > 0; } }
+    internal string Viewer { get { lock (sync) return guest?.Name ?? ""; } }
+    internal void StopAndDrain() { Stop(); drained.Wait(1200); }
+    internal void Stop() => Reconcile(null, Access.Disabled, false);
+    internal void Reconcile(Inventory? inv, Access grants, bool allowed)
+    {
+        lock (sync)
+        {
+            var me = inv?.Self;
+            bool enabled = allowed && inv?.Running == true && me?.Accessible == true && grants.Enabled(me);
+            bool keep = enabled && current?.Self?.Matches(me) == true;
+            if (!keep)
+            {
+                foreach (var server in listeners.Values) server.Stop();
+                listeners.Clear();
+                active?.Dispose();
+            }
+            else if (guest != null && (!guest.Matches(inv?.Candidate(source)) || !grants.Allows(me!, guest, true)))
+                active?.Dispose();
+            current = inv; access = grants;
+            if (!enabled || me == null) return;
+            foreach (var address in me.Addresses)
+            {
+                if (listeners.ContainsKey(address)) continue;
+                try
+                {
+                    var listener = HostEnvironment.Listen(address);
+                    listeners[address] = listener;
+                    _ = Task.Run(() => Accept(listener, address));
+                }
+                catch (Exception e) when (e is SocketException or InvalidOperationException or System.Net.NetworkInformation.NetworkInformationException) { }
+            }
+        }
+    }
+    private async Task Accept(TcpListener listener, string local)
+    {
+        try
+        {
+            while (true)
+            {
+                var client = await listener.AcceptTcpClientAsync().ConfigureAwait(false);
+                if (!gate.Wait(0)) { client.Dispose(); continue; }
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        using var wire = new Wire(client);
+                        if (client.Client.RemoteEndPoint is IPEndPoint endpoint)
+                            await Handle(wire, HostEnvironment.Source(endpoint.Address), listener, local).ConfigureAwait(false);
+                    }
+                    catch { client.Dispose(); }
+                    finally { gate.Release(); }
+                });
+            }
+        }
+        catch (Exception e) when (e is SocketException or InvalidOperationException or OperationCanceledException) { }
+        finally
+        {
+            listener.Stop();
+            lock (sync) { if (listeners.GetValueOrDefault(local) == listener) listeners.Remove(local); }
+            Changed?.Invoke();
+        }
+    }
+    private async Task Handle(Wire wire, string ip, TcpListener listener, string local)
+    {
+        Machine me, peer;
+        lock (sync)
+        {
+            if (listeners.GetValueOrDefault(local) != listener || current?.Self == null || current.Candidate(ip) is not Machine other) return;
+            me = current.Self; peer = other;
+        }
+        var (kind, data) = await wire.Receive(3, Packet.Probe, Packet.Connect).ConfigureAwait(false);
+        if (!data.SequenceEqual(Encoding.UTF8.GetBytes(me.Id))) return;
+        Packet reply;
+        lock (sync)
+            reply = listeners.GetValueOrDefault(local) != listener || !access.Allows(me, peer, true)
+                ? Packet.Denied : active != null ? Packet.Busy : Packet.Ready;
+        if (reply != Packet.Ready || kind == Packet.Probe) { await wire.Send(reply); return; }
+        var fresh = await HostEnvironment.Status(wire.Token).ConfigureAwait(false);
+        if (!me.Matches(fresh.Self) || !peer.Matches(fresh.Candidate(ip)) || !await HostEnvironment.Verify(peer, ip, wire.Token).ConfigureAwait(false))
+        { await wire.Send(Packet.Denied); return; }
+        lock (sync)
+        {
+            if (listeners.GetValueOrDefault(local) != listener || !access.Allows(me, peer, true) || !peer.Matches(current?.Candidate(ip)))
+                reply = Packet.Denied;
+            else if (active != null) reply = Packet.Busy;
+            else { drained.Reset(); active = wire; guest = peer; source = ip; reply = Packet.Accepted; }
+        }
+        if (reply != Packet.Accepted) { await wire.Send(reply); return; }
+        try
+        {
+            Changed?.Invoke();
+            bool sound;
+            lock (sync) sound = access.Sound;
+            await Exchange.Serve(wire, create(sound)).ConfigureAwait(false);
+        }
+        finally
+        {
+            lock (sync) { active = null; guest = null; source = ""; drained.Set(); }
+            Changed?.Invoke();
+        }
+    }
+}
+
+internal sealed class ViewerLink(Wire connection) : IDisposable
+{
+    private readonly Channel<byte[]> inputs = Channel.CreateBounded<byte[]>(new BoundedChannelOptions(128)
+    { SingleWriter = true, SingleReader = true, FullMode = BoundedChannelFullMode.Wait });
+    internal void Send(byte[] data)
+    {
+        if (!inputs.Writer.TryWrite(data)) Dispose();
+    }
+    private async Task WriteInput()
+    {
+        try
+        {
+            await foreach (var data in inputs.Reader.ReadAllAsync(connection.Token).ConfigureAwait(false))
+                await connection.Send(Packet.Input, data).ConfigureAwait(false);
+        }
+        finally { connection.Dispose(); }
+    }
+    internal async Task Run(Func<byte[], Task<bool>> present, Action<byte[]> audio)
+    {
+        var output = WriteInput();
+        try
+        {
+            while (true)
+            {
+                var (kind, body) = await connection.Receive(9, Packet.Picture, Packet.Idle, Packet.Close, Packet.Audio);
+                if (kind == Packet.Close) return;
+                if (kind == Packet.Audio) { audio(body); continue; }
+                if (kind == Packet.Picture && !await present(body).WaitAsync(TimeSpan.FromSeconds(5), connection.Token)) return;
+                await connection.Send(Packet.Ack);
+            }
+        }
+        finally
+        {
+            Dispose();
+            try { await output; } catch { }
+        }
+    }
+    public void Dispose() { inputs.Writer.TryComplete(); connection.Dispose(); }
+}

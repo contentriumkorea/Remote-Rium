@@ -1,0 +1,405 @@
+import AppKit
+import WebKit
+
+// Built into an isolated, non-activating QA app only. No real peers are opened.
+final class Harness {
+    unowned let client: Client
+    let dir = URL(fileURLWithPath: CommandLine.arguments[1])
+    var tests = 0
+    var wireEvents = [Frame]()
+    init(_ c: Client) { client = c }
+    func expect(_ truth: Bool, _ name: String) {
+        print(truth ? "PASS" : "FAIL", name)
+        fflush(stdout)
+        if !truth { exit(2) }
+        tests += 1
+    }
+    func start() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 35) {
+            print("timeout")
+            exit(3)
+        }
+        Task { @MainActor in
+            do { try await self.run() } catch {
+                print("error", error)
+                exit(1)
+            }
+        }
+    }
+    @MainActor func wait(_ ms: Int = 280) async throws {
+        try await Task.sleep(nanoseconds: UInt64(ms) * 1_000_000)
+    }
+    @MainActor func key(
+        _ code: UInt16 = 34, _ type: NSEvent.EventType = .keyDown,
+        _ mods: NSEvent.ModifierFlags = [.control, .shift], again: Bool = false
+    ) -> Bool {
+        let e = NSEvent.keyEvent(
+            with: type, location: .zero, modifierFlags: mods, timestamp: 0,
+            windowNumber: client.window.windowNumber, context: nil, characters: "",
+            charactersIgnoringModifiers: "", isARepeat: again, keyCode: code)!
+        return client.consume(e)
+    }
+    @MainActor func snap(_ w: WKWebView, _ name: String) async throws {
+        let config = WKSnapshotConfiguration()
+        config.afterScreenUpdates = false
+        let im = try await w.takeSnapshot(configuration: config)
+        let data = NSBitmapImageRep(data: im.tiffRepresentation!)!.representation(using: .png, properties: [:])!
+        try data.write(to: dir.appendingPathComponent(name + ".png"))
+    }
+    @MainActor func run() async throws {
+        let c = client
+        for _ in 0..<50 {
+            if c.loaded { break }
+            try await wait(100)
+        }
+        expect(c.loaded, "Home isolated page loaded")
+        expect(!NSApp.isActive && !c.window.isVisible, "Test application stays in background")
+        let host = Machine(
+            id: "self", name: "이 Mac", os: "macOS", host: Inventory.hostname("local.example.ts.net"),
+            online: true, local: true, ips: ["100.80.32.10"], user: 10)
+        c.inventory = Inventory(running: true, state: "Running", dns: true, me: host, peers: [])
+        c.checks = ["self": .ready]
+        c.renderHome()
+        try await wait()
+        let initial = try await c.home.evaluateJavaScript("document.body.innerText")
+        expect((initial as? String)?.contains("아직 연결할 컴퓨터가 없습니다") == true, "Empty list and no sign-in form")
+        try await snap(c.home, "empty")
+        let peers = [
+            Machine(
+                id: "edit", name: "편집실 01", os: "windows", host: Inventory.hostname("edit01.example.ts.net"),
+                online: true, local: false, ips: ["100.80.32.11"], user: 10),
+            Machine(
+                id: "studio", name: "스튜디오 Mac Studio", os: "macOS",
+                host: Inventory.hostname("studio.example.ts.net"), online: true, local: false,
+                ips: ["100.80.32.12"], user: 10),
+            Machine(
+                id: "fx", name: "그래픽 워크스테이션", os: "windows", host: Inventory.hostname("fx.example.ts.net"),
+                online: false, local: false, ips: ["100.80.32.13"], user: 10),
+        ]
+        c.inventory = Inventory(running: true, state: "Running", dns: true, me: host, peers: peers)
+        c.checks["studio"] = .ready
+        c.checks["edit"] = .ready
+        c.renderHome()
+        try await wait()
+        let count = try await c.home.evaluateJavaScript(
+            "document.querySelectorAll('#devices button:not(:disabled)').length")
+        expect(count as? Int == 2, "Online, offline, this Mac")
+        try await snap(c.home, "devices")
+        _ = try await c.home.evaluateJavaScript("""
+            window.demo=JSON.parse(JSON.stringify(model));
+            window.wizard=(opts={},share={},other={})=>{
+              render({...demo,setup:{...demo.setup,show:true,...opts},sharing:{...demo.sharing,...share},...other});
+              return $('setupTitle').textContent
+            };
+            wizard({installed:false});
+            """)
+        try await wait()
+        let canInstall = try await c.home.evaluateJavaScript("""
+            $('setup').open&&$('setupGo').textContent==='설치하고 시작'&&
+            document.querySelector('#setup .hero') && getComputedStyle(document.querySelector('#setup .hero')).backgroundImage.includes('base64,/9j/')
+            """)
+        expect(canInstall as? Bool == true, "Installer includes the embedded offline illustration")
+        try await snap(c.home, "install")
+        let disconnected = try await c.home.evaluateJavaScript("""
+            wizard({tailscale:false},{},{running:false,loading:false});
+            $('setupGo').textContent==='Tailscale 다운로드'&&$('setupAlt').textContent==='다시 확인'
+            """)
+        expect(disconnected as? Bool == true, "Missing Tailscale uses the external download action")
+        let prompt = try await c.home.evaluateJavaScript("""
+            wizard({},{enabled:false,possible:true},{trusted:false});
+            !$('setupGo').disabled&&$('setupAlt').textContent==='다른 컴퓨터에만 접속'&&!model.sharing.enabled
+            """)
+        expect(prompt as? Bool == true, "Onboarding offers viewer-only and opt-in hosting")
+        try await wait()
+        try await snap(c.home, "setup")
+        let onlyViewer = try await c.home.evaluateJavaScript("""
+            $('setupAlt').click();
+            $('setupGo').textContent==='손쉬운 사용 열기'&&!model.sharing.enabled
+            """)
+        expect(onlyViewer as? Bool == true, "Viewer does not need screen capture")
+        let screen = try await c.home.evaluateJavaScript("""
+            wizard({},{enabled:true,possible:true,screen:false,control:false},{trusted:false});
+            $('setupGo').textContent==='화면 기록 열기' && $('setupLater').textContent==='접속 허용 끄기'
+            """)
+        expect(screen as? Bool == true, "Receiving the screen requires separate permission and can be revoked")
+        try await wait()
+        try await snap(c.home,"permission")
+        let accessibility = try await c.home.evaluateJavaScript("""
+            $('setupGo').click();
+            const retryAvailable=$('setupAlt').textContent==='앱 다시 열기';
+            wizard({},{enabled:true,screen:true,control:false},{trusted:false});
+            retryAvailable&&$('setupGo').textContent==='손쉬운 사용 열기'
+            """)
+        expect(accessibility as? Bool == true, "Restart and resume from next ungranted permission")
+        let complete = try await c.home.evaluateJavaScript("""
+            wizard({},{enabled:true,ready:true,screen:true,control:true});
+            $('setupGo').textContent==='컴퓨터 목록 열기' && document.querySelector('#steps [aria-current]').textContent.includes('완료')
+            """)
+        expect(complete as? Bool == true, "Confirmed host reaches the computer list step")
+        let direction = try await c.home.evaluateJavaScript("""
+            const sharee={...demo.devices[0],id:'incoming',name:'외부 노트북',host:'guest.example.ts.net',online:true,open:false,inboundOnly:true};
+            render({...demo,devices:[sharee]});
+            $('direction').textContent.includes('상대 기기') && $('devices').firstChild.disabled &&
+                $('devices').firstChild.textContent.includes('받기만 가능') && !$('devices').querySelector('.cta')
+            """)
+        expect(direction as? Bool == true, "A share recipient is visible with its direction and no open action")
+        let chooseGuests = try await c.home.evaluateJavaScript("""
+            wizard({},{enabled:true,ready:true,screen:true,control:true,others:[{id:'incoming',name:'게스트',checked:false}]});
+            $('setupGo').textContent==='기기별 허용 설정'
+            """)
+        expect(chooseGuests as? Bool == true, "Setup links directly to device grants without granting them")
+        let idleOnly = try await c.home.evaluateJavaScript("""
+            render({...demo,update:{ready:true,idle:false,automatic:true}});
+            !$('setup').open&&!$('applyUpdate').hidden&&$('applyUpdate').disabled
+            """)
+        expect(idleOnly as? Bool == true, "Updates cannot interrupt a session")
+        _ = try await c.home.evaluateJavaScript("render(demo)")
+        let prepare = try await c.home.evaluateJavaScript(
+            """
+            document.getElementById('shareButton').click();
+            const opts=document.getElementById('share');
+            opts.open&&!document.getElementById('hostToggle').checked
+            """)
+        expect(prepare as? Bool == true, "Sharing is initially disabled")
+        _ = try await c.home.evaluateJavaScript(
+            """
+            render({...model,sharing:{possible:true,enabled:true,ready:true,viewer:"",screen:true,control:true,
+            others:[{id:"other",name:"편집실 02",account:"other@9",address:"100.80.32.17",online:true,checked:true},
+            {id:"guest",name:"촬영용 MacBook",account:"guest@7",address:"100.80.32.22",online:false,checked:false}]}});
+            """)
+        try await wait()
+        try await snap(c.home, "sharing")
+        let selected = try await c.home.evaluateJavaScript(
+            "document.querySelectorAll('#grants input:checked').length")
+        expect(selected as? Int == 1, "Individual host grants are visible")
+        _ = try await c.home.evaluateJavaScript("document.getElementById('shareClose').click()")
+        c.renderHome()
+        try await wait()
+        for q in [
+            "편집실", "100.80.32.11", "https://edit01.example.ts.net:7443/",
+            "https://edit01.example.ts.net:7443/display/main",
+        ] {
+            let filtered = try await c.home.callAsyncJavaScript(
+                "document.getElementById('query').value=q;filter();return current.map(x=>x.id)",
+                arguments: ["q": q], in: nil, contentWorld: .page)
+            expect(filtered as? [String] == ["edit"], "Search by name/IP/URL")
+        }
+        _ = try await c.home.evaluateJavaScript("document.getElementById('query').value='';filter();")
+        c.window.setContentSize(NSSize(width: 620, height: 456))
+        c.parent.layoutSubtreeIfNeeded()
+        try await wait()
+        let wide = try await c.home.evaluateJavaScript("document.documentElement.scrollWidth <= innerWidth")
+        expect(wide as? Bool == true, "Narrow width")
+        try await snap(c.home, "narrow")
+        let small = try await c.home.evaluateJavaScript("""
+            wizard({},{enabled:false,possible:true},{trusted:false});
+            $('setup').scrollWidth<=$('setup').clientWidth && $('setupGo').getBoundingClientRect().bottom<=innerHeight
+            """)
+        expect(small as? Bool == true, "Onboarding primary action fits 620 by 456")
+        try await wait()
+        try await snap(c.home,"setup-narrow")
+        _ = try await c.home.evaluateJavaScript("render(demo)")
+        let options = try await c.home.evaluateJavaScript("""
+            document.getElementById('help').click();
+            ['rightLang','f18Lang','capsLang','shiftLang'].map(id=>document.getElementById(id).checked)
+            """) as? [Bool]
+        expect(options == [true,true,false,false], "Right Option and F18 defaults preserve Caps Lock and Shift + Space")
+        try await wait()
+        let fits = try await c.home.evaluateJavaScript("document.documentElement.scrollWidth<=innerWidth")
+        expect(fits as? Bool == true, "Keyboard settings fit the narrow window")
+        c.window.setContentSize(NSSize(width: 920, height: 654))
+        c.parent.layoutSubtreeIfNeeded()
+        try await wait()
+        _ = try await c.home.evaluateJavaScript("document.getElementById('tips').scrollIntoView({block:'end'});true")
+        try await wait()
+        let permissionHidden = try await c.home.evaluateJavaScript(
+            "getComputedStyle(document.getElementById('controlAccess')).display==='none'")
+        expect(permissionHidden as? Bool == true, "No permission prompt when already authorized")
+        try await snap(c.home, "keyboard")
+        _ = try await c.home.evaluateJavaScript("document.getElementById('help').click();window.scrollTo(0,0);true")
+        c.startSession(Destination(peer: nil))
+        try await wait(900)
+        guard let w = c.web else { throw LookupError.invalid }
+        let title = try await w.evaluateJavaScript(
+            "document.title+' '+document.visibilityState+' '+location.protocol")
+        print("lab:", title ?? "-")
+        expect(c.ready, "Lab readiness")
+        expect(!c.input.active && !c.initialCommand, "Local tests never auto-arm")
+        expect(
+            !key(34, .keyDown, [.command, .shift]) && !key(34, .keyDown, [.control, .shift, .option]),
+            "Only Ctrl Shift I enters command mode")
+        expect(
+            key() && key(34, .keyDown, [.shift, .control], again: true) && key(34, .keyUp),
+            "Local hotkey and repeat handling")
+        try await wait()
+        expect(c.input.active && c.toast?.stringValue == "커맨드 모드 ON", "Command mode ON")
+        if let f = c.toast?.frame {
+            let gap = c.parent.isFlipped ? f.minY : c.parent.bounds.height - f.maxY
+            expect(abs(gap - 22) < 1 && abs(f.midX - c.parent.bounds.midX) < 1, "Centered at the top")
+        }
+        expect(key(55, .flagsChanged, [.command]) && key(8, .keyDown, [.command]), "AppKit command shortcut")
+        try await wait()
+        let combo = try await w.evaluateJavaScript("document.getElementById('pressed').textContent") as? String
+        expect(combo == "MetaLeft + KeyC", "Command C reached the viewer once")
+        _ = key(8, .keyUp, [.command])
+        _ = key(55, .flagsChanged, [])
+        _ = key(57, .flagsChanged, [.capsLock])
+        try await wait()
+        let lock = try await w.evaluateJavaScript("document.getElementById('caps').textContent") as? String
+        expect(lock == "Caps Lock · ON", "Caps Lock state reaches the page")
+        _ = key(57, .flagsChanged, [])
+        var gesture = c.input.point("gesturechange")
+        gesture["amount"] = 0.25
+        c.send([c.input.point("gesturestart"), gesture, c.input.point("gestureend")])
+        try await wait()
+        let pinch = try await w.evaluateJavaScript("document.getElementById('pinch').textContent") as? String
+        print("pinch", pinch ?? "-")
+        expect(pinch == "핀치 ×1.25", "Pinch scale delivered across content worlds")
+        var frames = [Frame]()
+        for k in ["ControlRight", "AltLeft", "Fn", "F18", "KeyK"] { frames += c.input.key(k, down: true) }
+        frames += c.input.move(0.4, 0.25)
+        for b in [0, 2, 3] { frames += c.input.button(b, down: true) }
+        frames += c.input.scroll(dx: 24, dy: -8, precise: true)
+        c.send(frames)
+        try await wait()
+        let counts =
+            "['keysCount','buttonsCount','scroll','pressed'].map(n=>document.getElementById(n).textContent)"
+        let out = try await w.evaluateJavaScript(counts) as? [String] ?? []
+        print("test fixture", out)
+        expect(
+            out.count == 4 && out[0] == "5개" && out[1] == "3개" && out[2].contains("-24.0")
+                && out[3].contains("F18"), "Physical keys, three held buttons, two scroll axes")
+        try await snap(w, "input")
+        expect(key() && key(34, .keyUp), "Same shortcut exits command mode")
+        try await wait()
+        let up = try await w.evaluateJavaScript(counts) as? [String] ?? []
+        expect(
+            !c.input.active && up.count == 4 && up[0] == "0개" && up[1] == "0개"
+                && c.toast?.stringValue == "커맨드 모드 OFF", "Toggle releases all")
+        try await wait(1250)
+        expect(c.toast?.isHidden == true, "Toast dismissed")
+        c.toggle()
+        c.send(c.input.key("ShiftRight", down: true))
+        try await wait()
+        c.applicationWillResignActive(Notification(name: NSApplication.willResignActiveNotification))
+        try await wait()
+        expect(!c.input.active && c.input.keys.isEmpty, "Focus loss disarms")
+        c.toggle()
+        c.send(c.input.key("MetaRight", down: true))
+        try await wait()
+        c.heartbeat = ProcessInfo.processInfo.systemUptime - 5
+        c.tick()
+        expect(!c.input.active && !c.ready && c.input.keys.isEmpty, "Unresponsive viewer disarms")
+        c.finish("")
+        try await wait(550)
+        expect(c.destination == nil && c.web == nil && !c.home.isHidden, "Return to list")
+        c.startSession(Destination(peer: peers[0]))
+        try await wait(550)
+        guard let remote = c.web else { throw LookupError.invalid }
+        let before = try await remote.evaluateJavaScript("document.getElementById('connection').hidden")
+        expect(!c.ready && before as? Bool == false, "No command mode before a remote image")
+        let image = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: 320, pixelsHigh: 180, bitsPerSample: 8, samplesPerPixel: 3,
+            hasAlpha: false, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        memset(image.bitmapData, 61, image.bytesPerRow * image.pixelsHigh)
+        let jpg = image.representation(using: .jpeg, properties: [:])!.base64EncodedString()
+        let presented = try await remote.callAsyncJavaScript(
+            """
+            // This QA window is intentionally never shown or focused.
+            Object.defineProperty(document,'hidden',{get:()=>false,configurable:true});
+            return await window.rrDisplay(frame)
+            """, arguments: ["frame": jpg], in: nil, contentWorld: .defaultClient)
+        try await wait()
+        expect(
+            presented as? Bool == true && c.ready, "WKWebView displays and acknowledges a synthetic desktop frame")
+        c.toggle()
+        try await wait()
+        func sequence(_ list: [Frame]) -> [String] {
+            list.map { frame in
+                (frame["kind"] as? String ?? "") + ((frame["code"] as? String).map { " " + $0 } ?? "")
+            }
+        }
+        func tap(_ code: String) {
+            c.send(c.input.key(code, down: true) + c.input.key(code, down: false))
+        }
+        func chord(_ modifier: String, _ code: String) {
+            c.send(c.input.key(modifier, down: true))
+            tap(code)
+            c.send(c.input.key(modifier, down: false))
+        }
+        let start = wireEvents.count
+        _ = c.physicalKey(61, .flagsChanged, [.option], repeated: false)
+        _ = c.physicalKey(61, .flagsChanged, [], repeated: false)
+        try await wait(150)
+        let pulse = Array(wireEvents.dropFirst(start))
+        expect(sequence(pulse) == ["keydown Lang1", "keyup Lang1"] && pulse.allSatisfy { $0["korean"] as? Bool == true },
+            "Right Option tap emits exactly one Korean switch")
+        // Only a known, synthetic test gesture is exported to the private test directory.
+        try JSONSerialization.data(withJSONObject: pulse).write(to: dir.appendingPathComponent("language-fixture.json"))
+        var mark = wireEvents.count
+        tap("F18")
+        chord("AltRight", "KeyE")
+        chord("MetaLeft", "Tab")
+        chord("ControlLeft", "Space")
+        chord("MetaRight", "Space")
+        chord("ShiftLeft", "F18")
+        try await wait()
+        expect(sequence(Array(wireEvents.dropFirst(mark))) == [
+            "keydown Lang1", "keyup Lang1",
+            "keydown AltRight", "keydown KeyE", "keyup KeyE", "keyup AltRight",
+            "keydown MetaLeft", "keydown Tab", "keyup Tab", "keyup MetaLeft",
+            "keydown ControlLeft", "keydown Space", "keyup Space", "keyup ControlLeft",
+            "keydown MetaRight", "keydown Space", "keyup Space", "keyup MetaRight",
+            "keydown ShiftLeft", "keydown F18", "keyup F18", "keyup ShiftLeft"
+        ], "F18 tap, Option chord, system switching, input source and Spotlight retain order")
+        mark = wireEvents.count
+        c.send(c.input.key("AltRight", down: true))
+        c.send(c.input.button(0, down: true) + c.input.button(0, down: false))
+        c.send(c.input.key("AltRight", down: false))
+        try await wait()
+        expect(sequence(Array(wireEvents.dropFirst(mark))) ==
+            ["keydown AltRight", "mousedown", "mouseup", "keyup AltRight"], "Option click remains a chord")
+        mark = wireEvents.count
+        c.send(c.input.key("AltRight", down: true))
+        try await wait(430)
+        c.send(c.input.key("AltRight", down: false))
+        try await wait()
+        expect(sequence(Array(wireEvents.dropFirst(mark))) ==
+            ["keydown AltRight", "keyup AltRight"], "Held Option remains a modifier")
+        mark = wireEvents.count
+        c.send(c.input.key("AltRight", down: true))
+        try await wait(45)
+        c.detach()
+        try await wait(400)
+        expect(sequence(Array(wireEvents.dropFirst(mark))) == ["end"], "OFF discards unfinished tap and its timer")
+        let stale = c.commandID - 1
+        wireEvents.removeAll()
+        c.toggle()
+        try await wait()
+        _ = try await remote.callAsyncJavaScript(
+            "window.webkit.messageHandlers.session.postMessage({commandID:old,wire:[{kind:'keydown',code:'KeyG'}]});return true",
+            arguments: ["old": stale], in: nil, contentWorld: .defaultClient)
+        try await wait(100)
+        expect(!wireEvents.contains { $0["code"] as? String == "KeyG" }, "Discard stale keys after rapid OFF and ON")
+        c.send(c.input.key("MetaLeft", down: true) + c.input.key("KeyC", down: true))
+        c.send(c.input.move(0.5, 0.5) + c.input.button(4, down: true))
+        try await wait()
+        c.detach()
+        try await wait()
+        let clicks = wireEvents.filter { $0["kind"] as? String == "mousedown" }
+        expect(
+            wireEvents.first?["kind"] as? String == "begin" && wireEvents.last?["kind"] as? String == "end"
+                && wireEvents.contains(where: { $0["code"] as? String == "KeyC" }) && clicks.count == 1,
+            "Native session passes commands, button and release to the wire")
+        expect(
+            abs((clicks.first?["y"] as? Double ?? 0) - 0.5) < 0.005 && clicks.first?["button"] as? Int == 4,
+            "Native session applies letterbox geometry")
+        c.finish("")
+        try await wait(520)
+        expect(
+            !c.input.active && c.web == nil && !c.hostService.running,
+            "Close cleans up without any external network listener")
+        print("OK", tests, "WebKit checks")
+        exit(0)
+    }
+}
