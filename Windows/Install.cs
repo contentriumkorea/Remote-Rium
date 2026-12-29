@@ -80,13 +80,20 @@ internal static class Installation
         }
         finally { File.Delete(tmp); }
     }
-    internal static void Install()
+    private static string AccessFile(string version) => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Contentrium", "Remote Rium", $"access-{version}.json");
+    internal static bool HasAccessSettings => File.Exists(AccessFile("v3")) || File.Exists(AccessFile("v2"));
+    internal static bool HasExistingSetup => File.Exists(Target) || HasAccessSettings;
+
+    internal static void Install(InstallPreferences selected, bool preserveSettings)
     {
         if (Installed) return;
+        bool fresh;
         using (var guard = Lock(out bool own))
         {
             if (!own) throw new IOException();
             SafeFolder();
+            fresh = !preserveSettings && !HasExistingSetup;
             var version = Version;
             if (!File.Exists(Target) || System.Version.Parse(ReadVersion(Target)) < System.Version.Parse(version))
             {
@@ -104,14 +111,50 @@ internal static class Installation
             Register(version);
             guard.ReleaseMutex();
         }
-        Start(Target,"--just-installed");
+        Start(Target, selected.Arguments(fresh));
     }
 
-    internal static bool LoginItem => Installed && File.Exists(Path.Combine(Environment.GetFolderPath(
-        Environment.SpecialFolder.Startup), "Remote Rium.lnk"));
+    // A same-named shortcut belonging to another app is neither ours to remove
+    // nor evidence that we start at login. Cache the COM read until the file changes.
+    private static DateTime? inspectedLogin;
+    private static bool ownedLogin;
+    internal static bool LoginItem
+    {
+        get
+        {
+            if (!Installed) return false;
+            try
+            {
+                string dir = Environment.GetFolderPath(Environment.SpecialFolder.Startup);
+                if (dir.Length == 0) return false;
+                string path = Path.Combine(dir, "Remote Rium.lnk");
+                if (!File.Exists(path)) { inspectedLogin = null; return false; }
+                Regular(path);
+                DateTime modified = File.GetLastWriteTimeUtc(path);
+                if (inspectedLogin == modified) return ownedLogin;
+                object shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell", true)!)!;
+                try
+                {
+                    dynamic link = ((dynamic)shell).CreateShortcut(path);
+                    try
+                    {
+                        string target = link.TargetPath;
+                        string args = link.Arguments;
+                        ownedLogin = !string.IsNullOrEmpty(target) && Same(target, Target) && args == "--background";
+                        inspectedLogin = modified;
+                        return ownedLogin;
+                    }
+                    finally { Marshal.FinalReleaseComObject((object)link); }
+                }
+                finally { Marshal.FinalReleaseComObject(shell); }
+            }
+            catch { return false; }
+        }
+    }
     internal static void SetLogin(bool enabled)
     {
         if (!Installed) return;
+        inspectedLogin = null;
         Shortcut(Environment.SpecialFolder.Startup, !enabled);
         if (LoginItem != enabled) throw new IOException();
     }
@@ -129,9 +172,15 @@ internal static class Installation
             {
                 if (File.Exists(path))
                 {
+                    Regular(path);
                     string destination = link.TargetPath;
                     if (string.IsNullOrEmpty(destination) || !Same(destination, Target)) return;
-                    if (remove) File.Delete(path);
+                    if (remove) { File.Delete(path); return; }
+                    if (location != Environment.SpecialFolder.Startup) return;
+                    if ((string)link.Arguments == "--background") return;
+                    // Only repair a shortcut to our verified installation on the user's request.
+                    link.Arguments = "--background";
+                    link.Save();
                     return;
                 }
                 if (remove) return;

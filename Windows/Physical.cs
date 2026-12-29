@@ -139,6 +139,16 @@ internal sealed class WindowsPointer(Action<NativeInput> post, Func<ushort, usho
     {
         string kind = e.Text("kind");
         if (kind == "end") { function = false; heldKeys.Clear(); wheelX = wheelY = pinch = 0; return; }
+        if (kind == "text")
+        {
+            // KEYEVENTF_UNICODE takes one UTF-16 code unit per event, including surrogates.
+            foreach (char unit in e.Text("text"))
+            {
+                post(new NativeInput { Type = 1, Scan = unit, KeyFlags = 4 });
+                post(new NativeInput { Type = 1, Scan = unit, KeyFlags = 6 });
+            }
+            return;
+        }
         if (kind == "language")
         {
             if (prepareKorean?.Invoke() == true) { Keyboard("Lang1", true); Keyboard("Lang1", false); }

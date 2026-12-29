@@ -4,6 +4,7 @@ import ServiceManagement
 
 final class DistributionState {
     var setup = false, installing = false, didClose = false
+    var directSetup = false, preserveSettings = false
     var automatic = true, checking = false
     var setupError = "", status = "", nextVersion = ""
     var due = Double.infinity, poll = 0.0
@@ -16,6 +17,7 @@ final class DistributionState {
         defaults.register(defaults: ["automaticUpdates":true])
         automatic = defaults.bool(forKey:"automaticUpdates")
         setup = !MacDistribution.installed
+        preserveSettings = setup && (MacDistribution.existing != nil || InstallPreferences.knownUser(defaults))
         due = ProcessInfo.processInfo.systemUptime + 8
     }
     func cancel() {
@@ -30,6 +32,37 @@ final class DistributionState {
 }
 
 extension Client {
+    func configureFirstLaunch() {
+        guard MacDistribution.installed, !testMode, !loginLaunch else { return }
+        let prefs = UserDefaults.standard
+        let configured = InstallPreferences.knownUser(prefs)
+        if let selection = InstallPreferences.selection(CommandLine.arguments, installed:true, configured:configured) {
+            completeFirstLaunch(selection)
+        } else if !configured && SMAppService.mainApp.status == .notRegistered {
+            // Finder copies do not pass through our installer. Explain the scope before receiving.
+            distribution.directSetup = true
+            distribution.setup = true
+        }
+    }
+    private func completeFirstLaunch(_ selection:InstallPreferences) {
+        let prefs = UserDefaults.standard
+        guard MacDistribution.installed, !testMode, !InstallPreferences.knownUser(prefs) else { return }
+        prefs.set(true, forKey:"setupCompleteV2")
+        pendingReceive = selection.receive
+        prefs.set(pendingReceive, forKey:"receiveAfterSetup")
+        guard selection.login else { return }
+        let service = SMAppService.mainApp
+        do {
+            if service.status == .notRegistered { try service.register() }
+        } catch {
+            distribution.setupError = "로그인 시 자동 실행을 등록하지 못했습니다. 설정 → 일반에서 다시 시도하세요."
+        }
+        // Respect a previously denied login item. Never open System Settings on an unattended launch.
+        if service.status == .requiresApproval {
+            distribution.setupError = "시스템 설정의 로그인 항목에서 Remote Rium을 허용하세요."
+        }
+    }
+
     var canReplace: Bool {
         destination == nil && opening == nil && hostService.name == nil && !sleeping && !screenLocked &&
         !distribution.installing && !closing
@@ -39,7 +72,7 @@ extension Client {
         let installed = testMode || MacDistribution.installed
         let status = installed && !testMode ? SMAppService.mainApp.status : .notRegistered
         return [
-            "show":s.setup, "installed":installed, "busy":s.installing, "error":s.setupError,
+            "show":s.setup, "installed":installed, "directSetup":s.directSetup, "preserveSettings":s.preserveSettings, "busy":s.installing, "error":s.setupError,
             "tailscale":testMode || Network.binaries.prefix(2).contains(where:FileManager.default.isExecutableFile(atPath:)),
             "idle":canReplace, "version":MacDistribution.version,
             "login":status == .enabled, "reviewLogin":status == .requiresApproval
@@ -82,14 +115,25 @@ extension Client {
             s.setupError = ""
             s.setup = true
         case "finishSetup":
+            if s.directSetup {
+                guard NSApp.isActive, window.isKeyWindow else { return true }
+                completeFirstLaunch(InstallPreferences(receive:false, login:false))
+                s.directSetup = false
+            }
             s.setup = false
         case "setupRefresh":
             s.setupError = ""
             reconcileHost()
             if !loading && opening == nil { refresh() }
         case "installApp":
-            guard s.setup, canReplace, !MacDistribution.installed, window.isKeyWindow, NSApp.isActive else { return true }
-            installThisMac()
+            guard s.setup, canReplace, window.isKeyWindow, NSApp.isActive,
+                  let selection = InstallPreferences.parse(d) else { return true }
+            if s.directSetup && MacDistribution.installed {
+                s.setup = false
+                s.directSetup = false
+                completeFirstLaunch(selection)
+                reconcileHost()
+            } else if !MacDistribution.installed { installThisMac(selection) }
         case "startTailscale":
             guard NSApp.isActive && window.isKeyWindow else { return true }
             if let binary = Network.binaries.prefix(2).first(where:FileManager.default.isExecutableFile(atPath:)) {
@@ -123,14 +167,14 @@ extension Client {
         renderHome()
         return true
     }
-    func relaunch(_ app:URL) {
+    func relaunch(_ app:URL, initial:InstallPreferences? = nil) {
         let s = distribution
         s.installing = true
         hostService.stopAndDrain()
         do {
             let task = Process()
             task.executableURL = URL(fileURLWithPath:"/usr/bin/open")
-            task.arguments = ["-n", app.path] + (MacDistribution.installed ? [] : ["--args","--just-installed","--receive"])
+            task.arguments = ["-n", app.path] + (initial.map { ["--args"] + $0.arguments } ?? [])
             try task.run()
             NSApp.terminate(nil)
         } catch {
@@ -141,7 +185,7 @@ extension Client {
             renderHome()
         }
     }
-    func installThisMac() {
+    func installThisMac(_ selection:InstallPreferences) {
         let s = distribution
         s.setupError = ""
         s.installing = true
@@ -159,8 +203,10 @@ extension Client {
                     renderHome()
                     return
                 }
-                let url = try await Task.detached(priority:.userInitiated) { try MacDistribution.installCopy() }.value
-                if !s.didClose { relaunch(url) }
+                let result = try await Task.detached(priority:.userInitiated) { try MacDistribution.installCopy() }.value
+                if !s.didClose {
+                    relaunch(result.app, initial:result.fresh && !s.preserveSettings ? selection : nil)
+                }
             } catch {
                 s.setupError = "설치를 완료하지 못했습니다. 정식 배포본과 응용 프로그램 폴더의 쓰기 권한을 확인하세요."
                 s.installing = false

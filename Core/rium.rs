@@ -4,6 +4,7 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 use core::{ffi::c_char, ptr, slice};
 mod update;
+mod browser;
 
 #[cfg(not(test))]
 #[panic_handler]

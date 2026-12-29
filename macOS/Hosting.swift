@@ -30,14 +30,12 @@ extension Client {
     func setupHosting() {
         let prefs = UserDefaults.standard
         aliases = prefs.dictionary(forKey:"deviceAliases") as? [String:String] ?? [:]
-        if let data = prefs.data(forKey:"accessV3") {
-            if let saved = try? JSONDecoder().decode(Access.self, from:data) { access = saved }
-        } else if MacDistribution.installed {
-            // The installation action explains the access scope. Carry it across a delayed Tailscale login.
-            if CommandLine.arguments.contains("--just-installed") && CommandLine.arguments.contains("--receive") {
-                prefs.set(true, forKey:"receiveAfterSetup")
+        if MacDistribution.installed {
+            if let data = prefs.data(forKey:"accessV3") {
+                if let saved = try? JSONDecoder().decode(Access.self, from:data) { access = saved }
+            } else {
+                pendingReceive = prefs.bool(forKey:"receiveAfterSetup")
             }
-            pendingReceive = prefs.bool(forKey:"receiveAfterSetup")
         }
         hostService.changed = { [weak self] in
             DispatchQueue.main.async {
@@ -89,8 +87,9 @@ extension Client {
         openWindow()
         if loaded && destination == nil { home.evaluateJavaScript("showPreferences()") }
     }
+    private var waitingToReceive: Bool { pendingReceive || access.waitingForNetwork(inventory?.me) }
     @objc func toggleReceive() {
-        if access.enabled(inventory?.me) || pendingReceive || hostService.name != nil { disableHost() }
+        if access.enabled(inventory?.me) || waitingToReceive || hostService.name != nil { disableHost() }
         else if let me = inventory?.me, me.accessible, destination == nil, opening == nil {
             if !MacDesktop.permitted || access.owner != me.account {
                 openWindow()
@@ -101,7 +100,7 @@ extension Client {
     func sharingNotice() {
         guard !testMode, !distribution.didClose else { return }
         let viewer = hostService.name
-        let receiving = access.enabled(inventory?.me) || pendingReceive
+        let receiving = access.enabled(inventory?.me) || waitingToReceive
         if statusItem == nil { statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength) }
         let menu = NSMenu()
         menu.autoenablesItems = false
@@ -158,7 +157,7 @@ extension Client {
         saveAccess()
     }
     func persistAccess() {
-        if !testMode, let data = try? JSONEncoder().encode(access) {
+        if !testMode, MacDistribution.installed, let data = try? JSONEncoder().encode(access) {
             UserDefaults.standard.set(data, forKey:"accessV3")
             UserDefaults.standard.removeObject(forKey:"receiveAfterSetup")
         }
@@ -178,10 +177,6 @@ extension Client {
             guard me.accessible, d["value"] as? Bool == true, d["id"] as? String == me.id else { return }
             if access.owner != me.account { access = Access(owner: me.account) }
             access.paused = false
-            saveAccess()
-        case "sound":
-            guard access.enabled(me), d["id"] as? String == me.id, let value = d["value"] as? Bool else { return }
-            access.sound = value
             saveAccess()
         case "screen": if access.enabled(me) { MacDesktop.requestScreen() }
         case "control": if access.enabled(me) { MacDesktop.requestControl() }
@@ -205,8 +200,8 @@ extension Client {
         let me = inventory?.me
         let enabled = access.enabled(me)
         return [
-            "enabled": enabled, "paused": access.paused && me?.account == access.owner, "sound": enabled && access.sound, "ready": hostService.running,
-            "viewer": hostService.name ?? "",
+            "enabled": enabled, "pending": waitingToReceive, "paused": access.paused && me?.account == access.owner, "ready": hostService.running,
+            "viewer": hostService.name ?? "", "mobileAddress": hostService.mobileAddress(me) ?? "",
             "possible": me?.accessible == true, "screen": testMode || CGPreflightScreenCaptureAccess(),
             "control": testMode || AXIsProcessTrusted()
         ]

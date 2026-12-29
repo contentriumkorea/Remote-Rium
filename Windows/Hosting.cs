@@ -12,7 +12,7 @@ namespace RemoteRium;
 
 internal sealed partial class Client
 {
-    private readonly HostService host = new(sound => new WindowsDesktop(sound));
+    private readonly HostService host = new(() => new WindowsDesktop());
     private Access access = Access.Disabled;
     private NotifyIcon? sharing;
     private bool asleep, screenLocked;
@@ -23,10 +23,18 @@ internal sealed partial class Client
         try
         {
             var path = Path.Combine(AppDir, "access-v3.json");
-            if (File.Exists(path))
+            if (Installation.Installed && File.Exists(path))
                 access = JsonSerializer.Deserialize<Access>(File.ReadAllText(path)) ?? Access.Disabled;
-            else if (Installation.Installed && Environment.GetCommandLineArgs().Contains("--just-installed"))
-                SetAccess(new Access("", Pending: true));
+            else if (InstallPreferences.Selection(Environment.GetCommandLineArgs(), Installation.Installed,
+                         Installation.HasAccessSettings) is { } initial)
+            {
+                SetAccess(initial.InitialAccess);
+                if (initial.Login)
+                {
+                    try { Installation.SetLogin(true); }
+                    catch { setupError = "로그인 시 자동 실행을 등록하지 못했습니다. 설정 → 일반에서 다시 시도하세요."; }
+                }
+            }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { }
         host.Changed = () => OnForm(() => { ShowSharing(); Render(); });
@@ -117,12 +125,12 @@ internal sealed partial class Client
         menu.Items.Add(quickConnect);
         pauseItem = new ToolStripMenuItem("수신 일시 중지", null, (_, _) =>
         {
-            if (access.Enabled(inventory?.Self) || access.Pending || host.Viewer != "")
+            if (access.Enabled(inventory?.Self) || access.WaitingForNetwork(inventory?.Self) || host.Viewer != "")
                 SetAccess(access with { Paused = true, Pending = false });
             else if (inventory?.Self is Machine me && me.Accessible && session == null && opening == "")
             {
                 if (access.Owner == me.Account) SetAccess(access with { Paused = false });
-                else { OpenWindow(); _ = home.ExecuteScriptAsync("showSharing()"); }
+                else { OpenWindow(); if (loaded) _ = home.ExecuteScriptAsync("showSharing()"); }
             }
         });
         menu.Items.Add(pauseItem);
@@ -142,7 +150,7 @@ internal sealed partial class Client
         menu.Opening += (_, _) =>
         {
             string name = host.Viewer;
-            bool receiving = access.Enabled(inventory?.Self) || access.Pending || name != "";
+            bool receiving = access.Enabled(inventory?.Self) || access.WaitingForNetwork(inventory?.Self) || name != "";
             shareStatus.Text = (name != "" ? name + " 접속 중" : TrayState()).Replace("&", "&&");
             pauseItem.Text = receiving ? "수신 일시 중지" : "수신 시작";
             pauseItem.Enabled = !installing && (receiving || (inventory?.Self?.Accessible == true && session == null && opening == ""));
@@ -185,6 +193,13 @@ internal sealed partial class Client
     }
     private void SetAccess(Access value)
     {
+        if (!Installation.Installed)
+        {
+            access = value;
+            Reconcile();
+            Render();
+            return;
+        }
         if (value.Paused || value.Owner == "") { access = Access.Disabled; host.Stop(); }
         try
         {
@@ -209,7 +224,6 @@ internal sealed partial class Client
         if (inventory?.Self is not Machine me || host.Viewer != "" || opening != "") return;
         if (op == "host" && e.Text("id") == me.Id && me.Accessible)
             SetAccess(access.Owner == me.Account ? access with { Paused = false } : new Access(me.Account));
-        if (op == "sound" && access.Enabled(me) && e.Text("id") == me.Id) SetAccess(access with { Sound = e.Flag("value") });
     }
     private void Reconcile()
     {
@@ -220,7 +234,7 @@ internal sealed partial class Client
     {
         var me = inventory?.Self;
         bool enabled = access.Enabled(me);
-        return new { enabled, paused = access.Paused && me?.Account == access.Owner, sound = enabled && access.Sound, possible = me?.Accessible == true,
-            ready = host.Running, viewer = host.Viewer, screen = true, control = true };
+        return new { enabled, pending = access.WaitingForNetwork(me), paused = access.Paused && me?.Account == access.Owner, possible = me?.Accessible == true,
+            ready = host.Running, viewer = host.Viewer, mobileAddress = host.MobileAddress(me), screen = true, control = true };
     }
 }

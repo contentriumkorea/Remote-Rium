@@ -15,6 +15,8 @@ uint32_t rr_update_decide(const uint8_t *payload, uint32_t size, const uint8_t *
 uint32_t rr_address(const uint8_t *bytes, uint32_t length);
 /* flags = 1 for enabled on this node, 8 for a verified peer */
 uint32_t rr_authorize(uint64_t self_user, uint64_t peer_user, uint32_t flags);
+uint32_t rr_web_request(const uint8_t *request, uint32_t length, const uint8_t *host, uint32_t host_length);
+uint32_t rr_web_frame(uint32_t first, uint32_t marker, uint32_t length);
 uint32_t rr_size_ok(uint32_t kind, uint32_t size);
 uint32_t rr_jpeg(const uint8_t *bytes, uint32_t length);
 uint32_t rr_hostname(const char *bytes, uint32_t length);

@@ -6,11 +6,11 @@
 
 <p align="center">
   <strong>컴퓨터를 고르고 쓰던 키보드로 바로 작업하세요.</strong><br>
-  Mac과 Windows용 원격 데스크톱 앱입니다. 로그인은 Tailscale에서만 합니다.
+  Mac과 Windows에서 앱으로, 휴대폰에서는 링크로 연결합니다. 로그인은 Tailscale에서만 합니다.
 </p>
 
 <p align="center">
-  <a href="https://github.com/contentriumkorea/Remote-Rium/releases/latest"><img src="Tests/Readme-version.svg" alt="Release v0.5.0"></a>
+  <a href="https://github.com/contentriumkorea/Remote-Rium/releases/latest"><img src="Tests/Readme-version.svg" alt="Release v0.6.0"></a>
   <a href="#운영체제별-설치와-업데이트"><img src="Tests/Readme-platforms.svg" alt="대상 환경은 macOS 13 이상과 Windows 11 x64"></a>
   <a href="LICENSE"><img src="Tests/Readme-license.svg" alt="MIT License"></a>
 </p>
@@ -26,19 +26,19 @@
 
 ## 빠르게 시작하기
 
-두 컴퓨터에서 [Tailscale](https://tailscale.com/download)을 연결하고, 각각의 운영체제에 맞는 앱을 받으세요.
+제어할 컴퓨터와 접속할 기기에서 [Tailscale](https://tailscale.com/download)을 연결하세요. 컴퓨터끼리 연결할 때는 양쪽에 Remote Rium을 설치합니다. **휴대폰은 [모바일 연결](#휴대폰에서-접속하기) 링크만 열면 됩니다.**
 
 <p align="center">
   <a href="https://github.com/contentriumkorea/Remote-Rium/releases/latest/download/RemoteRium-macOS.zip"><img src="Tests/Readme-mac.svg" width="290" alt="macOS 앱 다운로드 · Apple Silicon과 Intel 범용 ZIP"></a>
   <a href="https://github.com/contentriumkorea/Remote-Rium/releases/latest/download/RemoteRium-Windows-x64.exe"><img src="Tests/Readme-windows.svg" width="290" alt="Windows 11 x64 다운로드 · 자체 서명 EXE"></a>
 </p>
 
-1. 양쪽에서 **설치하고 시작**을 누르세요. Mac에서 접속을 받으려면 **권한 설정**에서 화면 기록과 손쉬운 사용을 허용하세요.
-2. **접속 대기 중**인 컴퓨터를 목록에서 누르세요. 이름이나 Tailscale 주소를 입력하고 Enter를 눌러도 됩니다.
-3. 원격 화면에서 **Ctrl + Shift + I**로 커맨드 모드를 켜거나 끕니다.
+1. 컴퓨터에서 **설치하고 시작**을 누르세요. 처음 설치할 때 **원격 접속 받기**와 **로그인할 때 백그라운드에서 실행**이 켜져 있습니다. Mac에서는 **권한 설정**에서 화면 기록과 손쉬운 사용을 허용하세요.
+2. **연결 가능**한 컴퓨터를 선택하거나 이름과 Tailscale 주소 중 하나를 입력하고 Enter를 누르세요. 원격 화면과 함께 그 컴퓨터의 재생음이 들립니다.
+3. 양쪽에 앱이 있으면 원격 화면에서 **Ctrl + Shift + I**로 커맨드 모드를 켜거나 끕니다.
 
 > [!IMPORTANT]
-> 설치 화면에서 수신을 시작하면 Tailscale을 통해 접근할 수 있는 **다른 계정과 공유 기기도 별도 승인 없이 화면을 보고 제어**할 수 있습니다. [접속 범위](SECURITY.md)를 먼저 확인하세요. 수신은 메뉴 막대나 작업 표시줄의 알림 영역에서 즉시 멈출 수 있습니다.
+> 수신이 켜져 있으면 Tailscale을 통해 접근할 수 있는 **다른 계정과 공유 기기도 별도 승인 없이 화면을 제어하고 재생 소리를 들을 수 있습니다.** [접속 범위](SECURITY.md)를 먼저 확인하세요. 수신은 메뉴 막대나 작업 표시줄의 알림 영역에서 즉시 멈출 수 있습니다.
 
 **Windows 배포본은 테스트용 자체 서명입니다.** Windows에서 게시자 신뢰 경고가 표시될 수 있습니다. [파일 검증과 권한 안내 →](GUIDE.md)
 
@@ -52,25 +52,40 @@
 ## 사용 모습
 
 <p align="center">
-  <img src="Tests/devices-0.5.0.png" alt="Mac과 Windows의 이름, 연결 가능 상태, 오프라인 상태를 보여 주는 Remote Rium 컴퓨터 목록" width="880">
+  <img src="Tests/devices-0.6.0.png" alt="Mac과 Windows의 이름, 연결 가능 상태, 오프라인 상태를 보여 주는 Remote Rium 컴퓨터 목록" width="880">
 </p>
 
-원 안의 숫자는 온라인 기기 수입니다. **연결 가능**한 컴퓨터를 누르면 접속합니다. **수신 전용**은 공유 방향 때문에 이쪽에서 먼저 연결할 수 없는 기기입니다. 화면에는 예시 기기를 사용했습니다.
+연결할 컴퓨터의 **연결 ↗**을 누르세요. 접속할 수 있는 컴퓨터가 먼저 보입니다. **전체 · 온라인 · 연결 가능**으로 목록을 좁힐 수 있습니다. **수신 전용** 기기는 Tailscale 공유 방향 때문에 이쪽에서 먼저 연결할 수 없습니다. 모든 화면에는 예시 기기를 사용했습니다.
+
+## 휴대폰에서 접속하기
+
+1. 제어할 컴퓨터에서 **접속 대기 중**을 확인하고 **모바일 연결**을 누릅니다.
+2. 휴대폰에서 Tailscale을 연결합니다. 카메라로 QR 코드를 스캔하거나 복사한 링크를 브라우저에서 여세요.
+3. 컴퓨터 이름을 확인하고 **연결하기**를 누르세요. 탭하면 클릭, 길게 누르면 오른쪽 클릭입니다. 두 손가락으로 스크롤하거나 확대할 수 있습니다.
+
+<p align="center">
+  <img src="Tests/link-0.6.0.png" width="63%" alt="컴퓨터에서 모바일 연결을 눌러 여는 예시 QR 코드와 접속 주소">
+  <img src="Tests/mobile-0.6.0.png" width="25%" alt="휴대폰의 컴퓨터 이름과 연결하기 버튼">
+</p>
+
+휴대폰에는 Remote Rium을 설치할 필요가 없습니다. **커맨드 모드**는 양쪽 컴퓨터의 앱에서 사용하세요. 모바일에서는 터치와 화면 키보드로 제어합니다. [모바일 입력과 연결 문제 해결](GUIDE.md#휴대폰에서-접속하기)
 
 <details>
 <summary><strong>설치와 권한, 키보드 설정 보기</strong></summary>
 
 ### 설치하고 시작
 
-<img src="Tests/install-0.5.0.png" width="750" alt="앱 설치 위치와 수신 범위 안내">
+처음 설치할 때 수신과 로그인 시 실행을 각각 끌 수 있습니다. 다음 로그인부터 Mac은 메뉴 막대, Windows는 작업 표시줄 알림 영역에서 창을 열지 않고 시작합니다. **설정 → 일반**에서 언제든 변경할 수 있습니다. 업데이트는 이 두 설정을 유지합니다. 재생음은 예전 소리 설정과 관계없이 접속한 쪽에서 자동으로 들립니다. 마이크는 사용하지 않습니다.
+
+<img src="Tests/install-0.6.0.png" width="750" alt="수신과 로그인 시 백그라운드 실행이 기본으로 켜진 설치 화면">
 
 ### Mac에서 필요한 권한 확인
 
-<img src="Tests/permission-0.5.0.png" width="750" alt="화면 기록과 손쉬운 사용 설정 열기">
+<img src="Tests/permission-0.6.0.png" width="750" alt="화면 기록과 손쉬운 사용 설정 열기">
 
 ### 원격 한영 전환
 
-<img src="Tests/keyboard-0.5.0.png" width="800" alt="한영 전환 키와 커맨드 모드 설정">
+<img src="Tests/keyboard-0.6.0.png" width="800" alt="한영 전환 키와 커맨드 모드 설정">
 
 </details>
 
@@ -98,8 +113,8 @@
 
 - Tailscale의 접근 정책과 기기 공유 방향을 따릅니다. 연결할 상대와 방향은 [Tailscale 접근 정책](https://tailscale.com/docs/features/access-control)과 [기기 공유 설정](https://tailscale.com/docs/features/sharing)에서 관리합니다.
 - 잠금이 풀린 사용자 세션의 기본 디스플레이 한 대를 대상으로 합니다. 앱을 종료하면 연결도 끊깁니다.
-- 보안 화면, Ctrl + Alt + Delete, 일부 Fn·전용 버튼은 운영체제나 장치가 직접 처리합니다. [운영체제별 키 대응표](Tests/KeyboardMatrix-0.5.0.md)를 확인하세요.
-- Windows 실기와 다른 컴퓨터 사이의 장시간 원격 사용, MX Master 4·3S의 물리 버튼은 검증이 남아 있습니다.
+- 보안 화면, Ctrl + Alt + Delete, 일부 Fn·전용 버튼은 운영체제나 장치가 직접 처리합니다. [운영체제별 키 대응표](Tests/KeyboardMatrix-0.6.0.md)를 확인하세요.
+- Windows와 휴대폰 실기, 다른 컴퓨터 사이의 장시간 원격 사용, MX Master 4·3S의 물리 버튼은 검증이 남아 있습니다.
 
 <details>
 <summary><strong>상세 안내와 검증 범위</strong></summary>
@@ -113,9 +128,9 @@ Rust 공통 코어와 Swift·.NET 양쪽의 키 입력, 통신, 권한 분기, �
 <details>
 <summary><strong>English overview</strong></summary>
 
-Remote Rium lets you choose a Tailscale device and control its desktop on macOS or Windows. Install it on both computers, grant macOS screen and accessibility permissions and select a device. When receiving is active, reachable Tailscale peers including other users and shared devices can control the desktop without per-device approval. Press **Ctrl + Shift + I** to toggle Command Mode. Remote Rium has no separate login or control server. The app follows Tailscale policy and host permissions.
+Remote Rium lets you choose a Tailscale device and control its desktop on macOS or Windows. A phone with Tailscale can also open the link or QR code under **모바일 연결** on the computer and tap **연결하기** in its browser. Mobile supports touch, scrolling and text input. Command Mode requires the desktop app at both ends. Install it on both computers, grant macOS screen recording and accessibility permissions and select a device. On a fresh installation, receiving and background launch at user login are on by default. Both can be disabled independently. Updates preserve both choices. The host’s playback audio now follows its screen automatically, regardless of the former audio setting. There is no reverse audio or microphone capture. When receiving is active, reachable Tailscale peers including other users and shared devices can control the desktop without per-device approval. Press **Ctrl + Shift + I** to toggle Command Mode. Remote Rium has no separate login or control server. The app follows Tailscale policy and host permissions.
 
-The universal Mac app is Developer ID signed and notarized. The Windows x64 build uses a self-signed test certificate and requires WebView2. Signed updates apply when disconnected. Physical Windows hardware, cross-device sessions and vendor-specific buttons still need testing.
+The universal Mac app is Developer ID signed and notarized. The Windows x64 build uses a self-signed test certificate and requires WebView2. Signed updates apply when disconnected. Physical phones, Windows hardware, cross-device sessions and vendor-specific buttons still need testing.
 
 </details>
 

@@ -215,9 +215,76 @@ final class Wire {
         }
         return data
     }
+    // The first eight bytes distinguish a native RR handshake from a browser GET.
+    // Browser requests are processed only after this peer passes HostService checks.
+    private var browser: BrowserRequest?
+    var browserRequest: Bool { browser != nil }
+    private var upgraded = false
+
+    func opening(local: String, target: String) throws -> Packet {
+        let deadline = Self.now + 3
+        var head = try read(8, until: deadline)
+        if head.starts(with: [71,69,84,32]) {
+            while !head.suffix(4).elementsEqual(BrowserRequest.terminator) {
+                guard head.count < 8192 else { throw WireFailure.protocolError }
+                try wait(Int16(POLLIN), until: deadline)
+                var bytes = [UInt8](repeating: 0, count: min(2048,8192-head.count))
+                let n = recv(fd, &bytes, bytes.count, 0)
+                if n < 0 && (errno == EINTR || errno == EAGAIN) { continue }
+                guard n > 0 else { throw WireFailure.transport }
+                head.append(contentsOf:bytes.prefix(n))
+            }
+            #if RIUM_TESTWIRE
+            let endpoint = "127.0.0.1:\(ephemeralPort)"
+            #else
+            let endpoint = BrowserRequest.authority(local)
+            #endif
+            let request = try BrowserRequest(head, authority:endpoint)
+            browser = request
+            return request.key == nil ? .probe : .connect
+        }
+        let (kind,body) = try native(head, allowed:[.probe,.connect], until:deadline)
+        guard body == Data(target.utf8) else { throw WireFailure.protocolError }
+        return kind
+    }
+    func respondToBrowser(name: String) throws -> Bool {
+        guard let browser else { return true }
+        try write([browser.response(name:name)])
+        upgraded = browser.key != nil
+        return upgraded
+    }
+    private func webMessage(_ allowed: Set<Packet>, until deadline: Double) throws -> (Packet, Data) {
+        for _ in 0..<16 {
+            let head = try read(2, until: deadline)
+            var count = Int(head[1] & 127)
+            if count == 126 { count = try read(2, until: deadline).reduce(0) { ($0 << 8) | Int($1) } }
+            let type = rr_web_frame(UInt32(head[0]), UInt32(head[1]), UInt32(count))
+            guard type != 0 else { throw WireFailure.protocolError }
+            let mask = Array(try read(4, until: deadline))
+            var body = try read(count, until: deadline)
+            body.withUnsafeMutableBytes { (bytes: UnsafeMutableRawBufferPointer) in
+                for i in bytes.indices { bytes[i] ^= mask[i & 3] }
+            }
+            switch type {
+            case 8: try? write([Data([0x88,0])]); return (.close,Data())
+            case 9: try write([Data([0x8a,UInt8(count)]),body]); continue
+            case 10: continue
+            default:
+                guard let raw = body.first, let kind = Packet(rawValue:raw),
+                      allowed.contains(kind), kind == .input || kind == .ack || kind == .close
+                else { throw WireFailure.protocolError }
+                try kind.check(count-1)
+                return (kind, Data(body.dropFirst()))
+            }
+        }
+        throw WireFailure.protocolError
+    }
     func receive(_ allowed: Set<Packet>, timeout: Double = 6) throws -> (Packet, Data) {
         let deadline = Self.now + timeout
-        let a = try read(8, until: deadline)
+        if upgraded { return try webMessage(allowed, until:deadline) }
+        return try native(read(8, until:deadline), allowed:allowed, until:deadline)
+    }
+    private func native(_ a: Data, allowed: Set<Packet>, until deadline: Double) throws -> (Packet, Data) {
         guard a[0] == 82, a[1] == 82, a[2] == 2, let kind = Packet(rawValue: a[3]), allowed.contains(kind) else {
             throw WireFailure.protocolError
         }
@@ -232,12 +299,19 @@ final class Wire {
     }
     func send(_ kind: Packet, _ body: Data = Data()) throws {
         try kind.check(body.count)
+        if upgraded {
+            try write([BrowserRequest.header(kind,count:body.count),body])
+            return
+        }
         var len = UInt32(body.count).bigEndian
         var header = Data([82, 82, 2, kind.rawValue])
         withUnsafeBytes(of: &len) { header.append(contentsOf: $0) }
+        try write([header,body])
+    }
+    private func write(_ segments: [Data]) throws {
         try output.withLock {
             let deadline = Self.now + 5
-            for data in [header, body] where !data.isEmpty {
+            for data in segments where !data.isEmpty {
                 try data.withUnsafeBytes { buf in
                     var offset = 0
                     while offset < data.count {

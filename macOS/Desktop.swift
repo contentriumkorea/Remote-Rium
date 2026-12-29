@@ -7,11 +7,15 @@ import ScreenCaptureKit
 
 // ScreenCaptureKit only starts for a verified viewer after the owner has enabled sharing.
 final class MacDesktop: NSObject, SharedDesktop, SCStreamOutput, SCStreamDelegate {
-    private let withSound: Bool
     private var samples = Data()
-    init(sound: Bool = false) {
-        withSound = sound
-        super.init()
+    // Called only by a desktop admitted for viewing. No capture while listening or probing.
+    static func streamConfiguration() -> SCStreamConfiguration {
+        let config = SCStreamConfiguration()
+        config.capturesAudio = true
+        config.sampleRate = 48000
+        config.channelCount = 2
+        config.excludesCurrentProcessAudio = true
+        return config
     }
     private let lock = NSLock()
     private let queue = DispatchQueue(label: "com.contentrium.remoterium.capture", qos: .userInitiated)
@@ -57,7 +61,7 @@ final class MacDesktop: NSObject, SharedDesktop, SCStreamOutput, SCStreamDelegat
                     throw WireFailure.inaccessible
                 }
                 let filter = SCContentFilter(display: screen, excludingWindows: [])
-                let c = SCStreamConfiguration()
+                let c = Self.streamConfiguration()
                 let w = Double(CGDisplayPixelsWide(display))
                 let h = Double(CGDisplayPixelsHigh(display))
                 let scale = min(1, 1920 / max(w, h), 1080 / min(w, h))
@@ -67,15 +71,10 @@ final class MacDesktop: NSObject, SharedDesktop, SCStreamOutput, SCStreamDelegat
                 c.queueDepth = 3
                 c.minimumFrameInterval = CMTime(value: 1, timescale: 30)
                 c.showsCursor = true
-                c.capturesAudio = withSound
-                if withSound {
-                    c.sampleRate = 48000
-                    c.channelCount = 2
-                    c.excludesCurrentProcessAudio = true
-                }
                 let source = SCStream(filter: filter, configuration: c, delegate: self)
                 try source.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
-                if withSound { try source.addStreamOutput(self, type: .audio, sampleHandlerQueue: queue) }
+                // A missing audio endpoint must not prevent video and input.
+                try? source.addStreamOutput(self, type: .audio, sampleHandlerQueue: queue)
                 guard !lock.withLock({ self.stopped }) else { throw WireFailure.transport }
                 try await source.startCapture()
                 let cancelled = lock.withLock {
@@ -98,7 +97,7 @@ final class MacDesktop: NSObject, SharedDesktop, SCStreamOutput, SCStreamDelegat
     }
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType)
     {
-        if type == .audio && withSound {
+        if type == .audio {
             if let audio = SystemAudio.stereo(sampleBuffer) {
                 lock.withLock {
                     guard !stopped else { return }
@@ -124,7 +123,6 @@ final class MacDesktop: NSObject, SharedDesktop, SCStreamOutput, SCStreamDelegat
         lock.withLock { if !stopped { pixel = image } }
     }
     func audio() -> Data? {
-        guard withSound else { return nil }
         return lock.withLock {
             guard !stopped, samples.count >= 3840 else { return nil }
             defer { samples = Data() }
@@ -183,6 +181,19 @@ final class MacPointer {
     func accept(_ f: Frame) {
         guard let kind = f["kind"] as? String else { return }
         if kind == "language" { language(); return }
+        if kind == "text", let text = f["text"] as? String {
+            // Send the mobile IME's committed scalars without touching the clipboard.
+            for scalar in text.unicodeScalars {
+                let units = Array(String(scalar).utf16)
+                for down in [true, false] {
+                    guard let event = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down) else { return }
+                    event.flags = []
+                    event.keyboardSetUnicodeString(stringLength:units.count, unicodeString:units)
+                    post(event)
+                }
+            }
+            return
+        }
         if kind == "end" {
             sideFlags = 0
             wheelX = 0

@@ -13,6 +13,7 @@ namespace RemoteRium;
 internal sealed partial class Client
 {
     private bool showSetup, installing, automaticUpdates = true;
+    private readonly bool preserveSettings = !Installation.Installed && Installation.HasExistingSetup;
     private bool checkingUpdate, updateReady, updaterStarted, cleanedStage;
     private long due = Environment.TickCount64 + 8000;
     private readonly long cleanupAfter = Environment.TickCount64 + 3500;
@@ -39,7 +40,7 @@ internal sealed partial class Client
     }
     private object SetupModel() => new
     {
-        show = showSetup, installed = Installation.Installed, idle = CanReplace, login = Installation.LoginItem,
+        show = showSetup, installed = Installation.Installed, preserveSettings, idle = CanReplace, login = Installation.LoginItem,
         error = setupError, busy = installing, version = Installation.Version, tailscale = File.Exists(TrayPath)
     };
     private object UpdateModel() => new
@@ -68,7 +69,8 @@ internal sealed partial class Client
                 if (!busy && opening == "") _ = RefreshList();
                 break;
             case "installApp":
-                if (showSetup && CanReplace && !Installation.Installed && ContainsFocus) _ = InstallLocal();
+                if (showSetup && CanReplace && !Installation.Installed && ContainsFocus &&
+                    InstallPreferences.Parse(e) is { } selected) _ = InstallLocal(selected);
                 break;
             case "startTailscale":
                 if (!ContainsFocus) break;
@@ -99,7 +101,7 @@ internal sealed partial class Client
         }
         Render();
     }
-    private async Task InstallLocal()
+    private async Task InstallLocal(InstallPreferences selected)
     {
         installing = true;
         setupError = "";
@@ -107,7 +109,7 @@ internal sealed partial class Client
         Render();
         try
         {
-            await Task.Run(Installation.Install);
+            await Task.Run(() => Installation.Install(selected, preserveSettings));
             if (!Done) Close();
         }
         catch

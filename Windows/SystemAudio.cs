@@ -5,7 +5,7 @@ using System.Threading;
 
 namespace RemoteRium;
 
-// WASAPI on the default render endpoint. Only an explicit host opt-in creates this worker.
+// WASAPI on the default render endpoint. Only an accepted viewing session creates this worker.
 // The audio COM objects are acquired, used and released by the same MTA thread.
 internal sealed class SystemAudio : IDisposable
 {
@@ -77,6 +77,17 @@ internal sealed class SystemAudio : IDisposable
         void GetNextPacketSize(out uint frames);
     }
     private void Capture()
+    {
+        // A display may come online before its speakers, or the output device
+        // can be unplugged while connected. Retry off the UI and capture paths.
+        while (!stopping)
+        {
+            CaptureDefaultOutput();
+            lock (sync) queued.Clear();
+            for (int i = 0; i < 20 && !stopping; ++i) Thread.Sleep(50);
+        }
+    }
+    private void CaptureDefaultOutput()
     {
         IDevices? devices = null;
         IDevice? device = null;

@@ -1,5 +1,6 @@
 import AppKit
 import WebKit
+import CoreImage
 
 // Built into an isolated, non-activating QA app only. No real peers are opened.
 final class Harness {
@@ -91,6 +92,32 @@ final class Harness {
             """)
         try await wait(710)
         try await snap(c.home, "devices")
+        let qrCheck = try await c.home.evaluateJavaScript("""
+            $('mobileButton').click();
+            $('mobile').open && !$('qr').hidden &&
+              $('linkValue').textContent==='http://100.80.32.10:47831/' && !$('copyLink').disabled
+            """)
+        expect(qrCheck as? Bool == true, "Local mobile link uses only the current Tailscale IP and port")
+        try await wait()
+        try await snap(c.home, "link")
+        let detector = CIDetector(ofType: CIDetectorTypeQRCode, context: nil,
+            options: [CIDetectorAccuracy: CIDetectorAccuracyHigh])
+        for target in ["100.80.32.10","100.127.255.254","fd7a:115c:a1e0::12",
+                       "fd7a:115c:a1e0:abcd:1234:1234:1234:abcd"] {
+            let url = BrowserRequest.link(target)
+            let result = try await c.home.evaluateJavaScript(
+                "drawLink('"+url+"') && $('qr').toDataURL().split(',')[1]")
+            guard let encoded=result as? String, let bytes=Data(base64Encoded:encoded),
+                  let image=CIImage(data:bytes) else { throw LookupError.invalid }
+            let text=(detector?.features(in:image).first as? CIQRCodeFeature)?.messageString
+            expect(text==url,"System QR decoder verifies a mobile connection URL")
+        }
+        _ = try await c.home.evaluateJavaScript("$('mobileClose').click();true")
+        let grid = try await c.home.evaluateJavaScript("""
+            $('devices').getBoundingClientRect().top < $('self').getBoundingClientRect().top &&
+              $('devices').querySelector('.cta')?.textContent==='연결' && !$('dial')
+            """)
+        expect(grid as? Bool == true, "Computer cards and direct actions precede local status")
         _ = try await c.home.evaluateJavaScript("""
             window.demo=JSON.parse(JSON.stringify(model));
             window.wizard=(opts={},share={},other={})=>{
@@ -106,6 +133,35 @@ final class Harness {
             """)
         expect(canInstall as? Bool == true, "Installer includes the embedded offline illustration")
         try await snap(c.home, "install")
+        let selected = try await c.home.evaluateJavaScript("""
+            $('initialReceive').checked&&$('initialLogin').checked&&!$('setupDefaults').hidden&&
+            $('setupInfo').textContent.includes('공유') && $('setupDefaults').textContent.includes('백그라운드')
+            """)
+        expect(selected as? Bool == true, "Fresh Mac setup discloses access with both options on")
+        let retained = try await c.home.evaluateJavaScript("""
+            $('initialReceive').click(); wizard({installed:false});
+            !$('initialReceive').checked && $('initialLogin').checked && $('setupInfo').textContent.includes('접속만')
+            """)
+        expect(retained as? Bool == true, "Mac refresh preserves a viewer-only selection")
+        let preserve = try await c.home.evaluateJavaScript("""
+            wizard({installed:false,preserveSettings:true});
+            $('setupDefaults').hidden && $('setupText').textContent.includes('유지')
+            """)
+        expect(preserve as? Bool == true, "Mac installer explains settings preservation on upgrade")
+        let finder = try await c.home.evaluateJavaScript("""
+            render(demo);wizard({installed:true,directSetup:true});
+            $('setup').open && $('initialReceive').checked && $('initialLogin').checked &&
+            $('setupGo').textContent==='이 설정으로 시작'
+            """)
+        expect(finder as? Bool == true, "Finder copy offers the same visible defaults before enrollment")
+        let pending = try await c.home.evaluateJavaScript("""
+            wizard({installed:true,login:true},{possible:false,enabled:false,pending:true,ready:false});
+            showSharing();
+            $('hostToggle').checked && !$('hostToggle').disabled && $('login').checked &&
+            $('hostHint').textContent.includes('Tailscale')
+            """)
+        expect(pending as? Bool == true, "Waiting for Tailscale stays visible and can be cancelled")
+        _ = try await c.home.evaluateJavaScript("$('shareClose').click();true")
         let disconnected = try await c.home.evaluateJavaScript("""
             wizard({tailscale:false},{},{running:false,loading:false,devices:[]});
             !$('setup').open && $('devices').textContent.includes('Tailscale 다운로드')
@@ -321,11 +377,31 @@ final class Harness {
             """
             // This QA window is intentionally never shown or focused.
             Object.defineProperty(document,'hidden',{get:()=>false,configurable:true});
+            // Use a silent test double in the same private world as the bridge.
+            window.fixture={created:0};
+            window.AudioContext=class {
+                constructor(){this.state='running';this.currentTime=1;fixture.created++}
+                createBuffer(c,n,r){
+                    fixture.format=[c,n,r].join(',');
+                    return {getChannelData(i){return fixture[i]=new Float32Array(n)}}
+                }
+                createBufferSource(){return {connect(){},start(t){fixture.start=t}}}
+                async close(){}
+            };
+            window.rrAudio(btoa(String.fromCharCode(0,64,0,192)));
+            fixture.deferred=fixture.created===0;
             return await window.rrDisplay(frame)
             """, arguments: ["frame": jpg], in: nil, contentWorld: .defaultClient)
         try await wait()
         expect(
             presented as? Bool == true && c.ready, "WKWebView displays and acknowledges a synthetic desktop frame")
+        let automatic = try await remote.callAsyncJavaScript(
+            """
+            return fixture.deferred && fixture.created===1 && fixture.format==='2,1,48000' &&
+                   fixture[0][0]===0.5 && fixture[1][0]===-0.5 && fixture.start>1
+            """, arguments: [:], in: nil, contentWorld: .defaultClient)
+        expect(automatic as? Bool == true && !c.input.active,
+               "WKWebView schedules host stereo on the first picture without user input or command mode")
         c.toggle()
         try await wait()
         func sequence(_ list: [Frame]) -> [String] {

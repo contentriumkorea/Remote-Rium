@@ -13,7 +13,7 @@ namespace RemoteRium;
 
 internal enum Packet : byte { Probe = 1, Connect, Ready, Denied, Busy, Unavailable, Accepted, Picture, Input, Ack, Idle, Close, Audio }
 
-internal sealed class Wire : IDisposable
+internal sealed partial class Wire : IDisposable
 {
     internal const int Port = 47831;
     private readonly TcpClient client;
@@ -99,14 +99,19 @@ internal sealed class Wire : IDisposable
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
         timeout.CancelAfter(TimeSpan.FromSeconds(seconds));
+        if (browserSocket is { } web) return await WebMessage(web,allowed,timeout.Token).ConfigureAwait(false);
         var h = new byte[8];
         await stream.ReadExactlyAsync(h, timeout.Token).ConfigureAwait(false);
+        return await Native(h, timeout.Token, allowed).ConfigureAwait(false);
+    }
+    private async Task<(Packet kind, byte[] data)> Native(byte[] h, CancellationToken token, params Packet[] allowed)
+    {
         uint size = BinaryPrimitives.ReadUInt32BigEndian(h.AsSpan(4));
         var kind = (Packet)h[3];
         if (h[0] != 82 || h[1] != 82 || h[2] != 2 || !allowed.Contains(kind) || Core.rr_size_ok(h[3], size) != 1)
             throw new InvalidDataException();
         byte[] body = new byte[size];
-        if (size != 0) await stream.ReadExactlyAsync(body, timeout.Token).ConfigureAwait(false);
+        if (size != 0) await stream.ReadExactlyAsync(body, token).ConfigureAwait(false);
         if (kind == Packet.Picture && Core.rr_jpeg(body, size) != 1) throw new InvalidDataException();
         return (kind, body);
     }
@@ -121,6 +126,13 @@ internal sealed class Wire : IDisposable
         await writes.WaitAsync(timeout.Token).ConfigureAwait(false);
         try
         {
+            if (browserSocket is { } web)
+            {
+                const System.Net.WebSockets.WebSocketMessageType binary = System.Net.WebSockets.WebSocketMessageType.Binary;
+                await web.SendAsync(new byte[]{(byte)kind}.AsMemory(), binary, size == 0, timeout.Token).ConfigureAwait(false);
+                if (body?.Length > 0) await web.SendAsync(body.AsMemory(), binary, true, timeout.Token).ConfigureAwait(false);
+                return;
+            }
             await stream.WriteAsync(header, timeout.Token).ConfigureAwait(false);
             if (body?.Length > 0) await stream.WriteAsync(body, timeout.Token).ConfigureAwait(false);
         }
@@ -130,6 +142,7 @@ internal sealed class Wire : IDisposable
     {
         if (Interlocked.Exchange(ref disposed, 1) != 0) return;
         session.Cancel();
+        browserSocket?.Dispose();
         client.Dispose();
     }
 }

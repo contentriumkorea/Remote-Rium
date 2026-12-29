@@ -45,7 +45,10 @@ internal static class Program
                 else MessageBox.Show("작업 표시줄의 Remote Rium 아이콘을 눌러 창을 여세요.", "Remote Rium");
                 return 0;
             }
-            Application.Run(new Client());
+            using var client = new Client();
+            if (InstallPreferences.Background(Installation.Installed, args))
+                client.RunInTray();
+            else Application.Run(client);
             return 0;
         }
         catch
@@ -82,6 +85,18 @@ internal sealed partial class Client : Form
         using var reader = new StreamReader(stream, Encoding.UTF8);
         return reader.ReadToEnd();
     }
+    private readonly Action startClient;
+    private bool initialized;
+    // Application.Run(Form) shows the main form before WebView2 has initialized.
+    // Use an empty application context so a login never steals focus or flashes a window.
+    internal void RunInTray()
+    {
+        using var context = new ApplicationContext();
+        FormClosed += (_, _) => context.ExitThread();
+        _ = Handle;
+        BeginInvoke(startClient);
+        Application.Run(context);
+    }
     internal Client()
     {
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -113,25 +128,34 @@ internal sealed partial class Client : Form
         home = MakeView();
         home.Visible = false;
         Controls.Add(home);
-        Shown += async (_, _) =>
+        startClient = async () =>
         {
+            if (initialized || Done) return;
+            initialized = true;
             try
             {
+                SetupHosting();
+                tick.Tick += (_, _) => Tick();
+                tick.Start();
+                _ = RefreshList();
+                _ = home.Handle;
                 await Initialize(home);
                 if (Done) return;
                 home.CoreWebView2.NavigationStarting += (_, e) => e.Cancel = e.Uri != "about:blank";
                 home.CoreWebView2.WebMessageReceived += HomeMessage;
                 home.CoreWebView2.ProcessFailed += (_, _) => { if (!Done) { loaded = false; status.Text = "목록을 열 수 없습니다. 앱을 다시 실행하세요."; home.Visible = false; } };
                 home.NavigateToString(HomeDocument());
-                SetupHosting();
-                if (Installation.Installed && Environment.GetCommandLineArgs().Contains("--background")) Hide();
-                tick.Tick += (_, _) => Tick();
-                tick.Start();
-                _ = RefreshList();
             }
             catch
             {
                 if (Done) return;
+                if (sharing == null)
+                {
+                    // An invisible host must never keep running without a tray.
+                    quitRequested = true;
+                    Close();
+                    return;
+                }
                 status.Text = "WebView2 런타임을 설치하거나 복구한 후 앱을 다시 실행하세요.";
                 var runtime = new Button { Text = "Microsoft WebView2 다운로드 페이지 열기", Dock = DockStyle.Bottom,
                     Height = 48, BackColor = Color.FromArgb(194,166,255), ForeColor = Color.Black };
@@ -149,6 +173,7 @@ internal sealed partial class Client : Form
                 runtime.BringToFront();
             }
         };
+        Shown += (_, _) => startClient();
         Deactivate += (_, _) => { initialCommand = false; Detach(); };
         Resize += (_, _) => { if (WindowState == FormWindowState.Minimized) Detach(); };
         FormClosing += (_, e) =>
@@ -182,7 +207,7 @@ internal sealed partial class Client : Form
             ProfileName = "RemoteRium"
         }
     };
-    private static async Task Initialize(WebView2 view)
+    private async Task Initialize(WebView2 view)
     {
         await view.EnsureCoreWebView2Async();
         view.AllowExternalDrop = false;
@@ -199,6 +224,14 @@ internal sealed partial class Client : Form
         web.FrameNavigationStarting += (_, e) => e.Cancel = true;
         web.PermissionRequested += (_, e) =>
         {
+            // Only the app's private, local session page may start remote playback.
+            if (e.PermissionKind == CoreWebView2PermissionKind.Autoplay)
+            {
+                e.SavesInProfile = false;
+                e.State = !closing && !Done && session == view && peer != null && Allowed(e.Uri)
+                    ? CoreWebView2PermissionState.Allow : CoreWebView2PermissionState.Deny;
+                return;
+            }
             if (e.PermissionKind == CoreWebView2PermissionKind.Camera ||
                e.PermissionKind == CoreWebView2PermissionKind.Microphone ||
                e.PermissionKind == CoreWebView2PermissionKind.Geolocation)
@@ -215,9 +248,9 @@ internal sealed partial class Client : Form
             string id = e.Text("id");
             switch (e.Text("op"))
             {
-                case "ready": loaded = true; home.Visible = true; home.BringToFront(); home.Focus(); Render(); break;
+                case "ready": loaded = true; home.Visible = true; home.BringToFront(); if (Visible && ContainsFocus) home.Focus(); Render(); break;
                 case "refresh": if (opening == "") _ = RefreshList(); break;
-                case "host": case "sound": HandleAccess(e); break;
+                case "host": HandleAccess(e); break;
                 case "alias": RenamePeer(e); break;
                 case "open": if (opening == "") _ = Open(id); break;
                 case "lab": if (opening == "" && host.Viewer == "") _ = StartSession(null); break;
@@ -225,6 +258,20 @@ internal sealed partial class Client : Form
                     var text = string.Join("\n\n", new[] { "WebView2", "WebView2.ThirdParty", "DotNet", "WindowsDesktop", "DotNet.ThirdParty" }
                         .Select(item => item + "\n" + FileText(item, "Notices.")));
                     _ = home.ExecuteScriptAsync("document.getElementById('licenseText').textContent=" + JsonSerializer.Serialize(text));
+                    break;
+                case "copyLink":
+                    if (Foreground && inventory?.Self is Machine machine && machine.Id == id && machine.Address.Length > 0)
+                    {
+                        try
+                        {
+                            Clipboard.SetText(Wire.MobileLink(host.MobileAddress(machine)));
+                            _ = home.ExecuteScriptAsync("linkCopied(true)");
+                        }
+                        catch (System.Runtime.InteropServices.ExternalException)
+                        {
+                            _ = home.ExecuteScriptAsync("linkCopied(false)");
+                        }
+                    }
                     break;
                 case "copy":
                     if (inventory?.Self?.Address is { Length: > 0 } url)

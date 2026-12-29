@@ -101,10 +101,36 @@ enum Interop {
         }
         let dir = URL(fileURLWithPath: args[2])
         let jpeg = dir.appendingPathComponent("fixture.jpg")
+        if args[1] == "mobile" { try Self.mobile(dir, Data(contentsOf:jpeg)); return }
         if args[1] == "fixture" {
             check(
                 SystemAudio.pcm(5) == 32767 && SystemAudio.pcm(-1) == -32767 && SystemAudio.pcm(.nan) == 0
                     && SystemAudio.pcm(0.5) == 16384, "macOS signed PCM saturation and rounding")
+            let config = MacDesktop.streamConfiguration()
+            check(config.capturesAudio && config.excludesCurrentProcessAudio && config.sampleRate == 48000
+                && config.channelCount == 2, "Mac captures stereo output for the accepted desktop only, excluding this process")
+            var phoneEvents = [CGEvent]()
+            let phonePointer = MacPointer(bounds:.init(x:0,y:0,width:1,height:1),post:{phoneEvents.append($0)})
+            let phone = InputReceiver(phonePointer.accept, browser:true)
+            try phone.accept(Data(#"[{"kind":"begin"}]"#.utf8))
+            let sample = "한글🙂"
+            try phone.accept(JSONSerialization.data(withJSONObject:[["kind":"text", "text":sample]]))
+            var decoded = ""
+            for (i,e) in phoneEvents.enumerated() {
+                guard e.type == (i % 2 == 0 ? .keyDown : .keyUp) else { throw WireFailure.protocolError }
+                var units = [UniChar](repeating:0,count:8)
+                var n = 0
+                e.keyboardGetUnicodeString(maxStringLength:8,actualStringLength:&n,unicodeString:&units)
+                if i % 2 == 0 { decoded += String(decoding:units.prefix(n),as:UTF16.self) }
+            }
+            check(decoded == sample && phoneEvents.count == 6, "Mac mobile text preserves Korean and supplementary Unicode without clipboard events")
+            for invalid in [["kind":"keydown","code":"MetaLeft"], ["kind":"text","text":"A\nB"],
+                ["kind":"text","text":String(repeating:"A",count:129)]] {
+                let bytes = try JSONSerialization.data(withJSONObject:[invalid])
+                guard (try? phone.accept(bytes)) == nil else { throw WireFailure.protocolError }
+            }
+            check(phoneEvents.count == 6,"Swift browser input rejects desktop modifiers, control characters and oversized text")
+            phone.reset()
             let data = try fixture()
             try data.write(to: jpeg)
             check(

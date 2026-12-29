@@ -7,8 +7,9 @@ if Array(CommandLine.arguments.dropFirst()) == ["--install"] {
               !MacDistribution.directories.contains(where:{ FileManager.default.fileExists(
                 atPath:$0.appendingPathComponent(MacDistribution.name).path) }) else { throw UpdateIssue.changed }
         let installed = try MacDistribution.installCopy()
-        try MacDistribution.signed(installed,version:MacDistribution.version,gatekeeper:true)
-        try MacDistribution.process("/usr/bin/open",["-g","-n",installed.path,"--args","--just-installed","--background-open"])
+        guard installed.fresh else { throw UpdateIssue.changed }
+        try MacDistribution.signed(installed.app,version:MacDistribution.version,gatekeeper:true)
+        try MacDistribution.process("/usr/bin/open",["-g","-n",installed.app.path,"--args","--background-open"] + InstallPreferences().arguments)
         print("Installed and launched Remote Rium \(MacDistribution.version)")
         exit(0)
     } catch { print("Installation unavailable. Check signing, existing apps and folder access."); exit(1) }
@@ -51,7 +52,8 @@ let client = Client()
     client.testMode = true
     _ = application.setActivationPolicy(.prohibited)
 #else
-    _ = application.setActivationPolicy(.regular)
+    // Wait for the launch Apple event before deciding whether a Dock icon is needed.
+    _ = application.setActivationPolicy(MacDistribution.installed ? .accessory : .regular)
 #endif
 application.delegate = client
 application.run()

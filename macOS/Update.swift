@@ -162,17 +162,19 @@ enum MacDistribution {
             throw UpdateIssue.invalid
         }
     }
-    static func installCopy() throws -> URL {
-        guard !installed else { return running }
+    static var existing: URL? {
+        directories.map { $0.appendingPathComponent(name, isDirectory:true) }.first { fm.fileExists(atPath:$0.path) }
+    }
+    static func installCopy() throws -> (app: URL, fresh: Bool) {
+        guard !installed else { return (running, false) }
         try signed(running,version:version,gatekeeper:true)
-        let locations = directories.map { $0.appendingPathComponent(name,isDirectory:true) }
-        let existing = locations.first(where: { fm.fileExists(atPath:$0.path) })
+        let existing = Self.existing
         var previous: String?
         if let existing {
             guard supported(existing) else { throw UpdateIssue.location }
             let found = try info(existing)
             try signed(existing,version:found,gatekeeper:true)
-            if found.compare(version,options:.numeric) != .orderedAscending { return existing }
+            if found.compare(version,options:.numeric) != .orderedAscending { return (existing, false) }
             previous = found
         }
         let dir = existing?.deletingLastPathComponent() ??
@@ -196,7 +198,7 @@ enum MacDistribution {
         } else {
             guard renamex_np(copy.path,dest.path,UInt32(RENAME_EXCL)) == 0 else { throw UpdateIssue.changed }
         }
-        return dest
+        return (dest, previous == nil)
     }
 }
 

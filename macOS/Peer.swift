@@ -5,7 +5,14 @@ import Foundation
 final class InputReceiver {
     private var input = InputState()
     private let emit: (Frame) -> Void
-    init(_ emit: @escaping (Frame) -> Void) { self.emit = emit }
+    private let browser: Bool
+    init(_ emit: @escaping (Frame) -> Void, browser: Bool = false) {
+        self.emit = emit
+        self.browser = browser
+    }
+    private static let browserKeys: Set<String> = [
+        "Backspace","Enter","Tab","Escape","Delete","ArrowLeft","ArrowUp","ArrowRight","ArrowDown","Home","End","PageUp","PageDown"
+    ]
     var active: Bool { input.active }
     func reset() {
         for f in input.end() { emit(f) }
@@ -33,8 +40,17 @@ final class InputReceiver {
                 else { throw WireFailure.protocolError }
                 return n.doubleValue
             }
+            if kind == "text" {
+                guard browser, frames.count == 1, let value = f["text"] as? String,
+                      (1...128).contains(value.utf16.count),
+                      value.unicodeScalars.allSatisfy({ $0.value >= 32 && !(127...159).contains($0.value) })
+                else { throw WireFailure.protocolError }
+                emit(["kind":"text","text":value])
+                continue
+            }
             if kind == "keydown" || kind == "keyup" {
-                guard let code = f["code"] as? String, Physical.ids[code] != nil else {
+                guard let code = f["code"] as? String, Physical.ids[code] != nil,
+                      !browser || Self.browserKeys.contains(code) else {
                     throw WireFailure.protocolError
                 }
                 if code == "Lang1", f["korean"] as? Bool == true, input.mods & 15 == 0 {
@@ -126,7 +142,7 @@ enum Exchange {
             wire.stop()
             desktop.stop()
         }
-        let receiver = InputReceiver(desktop.perform)
+        let receiver = InputReceiver(desktop.perform, browser:wire.browserRequest)
         do { try desktop.start() } catch {
             try? wire.send(.unavailable)
             throw error
@@ -210,11 +226,18 @@ final class HostService {
     private var current: Inventory?
     private var grants = Access()
     private var available = false
-    private let create: (Bool) -> SharedDesktop
+    private let create: () -> SharedDesktop
     var changed: (() -> Void)?
-    init(create: @escaping (Bool) -> SharedDesktop) { self.create = create }
+    init(create: @escaping () -> SharedDesktop) { self.create = create }
     var name: String? { lock.withLock { user?.name } }
     var running: Bool { lock.withLock { !listeners.isEmpty } }
+    func mobileAddress(_ me: Machine?) -> String? {
+        guard let me else { return nil }
+        return lock.withLock {
+            let bound = me.addresses.filter { listeners[$0]?.live == true }
+            return bound.first(where: { !$0.contains(":") }) ?? bound.first ?? me.address
+        }
+    }
     func stopAndDrain() {
         stop()
         _ = sessions.wait(timeout: .now() + 1.2)
@@ -283,16 +306,16 @@ final class HostService {
                 return (me, p)
             })
         else { return }
-        let (kind, data) = try wire.receive([.probe, .connect], timeout: 3)
-        guard data == Data(me.id.utf8) else { return }
+        let kind = try wire.opening(local:local, target:me.id)
+        guard peer.computer || wire.browserRequest else { return }
         let result: Packet = lock.withLock {
             guard listeners[local] === listener, available, grants.allows(me, peer, verified: true) else {
                 return .denied
             }
             return control == nil ? .ready : .busy
         }
-        if result != .ready || kind == .probe {
-            try wire.send(result)
+        if result == .denied || (!wire.browserRequest && (result != .ready || kind == .probe)) {
+            if !wire.browserRequest { try wire.send(result) }
             return
         }
         // Recheck both the inventory and the actual source address at connection time.
@@ -300,8 +323,15 @@ final class HostService {
             let peerNow = live.candidate(remote), peer.matches(peerNow),
             HostEnvironment.verified(peerNow, remote)
         else {
-            try wire.send(.denied)
+            if !wire.browserRequest { try wire.send(.denied) }
             return
+        }
+        if wire.browserRequest {
+            let stillAllowed = lock.withLock {
+                available && listeners[local] === listener && grants.allows(me,peer,verified:true)
+                    && current?.candidate(remote)?.matches(peer) == true
+            }
+            guard stillAllowed, try wire.respondToBrowser(name: selfNow.name) else { return }
         }
         let admission: Packet = lock.withLock {
             guard available, listeners[local] === listener, grants.allows(me, peer, verified: true),
@@ -328,7 +358,7 @@ final class HostService {
             sessions.leave()
             changed?()
         }
-        try Exchange.serve(wire, create(lock.withLock { grants.sound }))
+        try Exchange.serve(wire, create())
     }
 }
 

@@ -1,0 +1,389 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,height=device-height,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<meta name="theme-color" content="#101016">
+<title>Remote Rium · 모바일 연결</title>
+<style nonce="##NONCE##">
+:root{color-scheme:dark;font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;--fg:#f8f6ff;--muted:#afaebc;--mint:#65ead4;--glow:#b69aff;--edge:#383641}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;color:var(--fg);background:#101016;overflow:hidden;overscroll-behavior:none;user-select:none;-webkit-user-select:none;letter-spacing:-.02em}
+html,body,#app{width:100%;height:100%;height:100dvh}
+#app{position:fixed;inset:0;display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+button,input{font:inherit;color:inherit;min-width:0}
+button{cursor:pointer;border:1px solid #ffffff10;min-height:44px;background:#262531;border-radius:14px;display:inline-flex;gap:6px;align-items:center;justify-content:center;font-size:14px;font-weight:600;white-space:nowrap;padding:0 14px;touch-action:manipulation}
+button:active{background:#37354c;transform:translateY(1px)}
+button:focus-visible,input:focus-visible{outline:3px solid #b99ffa;outline-offset:1px}
+button:disabled{cursor:default;color:#c3bccf;background:#34333f}
+button.primary{background:#b99aff;color:#21143f;box-shadow:0 5px 22px #8e61df28;border-color:#ddccff66}
+button.primary:active{background:#ab8cf8}
+button.primary:disabled{color:#c3bccf;background:#34333f}
+[hidden]{display:none!important}
+svg{display:block;flex-shrink:0;width:20px;height:20px;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.7}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 19px}
+.brand{font-size:21px;letter-spacing:-.055em;font-weight:730;white-space:nowrap}.brand b{color:var(--glow);font-weight:inherit}
+.network{font-size:12px;color:var(--muted);display:flex;gap:7px;align-items:center;white-space:nowrap}
+.network:before{content:"";width:7px;height:7px;background:var(--mint);border-radius:10px;box-shadow:0 0 9px #49e4be66}
+#home{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;background:radial-gradient(110% 80% at 50% 28%,#30274680,transparent 65%)}
+#landing{position:relative;text-align:center;width:min(100%,420px);margin:auto;padding:18px 24px 26px;display:flex;align-items:center;flex-direction:column}
+#emblem{width:130px;height:114px;display:grid;place-items:center;position:relative;color:#b69cff;margin-bottom:14px}
+#emblem:before{content:"";position:absolute;width:110px;aspect-ratio:1;border-radius:35px;background:linear-gradient(145deg,#393348,#201e2c 70%);border:1px solid #55486e;box-shadow:inset 1px 1px 1px #ffffff20,0 12px 22px #0007}
+#emblem svg{position:relative;width:62px;height:62px;stroke-width:1.2;filter:drop-shadow(0 3px 10px #c2a2ff31)}
+#emblem:after{content:"";position:absolute;right:8px;bottom:5px;width:16px;height:16px;border-radius:50%;background:var(--mint);border:5px solid #1e1a29}
+.eyebrow{color:#c3addf;font-size:13px;font-weight:600}
+h1{font-size:clamp(22px,6.6vw,31px);line-height:1.26;letter-spacing:-.04em;margin:6px 0 12px;overflow-wrap:anywhere;max-width:100%}
+#message{color:#c7c4d1;max-width:310px;margin:0 0 28px;font-size:14px;word-break:keep-all}
+#connect{width:100%;height:55px;font-size:17px;gap:9px}
+#tip{font-size:13px;color:var(--muted);margin:18px 0 0;word-break:keep-all}
+#privacy{font-size:12px;text-align:center;line-height:1.65;color:#9996a8;margin:18px 16px 22px;word-break:keep-all}
+#remote{display:flex;flex:1;min-height:0;flex-direction:column}
+#topbar{display:flex;align-items:center;justify-content:space-between;padding:7px 10px 7px 14px;gap:12px}
+#topbar span{font-size:13px;color:var(--mint);min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;display:block}
+#leave{min-height:37px;font-size:13px;color:#ffb6c3;background:#392531;border:0;border-radius:12px}
+#stage{position:relative;flex:1;min-width:0;min-height:0;overflow:hidden;touch-action:none;background:#08080b;-webkit-touch-callout:none;outline:none}
+#screen{position:absolute;display:block;pointer-events:none;transform-origin:0 0}
+#hint{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);padding:7px 14px;color:#f7f4ff;background:#16141fe0;border-radius:16px;font-size:12px;width:max-content;max-width:94%;text-align:center;pointer-events:none}
+#tools,#keys,#composer{display:flex;justify-content:center;align-items:center;gap:7px;padding:8px 10px}
+#tools button{flex:1;max-width:156px}
+#keys{padding-bottom:0}
+#keys button{flex:1;padding:0 5px;max-width:80px}
+#composer{padding-bottom:0}#composer input{background:#08080d;border:1px solid var(--edge);border-radius:12px;padding:9px 12px;flex:1;min-width:0;font-size:16px;user-select:text;-webkit-user-select:text}
+#composer button{flex-shrink:0}
+#keys.open,#composer.open{display:flex}
+#keyboard[aria-pressed=true]{color:#dec8ff;background:#463364}
+@media(max-width:390px){#tools button{font-size:13px;padding:0 8px;gap:5px}#tools svg{width:17px}header{padding:12px}#keys{gap:5px}}
+@media(max-width:340px){#tools svg{display:none}#tools,#keys{gap:4px;padding-inline:6px}#tools button{font-size:12px;padding:0 7px}}
+@media(orientation:landscape) and (max-height:580px){
+ header{padding:9px 19px}#landing{display:grid;grid-template-columns:135px 1fr;gap:8px 12px;max-width:590px;width:100%;text-align:left;padding:10px 20px}
+ #emblem{grid-area:1/1/6/2;margin:0}#message,h1,#tip{margin:0}h1{font-size:22px}#privacy{margin:8px 15px;font-size:11px}
+ #connect{height:44px}#tip{font-size:12px}#message{font-size:13px;max-width:none}
+ #remote{display:grid;grid-template-rows:minmax(0,1fr) auto auto;grid-template-columns:minmax(0,1fr) 82px}
+ #stage{grid-column:1;grid-row:1}#topbar{grid-column:2;grid-row:1;align-self:start;padding:5px}
+ #topbar span{display:none}#leave{width:100%}
+ #tools{flex-direction:column;grid-column:2;grid-row:1;gap:6px;align-self:end;padding:6px}
+ #tools button{flex:auto;width:70px;min-height:42px;font-size:12px;padding:0 4px}#tools svg{display:none}
+ #keys{grid-row:2;grid-column:1/-1;padding:4px 8px 0}#keys button{min-height:35px}
+ #composer{grid-row:3;grid-column:1/-1;padding:4px 8px}
+}
+@media(max-height:260px){#keys{display:none}#tools{flex-direction:row;flex-wrap:wrap}#tools button{min-height:30px}#right,#fit{display:none}}
+</style>
+</head>
+<body>
+<div id="app">
+<section id="home">
+<header><div class="brand">Remote <b>Rium</b></div><span class="network">Tailscale</span></header>
+<main id="landing">
+ <div id="emblem"><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="2" y="4" width="28" height="19" rx="3"/><path d="M16 23v5m-6 0h12M11 15l4-4m-4 4 4 4m-4-4h10"/></svg></div>
+ <span class="eyebrow">연결할 컴퓨터</span>
+ <h1 id="machine">##DEVICE##</h1>
+ <p id="message" role="status">이 기기에서 원격 화면을 보고 조작할 수 있어요.<br>컴퓨터에서 재생되는 소리도 함께 들립니다.</p>
+ <button id="connect" class="primary"><span id="action">연결하기</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></button>
+ <p id="tip">한 번 탭하면 클릭, 길게 누르면 우클릭</p>
+</main>
+<p id="privacy">원격 컴퓨터와 이 기기 사이에서만 연결됩니다.<br>앱이나 추가 로그인 없이 사용할 수 있어요.</p>
+</section>
+<section id="remote" hidden>
+ <div id="topbar"><span id="label">##DEVICE##</span><button id="leave">연결 종료</button></div>
+ <div id="stage" tabindex="0" aria-label="원격 컴퓨터 화면"><canvas id="screen" width="1" height="1"></canvas><div id="hint" hidden role="status"></div></div>
+ <div id="keys" hidden>
+  <button data-key="Escape">Esc</button><button data-key="Tab">Tab</button><button data-key="ArrowLeft" aria-label="왼쪽">←</button><button data-key="ArrowUp" aria-label="위">↑</button><button data-key="ArrowDown" aria-label="아래">↓</button><button data-key="ArrowRight" aria-label="오른쪽">→</button><button data-key="Backspace" aria-label="지우기">⌫</button>
+ </div>
+ <div id="composer" hidden>
+  <input id="text" type="text" inputmode="text" enterkeyhint="send" placeholder="보낼 글자 입력" aria-label="원격 컴퓨터로 보낼 글자" maxlength="128" autocomplete="off" autocorrect="off" spellcheck="false" autocapitalize="off">
+  <button id="commit" class="primary">보내기</button><button data-key="Enter">Enter</button>
+ </div>
+ <div id="tools">
+  <button id="keyboard" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M6 9h.4m3.5 0h.4m3.5 0h.4m3.5 0h.4M6 12h.4m3.5 0h.4m3.5 0h.4m3.5 0h.4M9 15h6"/></svg>키보드</button>
+  <button id="right">우클릭</button>
+  <button id="fit">확대</button>
+  <button id="full">전체 화면</button>
+ </div>
+</section>
+</div>
+<script nonce="##NONCE##">
+'use strict';
+const $=id=>document.getElementById(id),stage=$('stage'),canvas=$('screen'),paint=canvas.getContext('2d',{alpha:false});
+const encoder=new TextEncoder(), clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
+let socket=null,ready=false,active=false,begun=false,watchdog,hintTimer,context=null,nextSound=0,early=null;
+let scale=1,panX=0,panY=0,shown={x:0,y:0,w:1,h:1},lastPoint={x:.5,y:.5},immersive=false;
+const kind={denied:4,busy:5,unavailable:6,accepted:7,picture:8,input:9,ack:10,idle:11,close:12,audio:13};
+function send(code,data){
+  if(!socket||socket.readyState!==WebSocket.OPEN)return;
+  const bytes=data?encoder.encode(JSON.stringify(data)):null;
+  if((bytes?.length||0)>65534||socket.bufferedAmount>512*1024){end('연결이 느려졌습니다. 다시 연결하세요.');return}
+  const packet=new Uint8Array(1+(bytes?.length||0));
+  packet[0]=code;if(bytes)packet.set(bytes,1);socket.send(packet)
+}
+function events(...items){
+  if(!ready||!active||document.hidden)return;
+  if(!begun){begun=true;send(kind.input,[{kind:'begin',caps:false}])}
+  send(kind.input,items)
+}
+function resetInput(){
+  cancelTouch();
+  if(begun&&socket?.readyState===WebSocket.OPEN&&socket.bufferedAmount<512*1024){
+    begun=false;send(kind.input,[{kind:'end'}])
+  }
+  begun=false
+}
+function end(reason){
+  active=ready=false;clearTimeout(watchdog);clearTimeout(hintTimer);resetInput();
+  const old=socket;socket=null;
+  if(old){try{if(old.readyState===WebSocket.OPEN)old.send(new Uint8Array([kind.close]));old.close()}catch{}}
+  if(context){try{context.close().catch(()=>{})}catch{} context=null}
+  nextSound=0;early=null;
+  $('text').value='';$('text').blur();showKeys(false);
+  canvas.width=canvas.height=1;
+  $('home').hidden=false;$('remote').hidden=true;$('connect').disabled=false;
+  $('action').textContent='다시 연결';$('message').textContent=reason;
+  if(document.fullscreenElement)document.exitFullscreen?.().catch(()=>{});
+  else if(document.webkitFullscreenElement)document.webkitExitFullscreen?.();
+  immersive=false;$('topbar').hidden=false;$('full').textContent='전체 화면';
+  $('hint').hidden=true
+}
+function hint(message){
+  $('hint').textContent=message;$('hint').hidden=false;clearTimeout(hintTimer);
+  hintTimer=setTimeout(()=>$('hint').hidden=true,2800)
+}
+function resetTimer(ms=11000){
+  clearTimeout(watchdog);watchdog=setTimeout(()=>end('컴퓨터가 응답하지 않습니다. 수신 상태를 확인하세요.'),ms)
+}
+function audio(bytes){
+  if(!context||!bytes.length||bytes.length>49152||bytes.length%4)return;
+  if(!ready){early=bytes;return}
+  try{
+    if(context.state==='suspended'||context.state==='interrupted')context.resume().catch(()=>{});
+    const now=context.currentTime;if(nextSound>now+.24)return;
+    const frames=bytes.length/4,view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+    const buffer=context.createBuffer(2,frames,48000);
+    for(let channel=0;channel<2;channel++){
+      const side=buffer.getChannelData(channel);
+      for(let i=0;i<frames;i++)side[i]=view.getInt16(i*4+channel*2,true)/32768
+    }
+    const source=context.createBufferSource();source.buffer=buffer;source.connect(context.destination);
+    if(nextSound<now+.005)nextSound=now+.065;
+    source.start(nextSound);nextSound+=frames/48000
+  }catch{}
+}
+function layout(){
+  if(!ready)return;
+  const w=stage.clientWidth,h=stage.clientHeight;if(!w||!h)return;
+  const fit=Math.min(w/canvas.width,h/canvas.height)*scale;
+  const dw=canvas.width*fit,dh=canvas.height*fit;
+  const maxX=Math.max(0,(dw-w)/2),maxY=Math.max(0,(dh-h)/2);
+  panX=clamp(panX,-maxX,maxX);panY=clamp(panY,-maxY,maxY);
+  shown={x:(w-dw)/2+panX,y:(h-dh)/2+panY,w:dw,h:dh};
+  canvas.style.width=dw+'px';canvas.style.height=dh+'px';
+  canvas.style.transform='translate('+shown.x+'px,'+shown.y+'px)';
+  $('fit').textContent=scale>1?'맞춤':'확대'
+}
+async function draw(ws,bytes){
+  if(bytes.length<4||bytes.length>4194304||bytes[0]!==255||bytes[1]!==216)throw Error('image');
+  const blob=new Blob([bytes],{type:'image/jpeg'});
+  let image;
+  if(window.createImageBitmap)image=await createImageBitmap(blob);
+  else{
+    const url=URL.createObjectURL(blob);
+    try{image=new Image();image.src=url;await image.decode()}finally{URL.revokeObjectURL(url)}
+  }
+  try{
+    if(socket!==ws||!active)return;
+    const w=image.width,h=image.height;
+    if(!w||!h||w*h>4194304)throw Error('size');
+    if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
+    paint.drawImage(image,0,0);
+    if(!ready){
+      ready=true;scale=1;panX=panY=0;lastPoint={x:.5,y:.5};
+      $('home').hidden=true;$('remote').hidden=false;
+      hint('두 손가락으로 스크롤하거나 확대하세요.');
+      if(early){audio(early);early=null}
+    }
+    layout();send(kind.ack)
+  }finally{image.close?.()}
+}
+function connect(){
+  if(socket||document.hidden)return;
+  $('connect').disabled=true;$('action').textContent='연결 중…';
+  $('message').textContent='Tailscale에서 컴퓨터를 확인하고 있습니다.';
+  // Start the output context as part of the user's connect tap, including on iOS.
+  try{const Audio=window.AudioContext||window.webkitAudioContext;
+    context=new Audio({latencyHint:'interactive'});context.resume().catch(()=>{})
+  }catch{context=null}
+  let ws;
+  try{ws=new WebSocket('ws://'+location.host+'/session','remote-rium.v1')}
+  catch{return end('이 링크로 연결할 수 없습니다. 최신 주소를 확인하세요.')}
+  socket=ws;ws.binaryType='arraybuffer';resetTimer(16000);
+  let frames=Promise.resolve(),queued=0;
+  ws.onmessage=event=>{
+    if(ws!==socket)return;
+    const packet=new Uint8Array(event.data),k=packet[0],body=packet.subarray(1);
+    if(k===kind.busy)return end('이미 다른 기기에서 접속 중입니다.');
+    if(k===kind.denied)return end('이 기기에서 접속할 수 없습니다.');
+    if(k===kind.unavailable)return end('컴퓨터에서 화면 기록과 제어 권한을 확인하세요.');
+    if(k===kind.close)return end('컴퓨터에서 연결을 종료했습니다.');
+    if(!active&&k===kind.accepted&&!body.length){
+      active=true;resetTimer();$('message').textContent='원격 화면을 불러오고 있습니다.';return
+    }
+    if(!active)return end('연결 정보를 확인할 수 없습니다.');
+    if(k===kind.audio){audio(body);return}
+    if(k===kind.idle&&ready){send(kind.ack);resetTimer();return}
+    if(k!==kind.picture||++queued>2)return end('원격 화면을 표시할 수 없습니다.');
+    resetTimer();
+    frames=frames.then(()=>socket===ws&&draw(ws,body)).catch(()=>{if(socket===ws)end('원격 화면을 읽을 수 없습니다.')}).finally(()=>queued--)
+  };
+  ws.onclose=()=>{if(socket===ws)end(ready?'연결이 종료되었습니다.':'Tailscale 연결과 원격 컴퓨터의 수신 상태를 확인하세요.')};
+  ws.onerror=()=>{if(socket===ws)end('Tailscale 연결과 원격 컴퓨터의 수신 상태를 확인하세요.')}
+}
+const touches=new Map();
+let single=null,pair=null,hold=0,previousTap=null;
+function at(clientX,clientY,clip=false){
+  const r=stage.getBoundingClientRect();
+  const x=(clientX-r.left-shown.x)/shown.w,y=(clientY-r.top-shown.y)/shown.h;
+  if(!clip&&(x<0||y<0||x>1||y>1))return null;
+  return {x:clamp(x,0,1),y:clamp(y,0,1)}
+}
+function point(kind,p,button=0,clicks=1){return {kind,x:p.x,y:p.y,button,clicks}}
+function tap(p,button=0){
+  if(!p)return;
+  const now=performance.now(),n=button===0&&previousTap&&now-previousTap.at<370&&
+    Math.hypot((previousTap.x-p.x)*shown.w,(previousTap.y-p.y)*shown.h)<16?2:1;
+  previousTap=n===1&&button===0?{...p,at:now}:null;
+  lastPoint=p;events(point('mousedown',p,button,n),point('mouseup',p,button,n))
+}
+function cancelTouch(){
+  clearTimeout(hold);
+  if(single?.down)events(point('mouseup',lastPoint,single.button));
+  touches.clear();single=pair=null
+}
+function getPair(){
+  const [a,b]=touches.values();
+  return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,d:Math.max(1,Math.hypot(a.x-b.x,a.y-b.y))}
+}
+stage.oncontextmenu=e=>e.preventDefault();
+stage.onpointerdown=e=>{
+  if(!ready)return;
+  e.preventDefault();
+  stage.setPointerCapture(e.pointerId);
+  touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(touches.size>1){
+    clearTimeout(hold);
+    if(single?.down)events(point('mouseup',lastPoint,single.button));
+    single=null;
+    if(touches.size===2)pair={...getPair(),gesture:false};
+    return
+  }
+  const p=at(e.clientX,e.clientY);
+  if(!p)return;
+  lastPoint=p;
+  const button=e.button===2?2:e.button===1?1:0;
+  single={id:e.pointerId,x:e.clientX,y:e.clientY,p,button,down:false,done:false};
+  if(e.pointerType!=='mouse')hold=setTimeout(()=>{
+    if(single&&!single.down&&touches.size===1){single.done=true;tap(p,2)}
+  },550)
+};
+stage.onpointermove=e=>{
+  if(!ready)return;
+  if(!touches.has(e.pointerId)){
+    const p=at(e.clientX,e.clientY);
+    if(p&&!touches.size&&e.pointerType==='mouse'){lastPoint=p;events(point('mousemove',p))}
+    return
+  }
+  touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(touches.size===2&&pair){
+    const next=getPair(),dx=next.x-pair.x,dy=next.y-pair.y;
+    const zooming=pair.gesture||Math.abs(next.d-pair.d)>3;
+    if(zooming||scale>1){
+      const r=stage.getBoundingClientRect(),x=next.x-r.left-r.width/2,y=next.y-r.top-r.height/2;
+      const factor=zooming?clamp(scale*next.d/pair.d,1,5)/scale:1;
+      panX=x+(panX+dx-x)*factor;panY=y+(panY+dy-y)*factor;scale*=factor;layout()
+    }else{
+      const p=at(next.x,next.y,true);
+      events({kind:'wheel',...p,dx:clamp(-dx*2,-200,200),dy:clamp(-dy*2,-200,200)})
+    }
+    pair={...next,gesture:zooming};
+    return
+  }
+  if(!single||single.id!==e.pointerId||single.done)return;
+  if(!single.down&&Math.hypot(e.clientX-single.x,e.clientY-single.y)>(e.pointerType==='mouse'?2:7)){
+    clearTimeout(hold);single.down=true;events(point('mousedown',single.p,single.button))
+  }
+  if(single.down){lastPoint=at(e.clientX,e.clientY,true);events(point('mousemove',lastPoint))}
+};
+stage.onpointerup=e=>{
+  clearTimeout(hold);touches.delete(e.pointerId);
+  if(single?.id===e.pointerId&&!single.done){
+    if(single.down){lastPoint=at(e.clientX,e.clientY,true);events(point('mouseup',lastPoint,single.button))}
+    else tap(single.p,single.button)
+  }
+  single=null;if(touches.size<2)pair=null
+};
+stage.onlostpointercapture=e=>{if(touches.has(e.pointerId))cancelTouch()};
+stage.onpointercancel=cancelTouch;
+stage.addEventListener('wheel',e=>{
+  e.preventDefault();const p=at(e.clientX,e.clientY);
+  if(p)events({kind:'wheel',...p,dx:clamp(e.deltaX,-2000,2000),dy:clamp(e.deltaY,-2000,2000),lines:e.deltaMode===1})
+},{passive:false});
+function key(code){events({kind:'keydown',code},{kind:'keyup',code})}
+function showKeys(open){
+  $('keyboard').setAttribute('aria-pressed',String(open));
+  $('composer').hidden=$('keys').hidden=!open;
+  if(open)$('text').focus({preventScroll:true});else $('text').blur();
+  layout()
+}
+function commit(){
+  const text=$('text').value.normalize('NFC').replace(/[\u0000-\u001f\u007f-\u009f]/g,'');
+  if(text&&text.length<=128){events({kind:'text',text});$('text').value=''}
+  else if(!$('text').value)key('Enter')
+}
+for(const b of document.querySelectorAll('[data-key]')){
+  b.onpointerdown=e=>e.preventDefault();
+  b.onclick=()=>key(b.dataset.key)
+}
+$('text').onkeydown=e=>{
+  if(e.isComposing||e.keyCode===229)return;
+  if(e.key==='Enter'){e.preventDefault();commit()}
+  else if(e.key==='Backspace'&&!$('text').value){e.preventDefault();key('Backspace')}
+};
+$('commit').onpointerdown=e=>e.preventDefault();
+$('commit').onclick=commit;
+$('keyboard').onclick=()=>showKeys($('composer').hidden);
+$('right').onclick=()=>tap(lastPoint,2);
+$('fit').onclick=()=>{scale=scale>1?1:2;panX=panY=0;layout()};
+$('connect').onclick=connect;
+$('leave').onclick=()=>end('연결을 종료했습니다.');
+$('full').onclick=async()=>{
+  try{
+    if(document.fullscreenElement||document.webkitFullscreenElement){
+      if(document.exitFullscreen)await document.exitFullscreen();else document.webkitExitFullscreen()
+    }else{
+      const element=$('app');
+      if(element.requestFullscreen)await element.requestFullscreen();
+      else if(element.webkitRequestFullscreen)element.webkitRequestFullscreen();
+      else throw Error('unsupported')
+    }
+  }catch{hint('이 브라우저에서는 기기를 가로로 돌리면 더 크게 볼 수 있습니다.')}
+};
+function screenChanged(){
+  immersive=!!(document.fullscreenElement||document.webkitFullscreenElement);
+  $('full').textContent=immersive?'창 모드':'전체 화면';layout()
+}
+document.addEventListener('fullscreenchange',screenChanged);
+document.addEventListener('webkitfullscreenchange',screenChanged);
+window.addEventListener('blur',resetInput);
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&socket)end('화면을 벗어나 연결을 종료했습니다.')});
+window.addEventListener('pagehide',()=>{if(socket)end('연결을 종료했습니다.')});
+const viewport=()=>{
+  // Track the visible area when the iOS keyboard covers the layout viewport.
+  const view=window.visualViewport;
+  if(view&&Math.abs(view.scale-1)<.01){$('app').style.height=view.height+'px';$('app').style.top=view.offsetTop+'px'}
+  layout()
+};
+window.visualViewport?.addEventListener('resize',viewport);
+window.visualViewport?.addEventListener('scroll',viewport);
+window.addEventListener('resize',viewport);
+if(window.ResizeObserver)new ResizeObserver(layout).observe(stage);
+viewport();
+</script>
+</body>
+</html>

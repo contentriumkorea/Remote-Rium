@@ -12,7 +12,7 @@ using System.Threading.Tasks;
 
 namespace RemoteRium;
 
-internal sealed class InputReceiver(Action<JsonElement> apply)
+internal sealed class InputReceiver(Action<JsonElement> apply, bool browser = false)
 {
     private readonly Input state = new();
     internal bool Active => state.Active;
@@ -38,8 +38,19 @@ internal sealed class InputReceiver(Action<JsonElement> apply)
             if (kind == "begin") { Reset(); state.Begin(e.Flag("caps"), false); continue; }
             if (!state.Active && kind is "keyup" or "mouseup") continue;
             if (!state.Active) throw new InvalidDataException();
+            if (kind == "text")
+            {
+                var text = e.Text("text");
+                if (!browser || a.GetArrayLength() != 1 || text.Length is < 1 or > 128 || text.Any(char.IsControl))
+                    throw new InvalidDataException();
+                apply(JsonSerializer.SerializeToElement(new { kind, text }));
+                continue;
+            }
             if (kind is "keydown" or "keyup")
             {
+                if (browser && e.Text("code") is not ("Backspace" or "Enter" or "Tab" or "Escape" or "Delete"
+                    or "ArrowLeft" or "ArrowUp" or "ArrowRight" or "ArrowDown" or "Home" or "End" or "PageUp" or "PageDown"))
+                    throw new InvalidDataException();
                 if (!Core.Ids.ContainsKey(e.Text("code"))) throw new InvalidDataException();
                 if (e.Text("code") == "Lang1" && e.Flag("korean") && (state.Mods & 15) == 0)
                 {
@@ -81,7 +92,7 @@ internal static class Exchange
 {
     internal static async Task Serve(Wire wire, ISharedDesktop desktop)
     {
-        var input = new InputReceiver(desktop.Perform);
+        var input = new InputReceiver(desktop.Perform, wire.BrowserRequest);
         using var slots = new SemaphoreSlim(2, 2);
         Task? output = null;
         try
@@ -156,7 +167,7 @@ internal static class HostEnvironment
     internal static Task<bool> Verify(Machine peer, string ip, CancellationToken token) => Network.Verify(peer, ip, token);
 }
 #endif
-internal sealed class HostService(Func<bool, ISharedDesktop> create)
+internal sealed class HostService(Func<ISharedDesktop> create)
 {
     private readonly object sync = new();
     private readonly ManualResetEventSlim drained = new(true);
@@ -170,6 +181,15 @@ internal sealed class HostService(Func<bool, ISharedDesktop> create)
     internal Action? Changed { get; set; }
     internal bool Running { get { lock (sync) return listeners.Count > 0; } }
     internal string Viewer { get { lock (sync) return guest?.Name ?? ""; } }
+    internal string MobileAddress(Machine? me)
+    {
+        if (me == null) return "";
+        lock (sync)
+        {
+            var bound = me.Addresses.Where(listeners.ContainsKey).ToArray();
+            return bound.FirstOrDefault(ip => !ip.Contains(':')) ?? bound.FirstOrDefault() ?? me.Address;
+        }
+    }
     internal void StopAndDrain() { Stop(); drained.Wait(1200); }
     internal void Stop() => Reconcile(null, Access.Disabled, false);
     internal void Reconcile(Inventory? inv, Access grants, bool allowed)
@@ -239,16 +259,27 @@ internal sealed class HostService(Func<bool, ISharedDesktop> create)
             if (listeners.GetValueOrDefault(local) != listener || current?.Self == null || current.Candidate(ip) is not Machine other) return;
             me = current.Self; peer = other;
         }
-        var (kind, data) = await wire.Receive(3, Packet.Probe, Packet.Connect).ConfigureAwait(false);
-        if (!data.SequenceEqual(Encoding.UTF8.GetBytes(me.Id))) return;
+        var kind = await wire.Opening(local,me.Id).ConfigureAwait(false);
+        if (!peer.Computer && !wire.BrowserRequest) return;
         Packet reply;
         lock (sync)
             reply = listeners.GetValueOrDefault(local) != listener || !access.Allows(me, peer, true)
                 ? Packet.Denied : active != null ? Packet.Busy : Packet.Ready;
-        if (reply != Packet.Ready || kind == Packet.Probe) { await wire.Send(reply); return; }
+        if (reply == Packet.Denied || (!wire.BrowserRequest && (reply != Packet.Ready || kind == Packet.Probe)))
+        {
+            if (!wire.BrowserRequest) await wire.Send(reply);
+            return;
+        }
         var fresh = await HostEnvironment.Status(wire.Token).ConfigureAwait(false);
         if (!me.Matches(fresh.Self) || !peer.Matches(fresh.Candidate(ip)) || !await HostEnvironment.Verify(peer, ip, wire.Token).ConfigureAwait(false))
-        { await wire.Send(Packet.Denied); return; }
+        { if (!wire.BrowserRequest) await wire.Send(Packet.Denied); return; }
+        if (wire.BrowserRequest)
+        {
+            lock (sync)
+                if (listeners.GetValueOrDefault(local) != listener || !access.Allows(me,peer,true)
+                    || !peer.Matches(current?.Candidate(ip))) return;
+            if (!await wire.RespondToBrowser(me.Name).ConfigureAwait(false)) return;
+        }
         lock (sync)
         {
             if (listeners.GetValueOrDefault(local) != listener || !access.Allows(me, peer, true) || !peer.Matches(current?.Candidate(ip)))
@@ -260,9 +291,7 @@ internal sealed class HostService(Func<bool, ISharedDesktop> create)
         try
         {
             Changed?.Invoke();
-            bool sound;
-            lock (sync) sound = access.Sound;
-            await Exchange.Serve(wire, create(sound)).ConfigureAwait(false);
+            await Exchange.Serve(wire, create()).ConfigureAwait(false);
         }
         finally
         {

@@ -19,12 +19,32 @@ enum FixtureEnvironment {
     }
 }
 extension Interop {
+    // The actual HTTP, WebSocket, admission and input paths are exercised on loopback.
+    static func mobile(_ dir: URL, _ frame: Data) throws {
+        let inv = try Inventory.decode(Data(contentsOf: URL(fileURLWithPath:"Tests/inventory.json")))
+        FixtureEnvironment.status = inv
+        FixtureEnvironment.ip = "100.80.32.12"
+        FixtureEnvironment.identity = Data(#"{"Node":{"StableID":"phone","User":10,"Addresses":["100.80.32.12/32"]}}"#.utf8)
+        let desktop = TestDesktop(frame)
+        let host = HostService(create: { desktop })
+        defer { host.stopAndDrain() }
+        host.reconcile(inv,access:Access(owner:inv.me!.account),allowed:true)
+        guard host.running else { throw WireFailure.inaccessible }
+        try Data(String(FixtureEnvironment.port).utf8).write(to:dir.appendingPathComponent("mobile-port"),options:.atomic)
+        let finish = Wire.now+23
+        while host.name == nil && Wire.now<finish { Thread.sleep(forTimeInterval:0.01) }
+        while host.name != nil && Wire.now<finish { Thread.sleep(forTimeInterval:0.01) }
+        guard desktop.stopped else { throw WireFailure.timeout }
+        check(desktop.history.contains("mousedown 0") && desktop.history.contains("mousedown 2")
+            && desktop.history.contains("wheel") && desktop.history.contains("text") && desktop.history.contains("keydown Enter")
+            && desktop.history.last=="end", "Mobile Swift fixture receives touch, scroll, text and final release")
+    }
     static func admission(_ frame: Data) throws {
         let inv = try Inventory.decode(Data(contentsOf: URL(fileURLWithPath: "Tests/inventory.json")))
         FixtureEnvironment.status = inv
         let access = Access(owner: inv.me!.account)
         let desktop = TestDesktop(frame)
-        let host = HostService(create: { _ in desktop })
+        let host = HostService(create: { desktop })
         defer { host.stop() }
         host.reconcile(inv, access: Access(), allowed: true)
         check(!host.running, "Swift no listener while disabled")
@@ -55,7 +75,8 @@ extension Interop {
         check(host.name == nil && !desktop.stopped, "Swift status probe creates no desktop")
         let session = try request(.connect)
         _ = try session.receive([.accepted])
-        _ = try session.receive([.audio])
+        let (_, playback) = try session.receive([.audio])
+        check(playback == Data(repeating: 0x42, count: 3840), "Swift host sends playback at acceptance without an audio setting")
         _ = try session.receive([.picture])
         try session.send(.ack)
         try session.send(.input, Data(contentsOf: URL(fileURLWithPath: "Tests/events.json")))
@@ -73,5 +94,19 @@ extension Interop {
         check(
             !host.running && host.name == nil && desktop.stopped && desktop.history.last == "end",
             "Swift revocation closes the live socket and releases held keys")
+
+        let fixture = TestDesktop(frame)
+        let separate = HostService(create: { fixture })
+        defer { separate.stop() }
+        separate.reconcile(inv, access: access, allowed: true)
+        let reverse = try request(.connect)
+        _ = try reverse.receive([.accepted])
+        _ = try reverse.receive([.audio])
+        _ = try reverse.receive([.picture])
+        try reverse.send(.audio, playback)
+        let cutoff = Wire.now + 2
+        while separate.name != nil && Wire.now < cutoff { Thread.sleep(forTimeInterval: 0.015) }
+        check(separate.name == nil && fixture.stopped && fixture.history.isEmpty,
+              "Swift host refuses viewer-to-host audio and stops the test session")
     }
 }

@@ -11,7 +11,7 @@ trap 'rm -rf -- "$tmp"' EXIT
 bundle="$tmp/Remote Rium.app"
 mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources" "$tmp/App.iconset"
 cp macOS/Info.plist "$bundle/Contents/"
-cp Web/{Home.html,Connection.jpg,Lab.html,Viewer.html,Bridge.js,Gesture.js} "$bundle/Contents/Resources/"
+cp Web/{Home.html,Mobile.html,Connection.jpg,Lab.html,Viewer.html,Bridge.js,Gesture.js} "$bundle/Contents/Resources/"
 plutil -lint "$bundle/Contents/Info.plist"
 swift Icon.swift "$tmp/App.iconset"
 iconutil -c icns "$tmp/App.iconset" -o "$bundle/Contents/Resources/RemoteRium.icns"

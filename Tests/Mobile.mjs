@@ -1,0 +1,134 @@
+// An isolated Chromium profile talks to both native test hosts over loopback.
+// No live tailnet, user cookies, real input, display capture or speaker output.
+import {spawn} from 'node:child_process';
+import {existsSync,mkdtempSync,readFileSync,unlinkSync,writeFileSync} from 'node:fs';
+import {join} from 'node:path';
+import assert from 'node:assert/strict';
+const [mac,pc,out]=process.argv.slice(2),profile=mkdtempSync(join(out,'mobile-chrome-'));
+const browser=spawn('chromium',[
+  '--headless=new','--mute-audio','--no-proxy-server','--no-first-run','--no-default-browser-check','--disable-background-networking',
+  '--disable-sync','--disable-extensions','--disable-component-update','--no-pings',
+  '--user-data-dir='+profile,'--remote-debugging-pipe','about:blank'
+],{stdio:['ignore','ignore','pipe','pipe','pipe']});
+let err='',buf='',seq=0,sid,count=0;
+browser.stderr.on('data',str=>err=(err+str.toString()).slice(-1600));
+const requests=new Map();
+browser.stdio[4].setEncoding('utf8');
+browser.stdio[4].on('data',str=>{
+  buf+=str;
+  while(buf.includes('\0')){
+    const split=buf.indexOf('\0'),part=buf.slice(0,split);buf=buf.slice(split+1);
+    if(!part)continue;
+    const m=JSON.parse(part);
+    if(!m.id)continue;
+    const c=requests.get(m.id);if(!c)continue;
+    requests.delete(m.id);
+    if(m.error)c.reject(Error(m.error.message));else c.resolve(m.result)
+  }
+});
+function send(method,params={},sessionId=sid){
+  const id=++seq;
+  return new Promise((resolve,reject)=>{
+    requests.set(id,{resolve,reject});
+    browser.stdio[3].write(JSON.stringify({method,params,id,sessionId})+'\0')
+  })
+}
+async function js(expression) {
+  const value=await send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});
+  if(value.exceptionDetails)throw Error(value.exceptionDetails.exception?.description||value.exceptionDetails.text);
+  return value.result?.value
+}
+function check(truth,name){assert.ok(truth,name);count++;console.log('PASS',name)}
+const hold=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+async function waitFor(expression,n=70) {
+  for(let i=0;i<n;i++){if(await js(expression))return;await hold(50)}
+  throw Error('Timed out on '+expression)
+}
+const screen=async (width,height)=>{
+  await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:true});
+  await js('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
+};
+const snapshot=async name=>{
+  const {data}=await send('Page.captureScreenshot',{format:'png'});
+  writeFileSync(join(out,name+'.png'),Buffer.from(data,'base64'))
+};
+const click=async selector=>{
+  const p=await js('(()=>{const b=document.querySelector('+JSON.stringify(selector)+').getBoundingClientRect();return {x:b.x+b.width/2,y:b.y+b.height/2}})()');
+  await send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[p]});
+  await send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]})
+};
+async function mobile(label,exe,args){
+  const marker=join(out,'mobile-port');
+  if(existsSync(marker))unlinkSync(marker);
+  const host=spawn(exe,[...args,'mobile',out],{stdio:['ignore','inherit','inherit']});
+  const done=new Promise(resolve=>host.on('exit',resolve));
+  try {
+    for(let i=0;i<160&&!existsSync(marker)&&host.exitCode==null;i++)await hold(35);
+    assert(existsSync(marker),label+' did not start');
+    const port=Number(readFileSync(marker,'utf8'));unlinkSync(marker);
+    assert(port>1023&&port<=65535);
+    const url='http://127.0.0.1:'+port+'/';
+    // Fetching the page, including a phone's link preview, must not claim the desktop.
+    const request=await fetch(url,{redirect:'error'});
+    const page=await request.text();
+    check(request.ok&&page.includes('연결하기')&&!page.includes('##DEVICE##')&&!page.includes('##NONCE##'),label+' self-contained mobile page');
+    check(request.headers.get('content-security-policy').includes("frame-ancestors 'none'")&&
+      request.headers.get('cache-control')==='no-store'&&request.headers.get('permissions-policy').includes('microphone=()'),label+' private page has anti-framing, no caching, no microphone');
+    await screen(390,844);
+    await send('Page.navigate',{url});
+    await waitFor('location.href==='+JSON.stringify(url)+' && !!document.getElementById("connect") && document.readyState==="complete"');
+    await screen(390,844);
+    check(await js('document.getElementById("remote").hidden && !socket && document.getElementById("machine").textContent.length>0'),label+' link opens without starting capture');
+    if(label==='Mac')await snapshot('mobile');
+    for(const [w,h] of [[320,568],[844,390],[390,844]]){
+      await screen(w,h);
+      check(await js('document.documentElement.scrollWidth<=innerWidth && $("connect").getBoundingClientRect().bottom<=innerHeight && $("connect").getBoundingClientRect().top>0'),label+' mobile connect fits '+w+'x'+h)
+    }
+    await click('#connect');
+    await waitFor('ready || !$("connect").disabled && $("action").textContent==="다시 연결"',115);
+    if(!await js('ready'))throw Error(label+' connection failed '+await js('$("message").textContent'));
+    check(await js('ready&&canvas.width===320&&canvas.height===180&&!$("remote").hidden'),label+' browser over real WebSocket decodes host desktop');
+    await waitFor('nextSound>0');
+    check(await js('context.state==="running"&&nextSound>0'),label+' single Connect gesture starts streaming sound');
+    if(label==='Mac')await snapshot('mobile-session');
+    await screen(844,390);
+    check(await js('stage.clientWidth>500 && $("leave").getBoundingClientRect().right<=innerWidth && $("tools").getBoundingClientRect().bottom<=innerHeight+1'),label+' landscape controller fits');
+    const pt=await js('(()=>{let r=canvas.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()');
+    const touch=async(type,...arr)=>send('Input.dispatchTouchEvent',{type,touchPoints:arr.map((p,id)=>({x:pt.x+p[0],y:pt.y+p[1],id:id+1}))});
+    await touch('touchStart',[0,0]);await touch('touchEnd');
+    await touch('touchStart',[0,0]);await touch('touchMove',[24,8]);await touch('touchEnd');
+    await touch('touchStart',[-50,0],[50,0]);await touch('touchMove',[-50,-24],[50,-24]);await touch('touchEnd');
+    await click('#right');
+    await click('#fit');await waitFor('scale>1');
+    check(await js('scale===2 && $("fit").textContent==="맞춤"'),label+' local zoom without a host command');
+    await click('#fit');
+    await screen(390,844);
+    await click('#keyboard');
+    await waitFor('!$("composer").hidden');
+    await send('Input.insertText',{text:'안녕 Remote Rium'});
+    await click('#commit');await click('[data-key="Enter"]');
+    await waitFor('$("text").value===""');
+    check(await js('begun && !$("keys").hidden && $("composer").getBoundingClientRect().right<=innerWidth'),label+' committed Korean text and editing keys');
+    if(label==='Mac')await snapshot('mobile-keyboard');
+    await click('#leave');
+    await waitFor('!socket&&!ready&&$("remote").hidden');
+    check(await js('!context && canvas.width===1 && $("text").value==="" && errors.length===0'),label+' mobile disconnect releases canvas, audio and typed text');
+    assert.equal(await done,0,label+' host event checks');
+  }finally{if(host.exitCode==null)host.kill()}
+}
+const watchdog=setTimeout(()=>{console.error('mobile test timeout');browser.kill();process.exit(3)},53000);
+try {
+  const info=(await send('Target.getTargets')).targetInfos.find(v=>v.type==='page');
+  sid=(await send('Target.attachToTarget',{targetId:info.targetId,flatten:true})).sessionId;
+  await send('Page.enable');await send('Runtime.enable');
+  await send('Page.addScriptToEvaluateOnNewDocument',{source:'window.errors=[];window.addEventListener("error",e=>errors.push(e.message));'});
+  await send('Emulation.setFocusEmulationEnabled',{enabled:true});
+  await send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:5});
+  await mobile('Mac',mac,[]);
+  await mobile('Windows','dotnet',[pc,'--interop']);
+  console.log('OK',count,'mobile browser checks with Swift and .NET hosts')
+}catch(e){
+  console.error(e.stack);
+  try{console.error(await js('JSON.stringify({errors:window.errors,message:document.getElementById("message")?.textContent,stage:document.getElementById("stage")?.getBoundingClientRect(),status:document.getElementById("action")?.textContent})'))}catch{}
+  process.exitCode=2
+}finally{clearTimeout(watchdog);browser.kill()}

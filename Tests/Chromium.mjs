@@ -104,14 +104,35 @@ try {
   const example={id:'t',name:'편집실 1',os:'Windows',computer:true,host:'edit.example.ts.net',ips:['100.80.32.11'],open:true,ok:true,online:true,status:'연결 가능'};
   const cards=Array.from({length:90},(_,i)=>({...example,id:'x'+i,name:'컴퓨터 '+i,host:'edit'+i+'.example.ts.net',ips:[]}));
   const model={devices:[example,...cards],running:true,network:'Tailscale 연결됨',self:{...example,id:'me',host:'local.example.ts.net'},lockPointer:false,extraButtons:true,rightLang:true,f18Lang:true,koreanReady:true};
-  const setupDemo={...model,setup:{show:true,installed:false,idle:true,version:"0.5.0",tailscale:true},
+  const setupDemo={...model,setup:{show:true,installed:false,idle:true,version:"0.6.0",tailscale:true},
     sharing:{possible:true,enabled:false},update:{ready:false,automatic:true,idle:true}};
   await js('window.fixture='+JSON.stringify(setupDemo)+';render(fixture);true');
   check(await js("$('setup').open && $('setupGo').textContent==='설치하고 시작' && getComputedStyle(document.querySelector('.hero')).backgroundImage.includes('base64,/9j/')"),'Windows installer loads bundled art');
   await js("$('setupGo').click()");await pump();
-  check(homeSent.at(-1)?.op==='installApp'&&!homeSent.find(m=>m.op==='host'),'Install request does not enable hosting');
+  check(homeSent.at(-1)?.op==='installApp'&&homeSent.at(-1).receive===true&&homeSent.at(-1).login===true&&
+    !homeSent.find(m=>m.op==='host'),'Both options travel with the fresh install and never arm the portable copy');
+  await js("$('initialLogin').click();render(fixture);$('setupGo').click();true");await pump();
+  check(homeSent.at(-1)?.receive===true&&homeSent.at(-1)?.login===false,'Opt out of login without losing reception on render');
+  await js("$('initialReceive').click();$('initialLogin').click();render(fixture);$('setupGo').click();true");await pump();
+  check(homeSent.at(-1)?.receive===false&&homeSent.at(-1)?.login===true&&
+    await js("$('setupInfo').textContent.includes('접속만')"),'Opt out of receiving while keeping login');
+  await js("$('initialLogin').click();$('setupGo').click();true");await pump();
+  check(homeSent.at(-1)?.receive===false&&homeSent.at(-1)?.login===false,'Both Windows install choices can be off');
+  check(await js("render({...fixture,setup:{...fixture.setup,preserveSettings:true}});$('setupDefaults').hidden && $('setupText').textContent.includes('유지')"),
+    'Windows setup preserves settings when upgrading');
+  await js("render(fixture);$('initialReceive').click();$('initialLogin').click();true");
+  for (const [width,height,deviceScaleFactor] of [[445,386,1],[620,456,1.5],[1920,1080,2],[1536,864,2.5]]) {
+    await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor,mobile:false});
+    check(await js("$('setupGo').getBoundingClientRect().bottom<=innerHeight && $('setup').scrollWidth<=$('setup').clientWidth && $('initialLogin').getBoundingClientRect().right<innerWidth"),
+      'Installer fits '+width+'x'+height+' at '+deviceScaleFactor+'x');
+  }
   await send('Emulation.setDeviceMetricsOverride',{width:538,height:408,deviceScaleFactor:1,mobile:false});
   check(await js("$('setup').scrollWidth<=$('setup').clientWidth && $('setupGo').getBoundingClientRect().bottom<=innerHeight && $('setupInfo').textContent.includes('공유')"),'Windows installer states the Tailscale access scope on a small display');
+  await js("render({...fixture,setup:{...fixture.setup,show:false,installed:true,login:true},sharing:{pending:true,possible:false,enabled:false}});showSharing();true");
+  check(await js("$('hostToggle').checked && !$('hostToggle').disabled && $('login').checked && $('hostHint').textContent.includes('Tailscale')"),
+    'A pending Windows host can be paused even before the VPN is online');
+  await js("$('hostToggle').click();$('shareClose').click();true");await pump();
+  check(homeSent.at(-1)?.op==='host'&&homeSent.at(-1)?.value===false,'Cancel a pending connection before login');
   await js("fixture.setup.installed=true;fixture.sharing={...fixture.sharing,enabled:true,ready:true};render(fixture);true");
   check(await js("!$('setup').open && !$('tips').open && $('count').innerText==='91' && $('receiveState').innerText.includes('접속 대기 중')"),'Installed Windows app opens the list with an accurate online count');
   await js("$('help').click();$('login').click();true");await pump();
@@ -133,8 +154,11 @@ try {
   await js('document.getElementById("query").value="https://edit.example.ts.net:7443/";filter();document.getElementById("query").focus()');
   await key('Enter',13);
   check((await js('current.length===1'))&&homeSent.at(-1)?.op==='open'&&homeSent.at(-1)?.id==='t','Exact address opens only the matching peer');
+  await js('$("query").value="http://100.80.32.11:47831/";filter();$("query").focus()');
+  await key('Enter',13);
+  check(await js('current.length===1')&&homeSent.at(-1)?.op==='open'&&homeSent.at(-1)?.id==='t','Pasted mobile URL opens a known computer in the native viewer');
   const opened=homeSent.filter(m=>m.op==='open').length;
-  for(const q of ['https://','https://unlisted.example.ts.net:7443/','https://edit.example.ts.net:9443/','https://bad@edit.example.ts.net:7443/']){
+  for(const q of ['http://unlisted.invalid:47831/','http://100.80.32.11:123/','http://100.80.32.11:47831/session','https://','https://unlisted.example.ts.net:7443/','https://edit.example.ts.net:9443/','https://bad@edit.example.ts.net:7443/']){
     await js('document.getElementById("query").value='+JSON.stringify(q)+';filter()');
     await key('Enter',13);
   }
@@ -144,17 +168,27 @@ try {
     check(await js('document.documentElement.scrollWidth<=innerWidth && document.querySelector("header").getBoundingClientRect().width<=innerWidth && document.querySelector("footer").getBoundingClientRect().bottom<=innerHeight+1'),'Responsive list '+width+' at '+deviceScaleFactor+'x')
   }
   await send('Emulation.setDeviceMetricsOverride',{width:920,height:654,deviceScaleFactor:1,mobile:false});
+  await js('$("listButton").click();$("mobileButton").click()');
+  check(await js('$("mobile").open && !$("qr").hidden && $("linkValue").textContent==="http://100.80.32.11:47831/"'),'Local QR and numeric mobile address available from the device screen');
+  await js('$("copyLink").click();$("mobileClose").click()');await pump();
+  check(homeSent.at(-1)?.op==='copyLink'&&homeSent.at(-1)?.id==='me','Native app owns link copying without an address from JavaScript');
+  await js('render({...model,devices:[{...model.devices[0],id:"off",online:false,open:false,ok:false},model.devices[0],{...model.devices[1],open:false,ok:false}]})');
+  check(await js('document.querySelector(".device").dataset.key==="t" && document.querySelector(".cta").textContent==="연결"'),'Ready computers and a named Connect action appear first');
+  await js('$("onlinePeers").click()');check(await js('current.length===2'),'Online filter keeps unready computers visible');
+  await js('$("readyPeers").click()');check(await js('current.length===1 && current[0].id==="t"'),'Ready filter selects immediately available computers only');
+  await js('$("allPeers").click();true');
+  await js('render('+JSON.stringify(model)+')');
   const host={enabled:false,ready:false,viewer:'',possible:true,screen:true,control:true,others:[{id:'guest',account:'guest@88',name:'다른 계정',address:'100.88.42.10',online:true,checked:false}]};
   async function setSharing(m){await js('render({...model,sharing:'+JSON.stringify(m)+'})')}
   await setSharing(host);
   await js('$("query").value="";filter();$("shareButton").click()');
-  check(await js('$("tips").open&&!$("hostToggle").checked&&!$("grants")'),'No incoming access until local opt-in');
+  check(await js('$("tips").open&&!$("hostToggle").checked&&!$("grants")'),'An existing pause is shown without a grant list');
   await js('$("hostToggle").click()');await pump();
   check(homeSent.at(-1)?.op==='host'&&homeSent.at(-1)?.value===true&&homeSent.at(-1)?.id==='me','Single owner-scoped host toggle');
   await setSharing({...host,enabled:true,ready:true});
-  check(await js('!$("sound").checked'),'System sound is opt-in');
-  await js('$("sound").click()');await pump();
-  check(homeSent.at(-1)?.op==='sound'&&homeSent.at(-1)?.value===true,'Host controls playback audio');
+  check(await js('!$("sound")&&!$("soundOpt")&&$("shareIntro").textContent.includes("재생 소리")'),'Receiving explains automatic playback and offers no sound switch');
+  await setSharing({...host,enabled:true,ready:true,sound:false});
+  check(await js('!$("sound")&&!$("soundOpt")')&&!homeSent.some(m=>m.op==='sound'),'A stale audio preference cannot disable the stream');
   check(await js('!$("grants")&&!$("guests")&&$("shareIntro").textContent.includes("별도 승인 없이")'), 'Tailscale scope is shown with no guest approval list');
   await js('$("shareClose").click();document.querySelector(".more").click();$("aliasName").value="원격 PC";$("saveAlias").click();true');await pump();
   check(homeSent.at(-1)?.op==='alias'&&homeSent.at(-1)?.id==='t'&&homeSent.at(-1)?.value==='원격 PC','Local alias targets the selected node only');
@@ -220,20 +254,36 @@ try {
   await waitFor('queue.some(m=>m.viewer)');
   await pump();
   const trace=sent.length;
+  await js(`window.audioFixture={opened:0,starts:0};window.AudioContext=class {
+    state='suspended';currentTime=1;
+    constructor(){audioFixture.opened++}
+    async resume(){audioFixture.resumed=true;this.state='running'}
+    async close(){audioFixture.closed=true}
+    createBuffer(c,n,rate){
+      audioFixture.format=[c,n,rate];const channels=[new Float32Array(n),new Float32Array(n)];
+      return {getChannelData(i){audioFixture[i]=channels[i];return channels[i]}}
+    }
+    createBufferSource(){return {connect(){},start(t){audioFixture.start=t;audioFixture.starts++}}}
+  };window.packet=a=>window.chrome.webview.dispatchEvent(new MessageEvent('message',{data:{audio:a}}));
+  packet(btoa(String.fromCharCode(0,64,0,192)))`);
+  check(await js('audioFixture.opened===0'),'Audio waits for the first picture with no hardware access');
   await toggle();await key('KeyC',67);await key('KeyC',67,false);
   check(!sent.slice(trace).some(m=>m.wire?.length),'No network input before a live remote image');
   await js('(()=>{const p=document.createElement("canvas");p.width=320;p.height=180;p.getContext("2d").fillRect(0,0,320,180);window.chrome.webview.dispatchEvent(new MessageEvent("message",{data:{jpeg:p.toDataURL("image/jpeg").split(",")[1]}}))})()');
   await waitFor('queue.some(m=>m.op==="displayed"&&m.ok) && queue.some(m=>m.ready)');
   await pump();
   check(await js('document.getElementById("screen").width===320 && document.getElementById("connection").hidden'),'Local viewer decodes a bounded JPEG and acknowledges it');
+  check(await js('audioFixture.resumed&&audioFixture.format.join(",")==="2,1,48000" && audioFixture[0][0]===.5 && audioFixture[1][0]===-.5 && audioFixture.start>1'),'First picture starts stereo playback even from a suspended context');
+  await js('packet("QQ==");packet("x".repeat(65537));packet("??")');
+  check(await js('audioFixture.starts===1&&audioFixture.opened===1'),'Malformed and oversized audio are ignored');
+  await js('packet(btoa(String.fromCharCode(0,32,0,0)))');
+  check(await js('audioFixture.starts===2&&audioFixture.opened===1')&&!sent.slice(trace).some(m=>m.audio),'Playback continues without a reverse stream or command mode');
   await toggle();
   await key('ControlRight',17,true,2);await key('KeyC',67,true,2);
   await mouse('mousePressed',{x:300,y:12,button:'left',buttons:1,clickCount:1});
   await mouse('mouseReleased',{x:300,y:12,button:'left',buttons:0});
   await mouse('mousePressed',{x:459,y:327,button:'left',buttons:1,clickCount:1});
   await toggle();
-  await js('window.audioFixture={};window.AudioContext=class {state="running";currentTime=1;createBuffer(c,n,rate){audioFixture.format=[c,n,rate];const channels=[new Float32Array(n),new Float32Array(n)];return {getChannelData(i){audioFixture[i]=channels[i];return channels[i]}}}createBufferSource(){return {connect(){},start(t){audioFixture.start=t}}}};window.chrome.webview.dispatchEvent(new MessageEvent("message",{data:{audio:btoa(String.fromCharCode(0,64,0,192))}}))');
-  check(await js('audioFixture.format.join(",")==="2,1,48000" && audioFixture[0][0]===.5 && audioFixture[1][0]===-.5 && audioFixture.start>1'),'Stereo playback scheduling without opening an output device');
   const wire=sent.slice(trace).flatMap(m=>m.wire||[]);
   check(wire.filter(e=>e.kind==='mousedown').length===1 && Math.abs(wire.find(e=>e.kind==='mousedown').y-.5)<.01,'Black bars ignored and click mapped to desktop centre');
   check(wire[0].kind==='begin'&&wire.at(-1).kind==='end'&&wire.some(e=>e.code==='ControlRight')&&wire.some(e=>e.code==='KeyC')&&!wire.some(e=>e.code==='KeyI'),'Only active session shortcuts go onto the native transport');

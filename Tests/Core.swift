@@ -1,4 +1,5 @@
 import AppKit
+import Carbon
 import Foundation
 
 @main
@@ -13,6 +14,47 @@ struct Verify {
         tests += 1
     }
     static func main() throws {
+        let install = InstallPreferences()
+        check(install.receive && install.login, "Fresh Mac install enables receiving and login")
+        check(InstallPreferences.parse(["receive":true]) == nil &&
+            InstallPreferences.parse(["receive":"yes","login":true]) == nil, "Reject incomplete installation intent")
+        for receive in [false,true] {
+            for login in [false,true] {
+                let selection = InstallPreferences(receive:receive,login:login)
+                let message: [String:Any] = ["receive":receive,"login":login]
+                check(InstallPreferences.parse(message) == selection &&
+                    InstallPreferences.selection(selection.arguments,installed:true,configured:false) == selection,
+                    "Mac installer choice receive=\(receive) login=\(login)")
+            }
+        }
+        check(InstallPreferences.selection(install.arguments,installed:true,configured:true) == nil &&
+            InstallPreferences.selection(install.arguments,installed:false,configured:false) == nil &&
+            InstallPreferences.selection([],installed:true,configured:false) == nil,
+            "An update or non-installed Mac launch cannot re-enable disabled settings")
+        let defaultsName = "RemoteRium.Test." + UUID().uuidString
+        let defaults = UserDefaults(suiteName:defaultsName)!
+        defer { defaults.removePersistentDomain(forName:defaultsName) }
+        check(!InstallPreferences.knownUser(defaults), "A new Finder copy can offer install defaults")
+        for key in ["setupCompleteV2","setupCompleteV1","accessV2","accessV3","receiveAfterSetup"] {
+            defaults.set(false,forKey:key)
+            check(InstallPreferences.knownUser(defaults), "Preserve existing Mac state for " + key)
+            defaults.removeObject(forKey:key)
+        }
+        let loginEvent = NSAppleEventDescriptor(eventClass:kCoreEventClass, eventID:kAEOpenApplication,
+            targetDescriptor:nil, returnID:AEReturnID(kAutoGenerateReturnID),transactionID:AETransactionID(kAnyTransactionID))
+        check(!InstallPreferences.loginEvent(loginEvent) && !InstallPreferences.loginEvent(nil),
+            "Ordinary Finder launch is visible")
+        loginEvent.setParam(NSAppleEventDescriptor(enumCode:keyAELaunchedAsLogInItem), forKeyword:keyAEPropData)
+        check(InstallPreferences.loginEvent(loginEvent) &&
+            InstallPreferences.background(installed:true,loginEvent:true,args:[]), "Mac login event starts menu only")
+        check(!InstallPreferences.background(installed:false,loginEvent:true,args:["--background"]) &&
+            !InstallPreferences.background(installed:true,loginEvent:false,args:[]) &&
+            InstallPreferences.background(installed:true,loginEvent:false,args:["--background"]),
+            "Background mode only on an installed Mac, interactive launch opens normally")
+        let waiting = Access(owner:"me@42")
+        check(waiting.waitingForNetwork(nil) && !waiting.enabled(nil) &&
+            !Access(owner:"me@42",paused:true).waitingForNetwork(nil) && !Access().waitingForNetwork(nil),
+            "Offline Mac reception can be paused, but offline intent never permits access")
         let raw = try String(contentsOfFile: CommandLine.arguments[1], encoding: .utf8)
         let inv = try Inventory.decode(Data(raw.utf8))
         check(
@@ -45,11 +87,14 @@ struct Verify {
             ].allSatisfy { Inventory.hostname($0) == nil }, "No arbitrary URL or credentials")
         let me = inv.me!
         let other = inv.peers.first!
+        let phone = inv.candidate("100.80.32.12")!
+        check(phone.id=="phone" && !phone.canCheck && !phone.canOpen && !phone.computer,
+              "Mobile peer can request the browser page but cannot be probed as a host")
         let guest = inv.candidate("100.82.42.102")!
         check(inv.peers.contains(guest) && !guest.canCheck && me.routes(to:guest).isEmpty,
               "Share recipients appear in the device list without a reverse route or probe")
         check(
-            inv.incoming.count == 2 && guest.inboundOnly && !guest.canOpen,
+            inv.incoming.count == 3 && guest.inboundOnly && !guest.canOpen,
             "Inbound-only guest never opens in reverse")
         let noDNS = try Inventory.decode(
             Data(
@@ -67,6 +112,11 @@ struct Verify {
             Network.identity(other, address: "100.80.32.11", data: identity)
                 && !Network.identity(guest, address: "100.82.42.102", data: identity),
             "Whois binds source, node ID and owner")
+        let oldData = Data(#"{"owner":"me@42","paused":true,"sound":false}"#.utf8)
+        let previous = try JSONDecoder().decode(Access.self, from: oldData)
+        let rewritten = try JSONEncoder().encode(previous)
+        check(previous == Access(owner:"me@42",paused:true) && !String(decoding:rewritten,as:UTF8.self).contains("sound"),
+            "Mac retains previous reception choice and drops obsolete audio setting")
         var access = Access()
         check(!access.allows(me, other, verified: true), "Global pause disables all peers")
         access.owner = me.account

@@ -10,7 +10,7 @@ using System.Windows.Forms;
 
 namespace RemoteRium;
 
-internal sealed class WindowsDesktop(bool withSound) : ISharedDesktop
+internal sealed class WindowsDesktop : ISharedDesktop
 {
     [StructLayout(LayoutKind.Sequential)]
     private struct CursorInfo
@@ -58,7 +58,7 @@ internal sealed class WindowsDesktop(bool withSound) : ISharedDesktop
     {
         if (!Environment.UserInteractive || Screen.PrimaryScreen is not Screen screen) throw new InvalidOperationException();
         bounds = screen.Bounds;
-        if (withSound) sound = new SystemAudio();
+        sound = new SystemAudio();
         var all = SystemInformation.VirtualScreen;
         pointer = new WindowsPointer(Post, key => (ushort)MapVirtualKeyW(key, 0),
             bounds.Left - all.Left, bounds.Top - all.Top, bounds.Width, bounds.Height, all.Width, all.Height, Korean.Prepare);

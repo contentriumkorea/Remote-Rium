@@ -70,7 +70,7 @@ final class Client: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     var closing = false
     var testMode = false
     let distribution = DistributionState()
-    let hostService = HostService(create: { MacDesktop(sound: $0) })
+    let hostService = HostService(create: { MacDesktop() })
     var access = Access()
     var sleeping = false, screenLocked = false, viewerStarted = false
     var statusItem: NSStatusItem?
@@ -78,10 +78,7 @@ final class Client: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     var aliases: [String:String] = [:]
     var loginLaunch = false
     func applicationWillFinishLaunching(_ notification: Notification) {
-        guard !testMode, let event = NSAppleEventManager.shared().currentAppleEvent,
-            event.eventID == kAEOpenApplication else { return }
-        loginLaunch = event.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
-            || event.paramDescriptor(forKeyword:keyAELaunchedAsLogInItem)?.booleanValue == true
+        if !testMode { loginLaunch = InstallPreferences.loginEvent(NSAppleEventManager.shared().currentAppleEvent) }
     }
     var link: ViewerLink?
     #if TESTING
@@ -126,15 +123,19 @@ final class Client: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
                 return
             }
         #endif
-        setupHosting()
+        loginLaunch = InstallPreferences.background(installed:MacDistribution.installed,
+            loginEvent:loginLaunch || InstallPreferences.loginEvent(NSAppleEventManager.shared().currentAppleEvent),
+            args:CommandLine.arguments)
         distribution.configure()
-        if loginLaunch && MacDistribution.installed {
-            _ = app.setActivationPolicy(.accessory)
-        } else if CommandLine.arguments.contains("--background-open") {
-            window.orderBack(nil)
-        } else {
-            window.makeKeyAndOrderFront(nil)
-            app.activate(ignoringOtherApps: true)
+        configureFirstLaunch()
+        setupHosting()
+        if !loginLaunch {
+            _ = app.setActivationPolicy(.regular)
+            if CommandLine.arguments.contains("--background-open") { window.orderBack(nil) }
+            else {
+                window.makeKeyAndOrderFront(nil)
+                app.activate(ignoringOtherApps: true)
+            }
         }
         NSWorkspace.shared.notificationCenter.addObserver(
             self, selector: #selector(asleep), name: NSWorkspace.willSleepNotification, object: nil)
@@ -278,7 +279,7 @@ final class Client: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
             case "ready":
                 loaded = true
                 renderHome()
-            case "host", "screen", "control", "sound": handleHost(d)
+            case "host", "screen", "control": handleHost(d)
             case "alias": rename(d)
             case "refresh": if opening == nil { refresh() }
             case "open": if let id = d["id"] as? String { openPeer(id) }
@@ -294,6 +295,13 @@ final class Client: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
                     let enabled = d["value"] as? Bool, !testMode
                 {
                     UserDefaults.standard.set(enabled, forKey: k)
+                }
+            case "copyLink":
+                if !testMode, NSApp.isActive, window.isKeyWindow, let me = inventory?.me,
+                   me.id == d["id"] as? String, let addr = hostService.mobileAddress(me) {
+                    NSPasteboard.general.clearContents()
+                    let done = NSPasteboard.general.setString(BrowserRequest.link(addr), forType:.string)
+                    home.evaluateJavaScript(done ? "linkCopied(true)" : "linkCopied(false)")
                 }
             case "copy":
                 if let addr = inventory?.me?.address {

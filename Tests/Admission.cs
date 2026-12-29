@@ -26,6 +26,29 @@ internal static class HostEnvironment
     internal static string Source(IPAddress address) => address.Equals(IPAddress.Loopback) ? source : "";
     internal static Task<Inventory> Status(CancellationToken token) => Task.FromResult(state!);
     internal static Task<bool> Verify(Machine peer, string ip, CancellationToken token) => Task.FromResult(Network.Identity(peer, ip, identity));
+    internal static async Task Mobile(string directory, byte[] frame)
+    {
+        var inv = state = Inventory.Parse(File.ReadAllText("Tests/inventory.json"));
+        source = "100.80.32.12";
+        identity = """{"Node":{"StableID":"phone","User":10,"Addresses":["100.80.32.12/32"]}}""";
+        var desktop = new Fixture(frame);
+        var host = new HostService(() => desktop);
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(23));
+        try
+        {
+            host.Reconcile(inv, new Access(inv.Self!.Account), true);
+            if (!host.Running) throw new IOException();
+            File.WriteAllText(Path.Combine(directory,"mobile-next"),port.ToString());
+            File.Move(Path.Combine(directory,"mobile-next"),Path.Combine(directory,"mobile-port"));
+            while (host.Viewer == "") await Task.Delay(10,stop.Token);
+            while (host.Viewer != "") await Task.Delay(10,stop.Token);
+            if (!desktop.Stopped || !desktop.History.Contains("mousedown 0") || !desktop.History.Contains("mousedown 2")
+                || !desktop.History.Contains("wheel") || !desktop.History.Contains("text")
+                || !desktop.History.Contains("keydown Enter") || desktop.History[^1] != "end") throw new IOException();
+            Console.WriteLine("PASS Mobile .NET fixture receives touch, scroll, text and final release");
+        }
+        finally { host.StopAndDrain(); }
+    }
     internal static async Task Test(byte[] frame)
     {
         void Check(bool ok, string title)
@@ -36,7 +59,7 @@ internal static class HostEnvironment
         var inv = state = Inventory.Parse(File.ReadAllText("Tests/inventory.json"));
         var owner = new Access(inv.Self!.Account);
         var desktop = new Fixture(frame);
-        var service = new HostService(_ => desktop);
+        var service = new HostService(() => desktop);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         async Task<Wire> Request(Packet kind, string id = "me")
         {
@@ -70,7 +93,8 @@ internal static class HostEnvironment
             Check(service.Viewer == "" && !desktop.Stopped, "status probe creates no desktop");
             using var session = await Request(Packet.Connect);
             _ = await session.Receive(5, Packet.Accepted);
-            _ = await session.Receive(5, Packet.Audio);
+            var (_, playback) = await session.Receive(5, Packet.Audio);
+            Check(playback.Length == 3840 && playback[0] == 0x42, "host sends playback at acceptance without an audio setting");
             _ = await session.Receive(5, Packet.Picture);
             await session.Send(Packet.Ack);
             await session.Send(Packet.Input, File.ReadAllBytes("Tests/events.json"));
@@ -84,5 +108,22 @@ internal static class HostEnvironment
             Check(!service.Running && desktop.Stopped && desktop.History[^1] == "end", "revocation closes the active socket and releases held keys");
         }
         finally { service.Stop(); }
+
+        var fixture = new Fixture(frame);
+        var separate = new HostService(() => fixture);
+        try
+        {
+            separate.Reconcile(inv, owner, true);
+            using var reverse = await Request(Packet.Connect);
+            _ = await reverse.Receive(4, Packet.Accepted);
+            var (_, sample) = await reverse.Receive(4, Packet.Audio);
+            _ = await reverse.Receive(4, Packet.Picture);
+            await reverse.Send(Packet.Audio, sample);
+            long cutoff = Environment.TickCount64 + 2000;
+            while (separate.Viewer != "" && Environment.TickCount64 < cutoff) await Task.Delay(15, timeout.Token);
+            Check(separate.Viewer == "" && fixture.Stopped && fixture.History.Count == 0,
+                  "host refuses viewer-to-host audio and stops the test session");
+        }
+        finally { separate.Stop(); }
     }
 }

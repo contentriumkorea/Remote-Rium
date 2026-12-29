@@ -40,97 +40,121 @@ svg{width:19px;height:19px;display:block;fill:none;stroke:currentColor;stroke-wi
 header,.flex,.between,.actions,.stat,.search,.row,.device,.summary,footer,.pair,.choices,nav,.identity,button.withIcon,.tabs,#self{display:flex;align-items:center}
 header,.between,.pair,.summary{justify-content:space-between}
 .actions,.stat,button.withIcon{gap:7px}
-main{--pad:clamp(18px,3.7vw,34px);max-width:1320px;margin:auto;height:100vh;min-height:339px;display:flex;flex-direction:column}
-header{padding:20px var(--pad) 17px;gap:25px;flex:none}
-header .identity{flex-direction:column;gap:4px;align-items:flex-start;flex:none}
-h1{font-size:25px;letter-spacing:-.037em;line-height:1.2;font-weight:640}
-h1 span{color:#b490ff}
-.stat{color:var(--second);font-size:12.5px;font-weight:450;white-space:nowrap}
+main{--pad:clamp(18px,3vw,34px);max-width:1540px;height:100vh;min-height:339px;margin:auto;display:grid;
+ grid-template-columns:86px minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr) auto;
+ grid-template-areas:"rail head" "rail heading" "rail devices" "rail self"}
+header{grid-area:head;padding:23px var(--pad) 19px;gap:16px}
+header .identity{gap:14px;flex-wrap:wrap;min-width:0}
+h1{font-size:24px;letter-spacing:-.05em;line-height:1.22;font-weight:670;white-space:nowrap}
+h1 span{color:#b897ff}
+.stat{color:var(--second);font-size:12px;font-weight:470;white-space:nowrap}
 .dot{width:7px;height:7px;border-radius:50%;display:inline-block;background:var(--offline);flex:none}
-.good .dot,.online{background:#69dfd3;box-shadow:0 0 8px #56efdc74}
-.search{flex:0 1 328px;min-width:0;gap:10px;background:linear-gradient(150deg,#111119,#191920);box-shadow:inset 1px 2px 4px #0009,0 1px 1px #ffffff1e;padding:5px 6px 5px 15px;border:1px solid transparent;border-radius:24px;color:var(--second)}
+.good .dot,.online{background:#69dfd3;box-shadow:0 0 8px #56efdc63}
+.search{flex:0 1 340px;min-width:0;gap:10px;background:#121219;border:1px solid #35343f;
+ border-radius:13px;color:var(--second);padding:4px 5px 4px 14px;box-shadow:inset 0 1px 3px #0003}
 .search>span svg{width:17px;height:17px}
-.search:focus-within{border-color:#9174ce}
-.search input{flex:1;min-width:0;height:29px;outline:none;padding:0;border:0;appearance:none;-webkit-appearance:none;background:transparent;color:var(--ink);font-size:13.5px}
+.search:focus-within{border-color:#9271d3}
+.search input{flex:1;min-width:0;height:29px;outline:none;padding:0;border:0;appearance:none;-webkit-appearance:none;background:transparent;color:var(--ink);font-size:13px}
 .search input::placeholder{color:var(--muted);opacity:1}
-#refresh{background:var(--face);box-shadow:var(--key)}
 #refresh svg{width:17px;height:17px}
-.surface,.row{background:var(--face);box-shadow:var(--lift);border-radius:21px}
-#self{margin:0 var(--pad);padding:10px 25px 10px 15px;gap:clamp(14px,2.8vw,26px);flex:none}
-#dial{width:122px;height:122px;position:relative;flex:none;display:grid;place-items:center;border-radius:50%;background:linear-gradient(145deg,#0c0b12,#23222b);box-shadow:inset 3px 5px 9px #05050add,inset -1px -2px 3px #c6baff1a,0 1px 0 #ad9fff0f}
-#dial>svg{width:100%;height:100%;position:absolute;inset:0;overflow:visible}
-#arc,#pin{filter:drop-shadow(0 0 4px #a767ff) drop-shadow(0 0 7px #7c36ff66)}
-#dial.moving #arc{transition:stroke-dasharray .55s cubic-bezier(.22,.75,.23,1)}
-#pin{transform-origin:62px 62px}
-#dial.moving #pin{transition:transform .55s cubic-bezier(.22,.75,.23,1)}
-.meter{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;width:62%;height:62%;border-radius:50%;background:radial-gradient(80% 86% at 19% 0,#51426c88,transparent 72%),linear-gradient(135deg,#21212d,#15151d);box-shadow:0 4px 6px #020208b0,inset 1px 1px 2px #ede1ff42}
-.meter strong{font-size:30px;letter-spacing:-.04em;line-height:1.08;font-weight:590;font-variant-numeric:tabular-nums}
-.meter span{color:var(--second);font-size:11px}
-#localType{font-size:12px;color:var(--second)}
-.meta{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1}
-.name{font-size:15px;font-weight:600;letter-spacing:-.015em;line-height:1.42;overflow-wrap:anywhere;word-break:keep-all;color:var(--ink);unicode-bidi:plaintext}
-.sub{font-size:12.5px;font-weight:400;line-height:1.48;color:var(--second);overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
-#localName{font-size:19px;line-height:1.4;letter-spacing:-.035em}
-#localName,#localIP{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
-#copy{width:24px;height:22px;min-height:22px;margin-left:5px}
-#copy svg{width:14px;height:14px}
-.receiving{display:flex;flex-direction:column;align-items:flex-end;gap:9px}
-#shareButton{padding:7px 11px;color:var(--second);font-size:13px;font-weight:530;gap:11px;border-radius:13px;box-shadow:var(--key);background:var(--face)}
-#shareButton.pending{color:var(--blue)}
-#shareButton.danger{color:var(--danger);background:var(--negative)}
-#shareButton:hover{color:white}
-#shareButton svg{width:15px;height:15px}
-#receiveState{color:var(--muted);font-size:12px;margin-right:4px}
-#receiveState.good{color:var(--active)}
-#receiveState .dot{width:6px;height:6px}
-.indicator{width:28px;height:16px;display:flex;align-items:center;border-radius:20px;background:#0d0c13;box-shadow:inset 1px 2px 3px #000b,0 1px 1px #ffffff20}
-.indicator:after{content:"";margin:0 1px;width:14px;height:14px;border-radius:50%;background:#545161}
-.good .indicator{justify-content:flex-end;background:linear-gradient(90deg,#130f1e,#6948b0)}
-.good .indicator:after{background:linear-gradient(145deg,#f4e2ff,#a372f8);box-shadow:0 0 9px #a366ffb0}
-.top{padding:0 var(--pad)}
-#alert{font-size:13px;color:var(--danger);margin:10px 0 0;line-height:1.5;overflow-wrap:anywhere}
-.summary{padding:21px 1px 9px;font-weight:580;color:var(--ink);letter-spacing:-.018em;font-size:15px;gap:10px}
-#total{color:var(--second);font-size:12px;font-weight:450;letter-spacing:0;font-variant-numeric:tabular-nums}
-#direction{font-size:12.5px;line-height:1.5;color:var(--second);padding-bottom:7px;word-break:keep-all}
-#devices{flex:1;min-height:91px;overflow:auto;display:grid;align-content:start;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px;padding:3px var(--pad) 18px;scrollbar-width:thin}
+footer{grid-area:rail;min-width:0;min-height:0;background:linear-gradient(#1d1b28,#16161e);border-right:1px solid #ffffff0c}
+footer nav{height:100%;width:100%;padding:19px 9px 15px;flex-direction:column;gap:9px;overflow:auto;scrollbar-width:none}
+.mark{margin-bottom:15px;border-radius:13px;width:40px;height:40px;display:grid;place-items:center;flex:none;
+ background:linear-gradient(155deg,#554473,#242331 90%);box-shadow:inset 1px 1px 1px #ffffff38,0 4px 8px #0004}
+.mark svg{width:29px;height:29px}
+footer button{width:100%;min-height:62px;flex:none;display:flex;flex-direction:column;align-items:center;gap:5px;
+ border-radius:14px;justify-content:center;font-size:11.5px;padding:8px 2px;font-weight:500;color:var(--second)}
+footer button svg{width:21px;height:21px}
+footer button[aria-current]{color:#d1b6ff;background:#382e50}
+footer button[aria-current] svg{fill:#c39fff;stroke-width:0;filter:drop-shadow(0 0 5px #ad86ff44)}
+footer button:disabled{opacity:.5}
+footer #help{margin-top:auto}
+.top{grid-area:heading;padding:0 var(--pad);min-width:0}
+#alert{font-size:13px;color:var(--danger);margin:0 0 10px;line-height:1.45;overflow-wrap:anywhere}
+.summary{padding:2px 0 14px;gap:12px}
+#listTitle{font-size:22px;font-weight:660;line-height:1.35;letter-spacing:-.04em}
+#total{margin-left:9px;font-size:13px;color:var(--second);font-variant-numeric:tabular-nums}
+#filters{display:flex;gap:3px;align-items:center;flex:none}
+#filters button{display:inline-flex;align-items:center;gap:5px;background:transparent;padding:5px 11px;border-radius:10px;font-size:12px;color:var(--second)}
+#filters button[aria-pressed=true]{color:#e2ccff;background:#33294d}
+#filters button:hover{background:#292635}
+#count{font-variant-numeric:tabular-nums}
+#direction{font-size:12.5px;line-height:1.5;color:var(--second);padding-bottom:11px;word-break:keep-all}
+#devices{grid-area:devices;min-height:0;overflow:auto;display:grid;align-content:start;
+ grid-template-columns:repeat(2,minmax(0,1fr));gap:15px;padding:3px var(--pad) 22px;scrollbar-width:thin}
 #devices:has(.empty){display:flex;justify-content:center}
-.row{position:relative;min-width:0;border-radius:19px;min-height:103px;align-items:stretch;transition:transform .18s ease-out,box-shadow .18s ease}
-.row:has(.device:enabled):hover,.row:focus-within{box-shadow:inset 0 0 0 1px #bb97fc8a,0 8px 21px #030207a0,0 0 20px #8a58ed18;transform:translateY(-1px)}
-.device{gap:14px;min-width:0;flex:1;padding:16px 61px 16px 18px;text-align:left;white-space:normal;border-radius:inherit}
-button.device:not(:disabled):hover{background:linear-gradient(130deg,#8e67d711,transparent)}
-.device .name{font-size:15.5px}
-.art{width:42px;height:42px;position:relative;flex:none;display:grid;place-items:center;border-radius:50%;color:var(--muted);background:linear-gradient(145deg,#13121c,#211f2b);box-shadow:inset 2px 2px 4px #05050a75,0 1px 2px #baa6ff18}
-.art svg{width:24px;height:24px;stroke-width:1.5}
-.art.violet{color:#d1b4ff}
-.art.cyan{color:#83e8f3}
-.art.violet svg,.art.cyan svg{filter:drop-shadow(0 0 5px currentColor)}
-.art .dot{position:absolute;bottom:1px;right:0;width:10px;height:10px;border:2px solid #1b1a24}
-.device .state{display:block;font-size:12px;margin-top:2px;font-weight:480;color:var(--muted)}
-.device .state.ready{color:var(--active)}
-.device .state.retry{color:#debaf9}
-.row.off .name{color:#cdc9da}
-.more{width:27px;height:27px;min-height:27px;position:absolute;right:15px;bottom:10px;z-index:1;color:var(--muted)}
+.row{position:relative;min-width:0;border:1px solid #393745;min-height:176px;align-items:stretch;border-radius:18px;
+ background:radial-gradient(85% 110% at 100% 0%,#3b30522b,transparent),linear-gradient(150deg,#24242f,#1a1a23);
+ box-shadow:inset 0 1px 0 #ffffff08,0 4px 12px #05050a31;transition:transform .18s ease-out,border-color .18s ease}
+.row.available{background:radial-gradient(85% 110% at 95% 0%,#674f972d,transparent),linear-gradient(153deg,#292837,#1e1d29)}
+.row.off{background:#1a1a22;border-color:#2c2c38}
+.row:has(.device:enabled):hover,.row:focus-within{border-color:#b38eed;transform:translateY(-2px)}
+.device{gap:11px;min-width:0;flex:1;padding:16px 18px 17px;text-align:left;white-space:normal;
+ flex-direction:column;align-items:flex-start;justify-content:space-between;border-radius:inherit}
+button.device:not(:disabled):hover{background:#ae85fc0a}
+.meta{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1}
+.name{font-size:15px;font-weight:600;letter-spacing:-.015em;line-height:1.4;overflow-wrap:anywhere;word-break:keep-all;
+ color:var(--ink);unicode-bidi:plaintext}
+.sub{font-size:12.5px;font-weight:400;line-height:1.48;color:var(--second);overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.device .meta{width:100%;padding:0;gap:3px}
+.device .name{font-size:17px;letter-spacing:-.023em}
+.device .sub{font-size:12.5px;line-height:1.4}
+.art{width:40px;height:40px;position:relative;flex:none;display:grid;place-items:center;border-radius:12px;color:var(--muted);
+ background:#2a2934;box-shadow:inset 0 1px 1px #ffffff12}
+.art svg{width:24px;height:24px;stroke-width:1.55}
+.art.violet{color:#d3b4ff;background:linear-gradient(140deg,#463758,#2d283e)}
+.art.cyan{color:#87eae5;background:linear-gradient(140deg,#25484c,#233339)}
+.art .dot{position:absolute;bottom:-2px;right:-2px;width:11px;height:11px;border:2px solid #21212d}
+.row.off .name{color:#cbc8d8}
+.row.auxiliary .art{background:#2b2b37;color:#bcb8d2}
+.device .bottom{width:100%;display:flex;align-items:center;justify-content:space-between;min-height:33px;gap:6px}
+.device .state{font-size:12px;font-weight:480;color:var(--muted);word-break:keep-all;overflow-wrap:anywhere}
+.device .state.ready{color:#78e6d7}
+.device .state.retry{color:#c7b4ec}
+.more{position:absolute;right:12px;top:11px;z-index:1;color:var(--muted)}
 .more svg{width:18px}
-.row:has(.device:disabled) .more{bottom:calc(50% - 14px)}
-.cta{position:absolute;right:14px;top:16px;width:31px;height:31px;display:grid;place-items:center;background:var(--face);box-shadow:var(--key);border-radius:50%;color:var(--blue)}
-.cta svg{width:16px;height:16px;stroke-width:2}
-.device:hover .cta,.device:focus-visible .cta{box-shadow:0 0 14px #8047e18a;background:#393050;color:#f7ebff}
-.empty{min-height:100%;padding:20px 8px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;text-align:center}
+.cta{display:flex;align-items:center;justify-content:center;gap:8px;padding:7px 14px;flex:none;white-space:nowrap;
+ background:#393148;color:#ddcafe;border-radius:10px;font-size:13px;font-weight:610;line-height:1.4}
+.available .cta{background:#bb9aff;color:#201333;box-shadow:inset 0 1px 1px #e6dafe66}
+.cta svg{width:14px;height:14px}
+.device:enabled:hover .cta,.device:enabled:focus-visible .cta{background:#d3baff;color:#1f152c}
+.device:disabled .cta{opacity:.54}
+.empty{min-height:100%;padding:18px 8px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;text-align:center}
 .empty svg{width:36px;height:36px;margin-bottom:5px;color:var(--muted);stroke-width:1.45}
 .empty h3{font-size:16px}
 .empty p{font-size:13px;color:var(--second);max-width:385px;word-break:keep-all}
 .empty button{margin-top:8px}
-footer{padding:6px var(--pad) 19px;flex:none}
-footer nav{flex:1;justify-content:space-around;padding:6px;gap:2px}
-footer nav.surface{border-radius:28px}
-footer button{display:flex;align-items:center;gap:8px;justify-content:center;min-height:43px;flex:1;border-radius:22px;color:var(--second);font-size:12.5px}
-footer button[aria-current]{color:var(--blue)}
-footer button[aria-current] svg{filter:drop-shadow(0 0 6px #a065fa)}
-footer button:disabled{opacity:.5}
-footer button:hover{color:var(--ink)}
-footer button[aria-current] span{display:grid;place-items:center;width:31px;height:31px;border-radius:50%;background:#211831;box-shadow:0 1px 0 #cec6ff16,inset 1px 2px 5px #07050b9e}
-footer button[aria-current] svg{fill:#b28af8;stroke-width:0}
-
+#self{grid-area:self;padding:13px var(--pad);gap:14px;min-width:0;background:#1c1b25df;border-top:1px solid #33313d}
+#self .art{color:#d2b8ff;background:#30283e}
+#self .meta{gap:1px}
+#localType{color:var(--muted);font-size:12px;white-space:nowrap}
+#localName{font-size:14px;line-height:1.35;letter-spacing:-.015em;margin-left:8px}
+#localName,#localIP{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#copy{width:24px;height:22px;min-height:22px;margin-left:5px}
+#copy svg{width:14px;height:14px}
+.receiving{display:flex;flex-direction:row;align-items:center;gap:8px}
+#shareButton,#mobileButton{padding:8px 12px;color:var(--ink);font-size:13px;font-weight:530;gap:8px;border-radius:11px;background:#2b2936;border:1px solid #3b3849}
+#mobileButton svg{width:16px;height:16px;color:var(--blue)}
+#shareButton.pending{color:var(--blue)}
+#shareButton.danger{color:var(--danger);background:var(--negative)}
+#shareButton:hover,#mobileButton:hover{background:#39354a}
+#shareButton svg{width:15px;height:15px}
+#receiveState{color:var(--muted);font-size:12px;margin-right:4px}
+#receiveState.good{color:#78e6d7}
+#receiveState .dot{width:6px;height:6px}
+.indicator{width:28px;height:16px;display:flex;align-items:center;border-radius:20px;background:#100f16;box-shadow:inset 1px 2px 3px #000b,0 1px 1px #ffffff20}
+.indicator:after{content:"";margin:0 1px;width:14px;height:14px;border-radius:50%;background:#646275}
+.good .indicator{justify-content:flex-end;background:#7956c1}
+.good .indicator:after{background:#e1d1ff;box-shadow:0 0 7px #a366ff85}
+#mobile{text-align:center;width:min(404px,94vw)}
+#mobile h2{font-size:18px}
+#mobile p{text-wrap:pretty}
+#qr{width:205px;height:205px;max-width:100%;border-radius:12px;margin:15px auto 12px;display:block;image-rendering:pixelated}
+#mobileName{overflow-wrap:anywhere;font-size:16px;font-weight:610;margin:11px 0 3px}
+#linkValue{font:12.5px/1.45 ui-monospace,Menlo,monospace;padding:10px;border-radius:10px;background:var(--field);overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
+#mobile .actions{justify-content:center;margin-top:14px}
+#mobileHint{margin:9px 0 0}
+#mobileAlert{color:var(--blue);min-height:19px;margin-top:8px}
 #copied{position:fixed;bottom:80px;left:50%;transform:translateX(-50%);max-width:90vw;color:var(--paper);background:var(--ink);padding:9px 16px;border-radius:10px;box-shadow:0 6px 24px var(--shade);font-size:13px}
 dialog{color:var(--ink);border:1px solid var(--hair);border-radius:18px;padding:23px;width:min(470px,94vw);max-width:none;max-height:94vh;margin:auto;background:var(--paper);box-shadow:0 20px 64px var(--shade);overflow:auto}
 dialog::backdrop{background:var(--shade)}
@@ -182,103 +206,133 @@ input[type=checkbox]:disabled{opacity:.5;cursor:default}
 #setup .body{padding:23px 26px}
 #setup .choices{justify-content:flex-end;gap:10px;margin-top:19px}
 #setup h2{font-size:18px;margin-bottom:8px}
-#setupInfo{margin-top:7px}
+#setupDefaults{margin:15px 0 11px}
+#setupDefaults .pair{font-weight:550;gap:11px;padding:8px 0}
+#setupDefaults .pair+.pair{border-top:1px solid var(--hair)}
+#setupInfo{margin-top:7px;font-size:12.5px;line-height:1.55}
+#setup .choices{flex-wrap:wrap}
+#setupError:not(:empty){margin-top:6px}
 #setup .quiet{margin-right:auto;color:var(--second);padding:6px 0}
 
-@media(min-width:1010px){
- #devices{grid-template-columns:repeat(3,minmax(0,1fr))}
- footer nav{max-width:730px;margin:auto}
+@media(min-width:1000px){#devices{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(min-width:1330px){#devices{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:880px){
+ header .identity{flex-direction:column;gap:4px;align-items:flex-start;flex:none}
+ h1{font-size:21px}
+ #self{gap:10px}
+ .receiving{flex-direction:column-reverse;align-items:flex-end;gap:5px}
+ #shareButton{padding:6px 10px}
+ .device{padding:15px}
 }
-@media(max-width:718px){
- #devices{grid-template-columns:minmax(0,1fr);gap:10px}
- .row{min-height:85px}
- .row .device{padding:12px 96px 12px 15px}
- .device .cta{top:calc(50% - 15.5px);right:15px}
- .row:has(.device:enabled) .more{bottom:calc(50% - 14px);right:54px}
- .row:has(.device:disabled) .device{padding-right:54px}
+@media(max-width:720px){
+ main{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr) auto auto;
+ grid-template-areas:"head" "heading" "devices" "self" "rail"}
+ header{padding-block:15px 12px}
+ #listTitle{font-size:19px}
+ footer{border:0;border-top:1px solid #ffffff09}
+ footer nav{padding:4px 12px;flex-direction:row;gap:4px}
+ footer button{flex:1;flex-direction:row;gap:7px;min-height:42px;font-size:12px}
+ footer button svg{width:18px;height:18px}
+ footer #help{margin-top:0}
+ .mark{display:none}
+ #nettext{font-size:11.5px}
+ #self{padding-block:9px}
+ #self .art{display:none}
+ .row{min-height:145px}
+ .device{padding:11px 14px 13px;gap:7px}
  .device .name{font-size:15px}
- .device .state{margin-top:0}
- .device .meta{gap:1px}
- #dial{width:101px;height:101px}
- #localName{font-size:17px}
- #self{padding:10px 17px 10px 12px;gap:14px}
- .meter strong{font-size:25px}
- .meter span{font-size:10px}
- header{gap:12px;padding-block:16px}
- h1{font-size:22px}
- .search{max-width:50%;padding-left:12px;gap:7px}
- footer button{font-size:12px}
+ .summary{padding-bottom:8px}
+ #devices{gap:10px;padding-bottom:12px}
+ .art{width:34px;height:34px}
+ .art svg{width:21px;height:21px}
+ .more{right:7px;top:7px}
 }
 @media(max-width:570px){
- #dial{width:82px;height:82px}
- .meter strong{font-size:22px}
- .meter span{font-size:9px}
- #self{padding:9px 14px 9px 8px;gap:11px}
- .receiving{gap:6px}
- #shareButton{font-size:12px;gap:6px;padding:6px 9px}
- #receiveState{font-size:11px}
- #localName{font-size:15px}
- #localType,#localIP{font-size:11.5px}
- .summary{padding-top:15px}
+ main{--pad:14px}
+ header{gap:11px}
+ h1{font-size:19px}
+ #devices{grid-template-columns:minmax(0,1fr);gap:9px}
+ .row{min-height:87px;border-radius:15px}
+ .row .device{display:grid;grid-template-columns:37px minmax(0,1fr);gap:2px 11px;align-items:center;padding:12px 94px 12px 14px}
+ .device .art{grid-row:1/3}
+ .device .bottom{grid-column:2;min-height:17px}
+ .device .state{font-size:11.5px}
+ .device .sub{font-size:12px}
+ .row:not(:has(.cta)) .device{padding-right:47px}
+ .cta{position:absolute;right:11px;bottom:11px;padding:6px 11px;gap:5px}
+ .row:not(:has(.cta)) .more{top:calc(50% - 16px)}
+ #mobileButton,#shareButton{padding:7px 9px;font-size:12px;gap:6px}
+ #receiveState{font-size:11px;gap:5px}
+ #localType{display:none}
+ #localName{margin-left:0;font-size:13px}
+ #localIP{font-size:11.5px}
+ .search{padding:3px 4px 3px 11px;gap:6px}
  .search input{font-size:12px}
- .search{padding:3px 4px 3px 10px;max-width:none}
- .search>span svg{width:15px}
- footer{padding-bottom:12px}
- footer button{flex-direction:column;gap:3px;padding:1px 5px;font-size:11px}
- footer button[aria-current] span{width:19px;height:19px;background:none;box-shadow:none}
+ .search>span{display:none}
  #tips{padding:18px}
- .row .device{gap:11px}
- .art{width:36px;height:36px}
- .art svg{width:21px;height:21px}
+ #filters button{padding:5px 8px}
+ footer button{flex-direction:column;gap:2px;min-height:44px;padding:4px 1px;font-size:11px}
 }
-@media(max-width:410px){
+@media(max-width:430px){
  main{--pad:12px}
- h1{font-size:18px}
- #nettext{font-size:11px}
- #dial{width:68px;height:68px}
- .meter strong{font-size:17px}
- .meter span{font-size:8px}
- #shareButton .indicator,.search>span,#copy{display:none}
  .tabs button{font-size:12px}
  #setup .hero{padding-left:17px}
  #setup .body{padding:16px}
- .row .device{padding:10px 81px 10px 12px}
- .row:has(.device:enabled) .more{right:48px}
+ #mobileButton span:last-child{display:none}
+ #mobileButton{height:37px;width:37px;padding:0;justify-content:center}
+ #mobileButton svg{height:20px;width:20px}
+ #listTitle{font-size:17px}
+ #total{display:none}
+ #direction{font-size:11px}
+ #localIP{font-size:11px}
 }
 @media(max-height:555px){
- header{padding-block:9px}
- h1{font-size:21px}
- #self{padding-block:7px}
- #dial{width:78px;height:78px}
- .meter strong{font-size:21px}
- .meter span{font-size:9px}
- #localName{font-size:15px}
- #self .meta{gap:0}
- .summary{padding:10px 1px 6px;font-size:14px}
+ header{padding-block:8px}
+ h1{font-size:20px}
+ .summary{padding:1px 0 5px}
+ #listTitle{font-size:18px}
  #direction{font-size:11.5px;padding-bottom:3px}
- footer{padding:3px var(--pad) 8px}
- footer nav{padding:3px}
- footer button{padding-block:3px;min-height:36px}
- .empty{padding-block:10px}
+ #self{padding-block:7px}
+ .receiving{gap:3px}
+ #shareButton{padding-block:4px;min-height:29px}
+ .empty{padding-block:8px}
  #setup .hero{height:85px}
  #setup .body{padding-top:15px;padding-bottom:15px}
  #setup .choices{margin-top:12px}
+ #qr{width:164px;height:164px;margin:10px auto}
+ #mobile{padding-block:15px}
+}
+@media(min-width:571px) and (max-height:515px){
+ #devices{gap:9px;padding-bottom:9px}
+ .row{min-height:101px;border-radius:15px}
+ .row .device{display:grid;grid-template-columns:35px minmax(0,1fr);gap:5px 10px;align-items:center;padding:10px 12px}
+ .device .meta{padding-right:29px}
+ .device .art{width:34px;height:34px}
+ .device .bottom{grid-column:1/-1;min-height:25px}
+ .device .state,.device .sub{font-size:11.5px}
+ .cta{padding:5px 11px;font-size:12px}
+ .more{right:6px;top:9px}
+}
+@media(max-height:535px){
+ #setup .hero{height:64px;background-size:cover,78% auto}
+ #setup .hero .word{display:none}
+ #setup .hero strong{font-size:21px}
+ #setup .body{padding:11px 19px 13px}
+ #setup h2{font-size:16px;margin-bottom:4px}
+ #setup #setupText,#setup #setupInfo{font-size:12px;line-height:1.45}
+ #setupDefaults{margin:6px 0}
+ #setupDefaults .pair{font-size:13px;padding:6px 0}
+ #setup .choices{margin-top:9px}
 }
 @media(max-height:425px){
  header .identity{gap:1px}
- header{padding-block:7px}
- #self{padding-block:6px}
- #dial{width:68px;height:68px}
- .meter strong{font-size:16px}
- .meter span{font-size:8px}
- #devices{min-height:72px}
- .row{min-height:79px}
- .row .device{padding-block:8px}
- .device .cta{top:8px}
- .row .more{bottom:5px}
- .row:has(.device:enabled) .more{bottom:7px}
- .row:has(.device:disabled) .more{bottom:calc(50% - 14px)}
+ header{padding-block:6px}
  #direction{line-height:1.3}
+ #qr{width:123px;height:123px}
+ #mobile{padding-block:11px}
+ #mobile .actions{margin-top:9px}
+ #mobileHint{font-size:12px}
+ #self{padding-block:5px}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
@@ -296,56 +350,58 @@ input[type=checkbox]:disabled{opacity:.5;cursor:default}
    <button class="icon" id="refresh" data-icon="reload" title="새로고침" aria-label="새로고침"></button>
   </div>
  </header>
- <section id="self" class="surface" hidden>
-  <div id="dial" aria-label="온라인 기기 수" role="img">
-   <svg viewBox="0 0 124 124" aria-hidden="true">
-    <defs>
-     <linearGradient id="ring" x1="0%" y1="50%" x2="75%" y2="92%">
-      <stop stop-color="#faf5ff"/><stop offset=".4" stop-color="#c6a7ff"/><stop offset="1" stop-color="#8754e5"/>
-     </linearGradient>
-     <linearGradient id="inner" x1="0%" y1="0%" x2="65%" y2="100%">
-       <stop stop-color="#a992dd"/><stop offset=".4" stop-color="#564575"/><stop offset="1" stop-color="#282338"/>
-     </linearGradient>
-    </defs>
-    <circle cx="62" cy="62" r="55" stroke="#101018" stroke-width="4"/>
-    <circle cx="62" cy="62" r="55" stroke="url(#ring)" stroke-width="3.5" stroke-dasharray="0 346" transform="rotate(-90 62 62)" id="arc"/>
-    <circle cx="62" cy="62" r="46" pathLength="240" stroke="#79738d" stroke-width="3" stroke-dasharray=".6 3.4" stroke-linecap="butt"/>
-    <circle cx="62" cy="62" r="40" stroke="url(#inner)" stroke-width="1.1"/>
-    <circle cx="62" cy="7" r="4.7" id="pin" stroke="white" stroke-width="2.1" fill="#a57aff"/>
-   </svg>
-   <div class="meter"><strong id="count">0</strong><span>온라인</span></div>
-  </div>
-  <div class="meta">
-   <span id="localType"></span>
-   <span class="name" id="localName"></span>
-   <span class="flex"><span class="sub" id="localIP"></span><button class="icon" id="copy" data-icon="copy" title="주소 복사" aria-label="이 컴퓨터 주소 복사"></button></span>
-  </div>
-  <div class="receiving">
-   <button id="shareButton" class="withIcon" aria-haspopup="dialog"></button>
-   <span id="receiveState" class="stat"></span>
-  </div>
- </section>
  <div class="top">
   <p id="alert" role="alert"></p>
-  <div class="summary"><span id="listTitle">기기</span><span id="total" aria-live="polite"></span></div>
+  <div class="summary">
+   <div class="flex"><span id="listTitle">컴퓨터</span><span id="total" aria-live="polite"></span></div>
+   <div id="filters" role="group" aria-label="기기 필터">
+    <button id="allPeers" aria-pressed="true">전체</button>
+    <button id="onlinePeers" aria-pressed="false">온라인 <span id="count">0</span></button>
+    <button id="readyPeers" aria-pressed="false">연결 가능</button>
+   </div>
+  </div>
   <p id="direction"></p>
- 
  </div>
  <div id="devices" aria-label="Tailscale 기기" role="list"></div>
- <footer>
-  <nav class="surface" aria-label="바로가기">
-   <button id="listButton" aria-label="기기 목록" aria-current="page"><span data-icon="grid"></span>기기</button>
-   <button id="keyButton" aria-haspopup="dialog"><span data-icon="key"></span>키보드 · 마우스</button>
+ <section id="self" hidden>
+  <span class="art" data-icon="local"></span>
+  <div class="meta">
+   <div class="flex"><span id="localType"></span><span class="name" id="localName"></span></div>
+   <span class="flex"><span class="sub" id="localIP"></span><button class="icon" id="copy" data-icon="copy" title="주소 복사" aria-label="이 컴퓨터 주소 복사"></button></span>
+  </div>
+  <button id="mobileButton" aria-haspopup="dialog" class="withIcon" title="모바일 접속 링크와 QR 코드" aria-label="모바일 연결"><span data-icon="qr"></span><span>모바일 연결</span></button>
+  <div class="receiving">
+   <span id="receiveState" class="stat"></span>
+   <button id="shareButton" class="withIcon" aria-haspopup="dialog"></button>
+  </div>
+ </section>
+ <footer><nav aria-label="바로가기">
+   <div class="mark" aria-hidden="true"><svg viewBox="0 0 32 32"><rect x="3" y="5" width="19" height="14" rx="3" stroke="#f2f0ff" stroke-width="2"/><rect x="10" y="12" width="19" height="14" rx="3" fill="#252331" stroke="#c49eff" stroke-width="2"/><path d="m17 22 5-6m-4 0h4v4" stroke="#d0b6ff"/></svg></div>
+   <button id="listButton" aria-label="컴퓨터 목록" aria-current="page"><span data-icon="grid"></span>컴퓨터</button>
+   <button id="keyButton" aria-label="키보드 및 마우스" title="키보드 및 마우스" aria-haspopup="dialog"><span data-icon="key"></span>입력 설정</button>
    <button id="lab"><span data-icon="test"></span>입력 테스트</button>
    <button id="help" aria-label="설정" aria-haspopup="dialog"><span data-icon="gear"></span>설정</button>
-  </nav>
- </footer>
+ </nav></footer>
 </main>
+<dialog id="mobile" aria-labelledby="mobileTitle">
+ <div class="between"><h2 id="mobileTitle">모바일 연결</h2><button id="mobileClose" class="icon" data-icon="close" aria-label="닫기"></button></div>
+ <div id="mobileName"></div>
+ <p id="mobileHint"></p>
+ <canvas id="qr" width="246" height="246" role="img" aria-label="이 컴퓨터 접속 QR 코드"></canvas>
+ <div id="linkValue"></div>
+ <div class="actions"><button class="secondary" id="mobileSettings">수신 설정</button><button class="primary" id="copyLink">링크 복사</button></div>
+ <p id="mobileAlert" role="status" hidden></p>
+</dialog>
 <dialog id="setup" aria-labelledby="setupTitle" aria-describedby="setupText">
  <div class="hero"><div class="word">Contentrium<b>.</b></div><strong>Remote Rium</strong></div>
  <div class="body">
   <h2 tabindex="-1" autofocus id="setupTitle"></h2>
-  <p id="setupText"></p><p id="setupInfo"></p><p id="setupError" role="alert"></p>
+  <p id="setupText"></p>
+  <div id="setupDefaults">
+   <label class="pair"><span id="initialReceiveLabel">원격 접속 받기</span><input id="initialReceive" type="checkbox" role="switch" checked aria-describedby="setupInfo"></label>
+   <label class="pair"><span>로그인할 때 백그라운드에서 실행</span><input id="initialLogin" type="checkbox" role="switch" checked></label>
+  </div>
+  <p id="setupInfo"></p><p id="setupError" role="alert"></p>
   <div class="choices"><button id="setupLater" class="quiet">설치 없이 사용</button><button id="setupGo" class="primary">설치하고 시작</button></div>
  </div>
 </dialog>
@@ -358,11 +414,10 @@ input[type=checkbox]:disabled{opacity:.5;cursor:default}
  </nav>
  <section id="share">
   <label class="pair"><b id="shareTitle">이 컴퓨터로 접속 받기</b><input id="hostToggle" type="checkbox" role="switch"></label>
-  <p id="shareIntro">Tailscale에서 이 컴퓨터에 접근할 수 있는 다른 계정과 공유 기기도 별도 승인 없이 화면을 보고 제어할 수 있습니다.</p>
+  <p id="shareIntro">Tailscale에서 이 컴퓨터에 접근할 수 있는 다른 계정과 공유 기기도 별도 승인 없이 화면을 제어하고 재생 소리를 들을 수 있습니다.</p>
   <p id="hostHint" role="status"></p>
   <div id="permissionList"></div>
   <button id="restart" class="secondary" hidden>앱 다시 열기</button>
-  <div id="soundOpt" hidden><label class="pair"><span>컴퓨터 소리 공유</span><input type="checkbox" id="sound" role="switch"></label></div>
   <div class="divider">
     <label class="pair" id="loginRow"><span>로그인할 때 자동으로 시작</span><input id="login" type="checkbox" role="switch"></label>
     <p id="loginHint"></p>
@@ -409,6 +464,7 @@ input[type=checkbox]:disabled{opacity:.5;cursor:default}
 'use strict';
 const $=id=>document.getElementById(id);
 const lines={
+ qr:'<path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3v3h4m-7 0v4m4 0h3v-1m0-6h-.5"/>',
  grid:'<rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/>',
  laptop:'<rect x="4" y="4" width="16" height="13" rx="2"/><path d="M2 20h20"/>',
  pc:'<rect x="2" y="3" width="20" height="14" rx="2.5"/><path d="M12 17v4m-4 0h8M8.5 10h7M12 6.5v7"/>',
@@ -479,22 +535,25 @@ $('rename').onsubmit=e=>{
  toHome({op:'alias',id:peer.id,value});
 };
 function card(d){
- const row=el('div','row'+(d.online?'':' off'));row.setAttribute('role','listitem');
+ const ok=d.open&&!d.inboundOnly&&d.computer&&d.online;
+ const row=el('div','row'+(d.online?'':' off')+(d.ok&&ok?' available':'')+(d.inboundOnly||!d.computer?' auxiliary':''));
+ row.setAttribute('role','listitem');
  const n=el('button','device');n.dataset.key=d.id;
- const meta=el('span','meta'), name=el('span','name',titleOf(d)), sub=el('span','sub',desc(d));
+ const meta=el('span','meta'),name=el('span','name',titleOf(d)),sub=el('span','sub',desc(d));
  name.title=titleOf(d);sub.title=desc(d,true);meta.append(name,sub);
- n.append(screenArt(d),meta);
- const ok=d.open&&!d.inboundOnly;
- const state=!d.online?'오프라인':d.inboundOnly?'수신 전용':!d.computer?'온라인':d.status||'온라인';
+ const loading=model.opening===d.id;
+ const state=!d.online?'오프라인':d.inboundOnly?'수신 전용':!d.computer?'온라인':d.ok?'연결 가능':d.status||'온라인';
  n.disabled=!ok||!!model.opening||!!model.sharing?.viewer;
  n.setAttribute('aria-label',[titleOf(d),desc(d),state,ok?'연결':''].filter(Boolean).join(', '));
- n.onclick=()=>send('open',d.id);
+ n.onclick=()=>{if(!n.disabled)send('open',d.id)};
+ const bottom=el('span','bottom');
+ bottom.append(el('span','state'+(d.ok&&ok?' ready':ok&&state!=='온라인'?' retry':''),state));
  if(ok){
-  const loading=model.opening===d.id;
-  const label=loading?'연결 중…':d.ok?'연결 가능':state;
-  meta.append(el('span','state'+(d.ok?' ready':state!=='온라인'?' retry':''),label));
-  const cta=el('span','cta');cta.innerHTML=icon('arrow');cta.title='연결';n.append(cta)
- }else meta.append(el('span','state',state));
+  const cta=el('span','cta',loading?'연결 중…':'연결');
+  if(!loading)cta.insertAdjacentHTML('beforeend',icon('arrow'));
+  bottom.append(cta)
+ }
+ n.append(screenArt(d),meta,bottom);
  const more=el('button','icon more');more.dataset.key=d.id;more.innerHTML=icon('more');
  more.title='기기 정보 및 별칭';more.setAttribute('aria-label',titleOf(d)+' 기기 정보 및 별칭');more.onclick=()=>showInfo(d);
  row.append(n,more);return row
@@ -502,6 +561,14 @@ function card(d){
 function query(){
  const raw=normalize($('query').value);
  if(!raw)return '';
+ if(raw.startsWith('http://')){
+   try{
+     const u=new URL(raw);
+     if(u.username||u.password||u.port!=='47831'||u.search||u.hash||u.pathname!=='/')return raw;
+     const ip=u.hostname.replace(/^\[|\]$/g,'');
+     return model.devices.some(d=>d.ips.includes(ip))?ip:raw
+   }catch{return raw}
+ }
  if(raw.startsWith('https://')){
    try{
     const u=new URL(raw);
@@ -512,21 +579,34 @@ function query(){
  const q=raw.replace(/\/$/,'').replace(/^(\[[0-9a-f:]+\]|[^:]+):(7443|47831)$/,'$1').replace(/^\[([0-9a-f:]+)\]$/,'$1').replace(/\.$/,'');
  return q||raw
 }
+let scope='allPeers';
+function setScope(next){
+ scope=next;
+ for(const b of $('filters').querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.id===scope));
+ $('devices').scrollTop=0;filter()
+}
+for(const b of $('filters').querySelectorAll('button'))b.onclick=()=>setScope(b.id);
 function filter(){
  const q=query();
- current=model.devices.filter(d=>!q||[...fields(d),d.os].some(s=>normalize(s).includes(q)));
+ const visible=model.devices.filter(d=>!q||[...fields(d),d.os].some(s=>normalize(s).includes(q)));
+ const can=d=>d.computer&&d.open&&!d.inboundOnly&&d.online;
+ const rank=d=>can(d)?d.ok?0:1:d.inboundOnly?3:d.computer?2:4;
+ current=visible.filter(d=>scope==='allPeers'||(scope==='onlinePeers'?d.online:can(d)&&d.ok))
+   .sort((a,b)=>rank(a)-rank(b)||Number(b.online)-Number(a.online));
  const incoming=current.filter(p=>p.inboundOnly).length;
- $('listTitle').textContent=q?'검색 결과':incoming&&incoming===current.length?'이 '+machine+(onWindows?'를':'을')+' 공유받은 기기':'내 기기';
+ $('listTitle').textContent=q?'검색 결과':'컴퓨터';
  $('total').textContent=current.length?current.length+'대':'';
- $('direction').textContent=incoming&&incoming===current.length?'여기서 접속하려면 상대도 Tailscale에서 컴퓨터를 공유해야 합니다.':'';
+ $('count').textContent=visible.filter(d=>d.online).length;
+ $('direction').textContent=incoming&&incoming===current.length?'이 '+machine+(onWindows?'를':'을')+' 공유받은 기기입니다. 이쪽에서 연결하려면 상대 컴퓨터도 Tailscale에서 공유해야 합니다.':'';
  const list=$('devices'),focus=document.activeElement,had=focus?.dataset?.key,scroll=list.scrollTop;
  list.replaceChildren(...current.map(card));
  list.scrollTop=scroll;
  if(had)Array.from(list.querySelectorAll(focus.classList.contains('more')?'.more':'.device')).find(e=>e.dataset.key===had)?.focus({preventScroll:true});
  if(!current.length){
    const area=el('div','empty'),art=el('span','');art.innerHTML=icon(q?'search':'local');
-   const title=q?'일치하는 기기가 없습니다':model.heading||'컴퓨터를 찾고 있습니다';
-   area.append(art,el('h3','',title),el('p','',q?'이름이나 Tailscale 주소를 다시 확인하세요.':model.detail||'Tailscale 기기 목록을 확인하고 있습니다.'));
+   const filtered=scope!=='allPeers'&&model.devices.length;
+   const title=q?'일치하는 기기가 없습니다':filtered?(scope==='onlinePeers'?'온라인 기기가 없습니다':'연결 가능한 컴퓨터가 없습니다'):model.heading||'컴퓨터를 찾고 있습니다';
+   area.append(art,el('h3','',title),el('p','',q?'이름이나 Tailscale 주소를 다시 확인하세요.':filtered?'다른 기기를 보려면 전체를 선택하세요.':model.detail||'Tailscale 기기 목록을 확인하고 있습니다.'));
    if(!q&&!model.running&&!model.loading){
     const btn=el('button','primary',model.setup?.tailscale?'Tailscale 열기':'Tailscale 다운로드');btn.onclick=()=>send('startTailscale');area.append(btn)
    }
@@ -548,10 +628,99 @@ for(const b of document.querySelectorAll('.tabs button'))b.onclick=()=>showPrefe
 $('help').onclick=()=>{$('tips').open?$('tips').close():showPreferences()};
 $('shareClose').onclick=()=>$('tips').close();
 $('hostToggle').onchange=e=>toHome({op:'host',id:settingsFor,value:e.target.checked});
-$('sound').onchange=e=>toHome({op:'sound',id:settingsFor,value:e.target.checked});
 $('login').onchange=e=>toHome({op:'launchAtLogin',value:e.target.checked});
 $('restart').onclick=()=>send('setupRestart');
 $('copy').onclick=()=>send('copy');
+// The numeric Tailscale URL fits a QR version 4-L byte segment (one block).
+// Draw the code locally; no address leaves the computer to create a QR image.
+function drawLink(url){
+ const bytes=Array.from(new TextEncoder().encode(url));
+ if(bytes.length>78)return false;
+ const bits=[],push=(v,n)=>{for(let i=n-1;i>=0;i--)bits.push((v>>i)&1)};
+ push(4,4);push(bytes.length,8);for(const b of bytes)push(b,8);push(0,4);
+ const data=[];
+ for(let i=0;i<bits.length;i+=8)data.push(bits.slice(i,i+8).reduce((a,b)=>(a<<1)|b,0));
+ for(let pad=0;data.length<80;pad++)data.push(pad%2?17:236);
+ function mul(a,b){
+  let x=0;
+  while(b){if(b&1)x^=a;b>>=1;a=(a<<1)^((a&128)?0x11d:0)}
+  return x
+ }
+ let g=[1],pow=1;
+ for(let i=0;i<20;i++){
+  const next=Array(g.length+1).fill(0);
+  g.forEach((x,k)=>{next[k]^=x;next[k+1]^=mul(x,pow)});
+  g=next;pow=mul(pow,2)
+ }
+ const parity=Array(20).fill(0);
+ for(const b of data){
+  const v=parity.shift()^b;parity.push(0);
+  for(let i=0;i<20;i++)parity[i]^=mul(g[i+1],v)
+ }
+ bits.length=0;for(const b of [...data,...parity])push(b,8);
+ const n=33,grid=Array.from({length:n},()=>Array(n).fill(null));
+ const put=(x,y,bit)=>{if(x>=0&&x<n&&y>=0&&y<n)grid[y][x]=!!bit};
+ for(let i=0;i<n;i++){put(i,6,!(i&1));put(6,i,!(i&1))}
+ for(const [x,y] of [[3,3],[29,3],[3,29],[26,26]]){
+  const a=x===26?2:4;
+  for(let i=-a;i<=a;i++)for(let j=-a;j<=a;j++){
+   const d=Math.max(Math.abs(i),Math.abs(j));
+   put(x+i,y+j,a===2?d!==1:d!==2&&d!==4)
+  }
+ }
+ const format=i=>(0x77c4>>i)&1; // level L, pattern 0
+ for(let i=0;i<6;i++)put(8,i,format(i));
+ put(8,7,format(6));put(8,8,format(7));put(7,8,format(8));
+ for(let i=9;i<15;i++)put(14-i,8,format(i));
+ for(let i=0;i<8;i++)put(n-1-i,8,format(i));
+ for(let i=8;i<15;i++)put(8,n-15+i,format(i));
+ put(8,n-8,true);
+ let pos=0,up=true;
+ for(let col=n-1;col>0;col-=2){
+  if(col===6)col--;
+  for(let i=0;i<n;i++){
+   const y=up?n-1-i:i;
+   for(let x=col;x>col-2;x--){
+    if(grid[y][x]===null)put(x,y,(bits[pos++]||0)^((x+y)%2===0?1:0))
+   }
+  }
+  up=!up
+ }
+ if(pos!==807)return false;
+ const ctx=$('qr').getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,246,246);ctx.fillStyle='#101017';
+ grid.forEach((row,y)=>row.forEach((bit,x)=>{if(bit)ctx.fillRect((x+4)*6,(y+4)*6,6,6)}));
+ return true
+}
+function mobileURL(){
+ const ip=model.self&&(model.sharing?.mobileAddress||addressOf(model.self));
+ if(!ip||!/^[a-f0-9.:]+$/i.test(ip))return '';
+ return 'http://'+(ip.includes(':')?'['+ip+']':ip)+':47831/'
+}
+function showMobile(){
+ const url=mobileURL(),s=model.sharing||{},id=model.self?.id;
+ if(!url||!id){note('먼저 Tailscale을 연결하세요.');return}
+ $('mobileName').textContent=model.self.name;
+ $('mobileHint').textContent=s.viewer?'현재 다른 기기가 접속 중입니다. 연결을 종료한 뒤 다시 시도하세요.':
+   s.ready?'휴대폰에서 Tailscale을 연결한 뒤 QR 코드를 스캔하거나 아래 링크를 열고 연결하기를 누르세요.':
+   '이 컴퓨터의 수신 설정과 필수 권한을 먼저 확인하세요.';
+ $('mobileAlert').hidden=true;
+ $('linkValue').textContent=url;
+ $('qr').hidden=!drawLink(url);
+ $('mobileSettings').hidden=!!s.ready||!!s.viewer;
+ if(!$('mobile').open)$('mobile').showModal()
+}
+$('mobileButton').onclick=showMobile;
+$('mobileClose').onclick=()=>$('mobile').close();
+$('mobileSettings').onclick=()=>{$('mobile').close();showSharing()};
+$('copyLink').onclick=()=>{
+ if($('mobile').open&&mobileURL()===$('linkValue').textContent)send('copyLink',model.self.id)
+};
+function linkCopied(ok){
+ if(!$('mobile').open)return;
+ $('mobileAlert').textContent=ok?'링크를 복사했습니다.':'링크를 선택해서 복사하세요.';
+ $('mobileAlert').hidden=false
+}
+
 $('shareButton').onclick=()=>{
  if(model.sharing?.viewer||model.sharing?.ready){toHome({op:'host',id:model.self?.id,value:false});return}
  if(model.sharing?.paused&&model.sharing?.possible){toHome({op:'host',id:model.self.id,value:true});return}
@@ -561,17 +730,7 @@ function renderLocal(){
  const d=model.self,s=model.sharing||{},b=$('shareButton');
  $('self').hidden=!d;
  if(!d)return;
- const active=model.devices.filter(x=>x.online).length, total=model.devices.length;
- const ratio=total?active/total:0;
- $('count').textContent=active;
- $('count').style.fontSize=active>999?'12px':active>99?'16px':'';
- $('dial').setAttribute('aria-label','전체 '+total+'대 중 온라인 '+active+'대');
- const length=2*Math.PI*55;
- const updateRing=document.visibilityState==='visible'&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches;
- $('dial').classList.toggle('moving',updateRing);
- $('arc').style.strokeDasharray=(ratio*length)+'px '+length+'px';
- $('arc').style.opacity=$('pin').style.opacity=active?1:0;
- $('pin').style.transform='rotate('+(ratio*360)+'deg)';
+ $('mobileButton').disabled=!d.ips.length;
  $('localType').textContent='이 '+machine;
  $('localName').textContent=d.name;
  $('localName').title=d.name;
@@ -594,9 +753,9 @@ function renderSharing(){
  if((model.self?.id||'')!==settingsFor){$('tips').close();return}
  const s=model.sharing||{},a=model.setup||{};
  $('shareTitle').textContent='이 '+(onWindows?'PC로':'Mac으로')+' 접속 받기';
- $('hostToggle').checked=!!s.enabled;
- $('hostToggle').disabled=(!s.enabled&&!s.possible)||!!model.opening;
- $('hostHint').textContent=s.viewer?s.viewer+'에서 접속 중입니다. 끄면 연결을 종료합니다.':!s.possible?'Tailscale을 연결하면 수신을 시작할 수 있습니다.':!s.enabled?'지금은 다른 컴퓨터에 접속만 할 수 있습니다.':
+ $('hostToggle').checked=!!(s.enabled||s.pending);
+ $('hostToggle').disabled=(!s.enabled&&!s.pending&&!s.possible)||!!model.opening;
+ $('hostHint').textContent=s.viewer?s.viewer+'에서 접속 중입니다. 끄면 연결을 종료합니다.':s.pending?'Tailscale 연결 대기 중입니다. 연결되면 수신을 준비합니다.':!s.possible?'Tailscale을 연결하면 수신을 시작할 수 있습니다.':!s.enabled?'지금은 다른 컴퓨터에 접속만 할 수 있습니다.':
   !onWindows&&(!s.screen||!s.control)?'아래 권한을 허용하면 자동으로 접속을 받습니다.':s.ready?'':'Tailscale 주소를 확인 중입니다.';
  const permissions=$('permissionList');
  const needed=!onWindows&&s.possible&&s.enabled&&(!s.screen||!s.control);
@@ -617,16 +776,17 @@ function renderSharing(){
  }else{permissions.replaceChildren();delete permissions.dataset.key;requesting=false}
  $('restart').hidden=!needed||!a.installed||!requesting;
  $('restart').disabled=!a.idle;
- $('soundOpt').hidden=!s.enabled;
- $('sound').checked=!!s.sound;$('sound').disabled=!!s.viewer;
  $('loginRow').hidden=!a.installed;
  $('login').checked=!!a.login;
- $('loginHint').textContent=a.reviewLogin?'시스템 설정의 로그인 항목에서 Remote Rium을 허용하세요.':'창을 닫아도 '+(onWindows?'작업 표시줄의 알림 영역':'메뉴 막대')+'에서 계속 실행됩니다.';
+ $('loginHint').textContent=a.reviewLogin?'시스템 설정의 로그인 항목에서 Remote Rium을 허용하세요.':
+   a.login?(onWindows?'로그인하면 작업 표시줄의 알림 영역에서 시작합니다. Windows 시작 앱에서도 허용해야 합니다.':'로그인하면 창을 열지 않고 메뉴 막대에서 시작합니다.'):
+   '창을 닫아도 '+(onWindows?'작업 표시줄의 알림 영역':'메뉴 막대')+'에서 계속 실행됩니다.';
  $('prefError').textContent=a.error||''
 }
 $('setup').oncancel=e=>{e.preventDefault();if(!model.setup?.busy)send('finishSetup')};
 $('setupLater').onclick=()=>send('finishSetup');
-$('setupGo').onclick=()=>send('installApp');
+$('setupGo').onclick=()=>toHome({op:'installApp',receive:$('initialReceive').checked,login:$('initialLogin').checked});
+$('initialReceive').onchange=()=>renderSetup();
 $('reopenSetup').onclick=()=>{$('tips').close();send('reopenSetup')};
 $('checkUpdate').onclick=()=>send('checkUpdate');
 $('applyUpdate').onclick=()=>send('applyUpdate');
@@ -643,12 +803,23 @@ function renderSetup(){
  $('updateStatus').textContent=u.ready&&!u.idle?'원격 연결을 마치면 업데이트할 수 있습니다.':
     u.status||(!a.installed?'설치한 앱에서 자동 업데이트를 사용할 수 있습니다.':u.automatic?
     '새 버전의 서명을 확인하고 연결이 없을 때 앱을 종료하면 설치합니다.':'필요할 때 직접 업데이트를 확인할 수 있습니다.');
- if(!a.show||a.installed){if(box.open)box.close();return}
- $('setupTitle').textContent=a.busy?'설치하는 중…':'이 '+machine+'에 Remote Rium 설치';
- $('setupText').textContent=(onWindows?'현재 사용자의 시작 메뉴와 바탕 화면에 바로가기를 만듭니다.':'응용 프로그램 폴더에 설치합니다.')+' 설치가 끝나면 자동으로 열립니다.';
- $('setupInfo').textContent='설치하면 Tailscale을 통해 이 '+machine+'에 접근 가능한 기기가 별도 승인 없이 제어할 수 있습니다. 공유받은 기기도 포함됩니다.'+(onWindows?'':' Mac에서 수신하려면 화면 기록과 손쉬운 사용을 허용하세요.');
+ if(!a.show||(a.installed&&!a.directSetup)){if(box.open)box.close();return}
+ const preserve=!!a.preserveSettings,direct=!!a.directSetup;
+ if(!box.open){
+    $('initialReceive').checked=true;
+    $('initialLogin').checked=true
+ }
+ $('setupTitle').textContent=a.busy?'설치하는 중…':direct?'이 Mac에서 Remote Rium 시작':preserve?'Remote Rium 설치 확인':'이 '+machine+'에 Remote Rium 설치';
+ $('setupText').textContent=direct?'처음 사용할 설정을 선택하세요. 나중에 설정에서 변경할 수 있습니다.':preserve?'기존의 원격 수신과 로그인 실행 설정을 유지합니다.':(onWindows?'시작 메뉴와 바탕 화면에 바로가기를 만들고 앱을 엽니다.':'응용 프로그램 폴더에 설치한 뒤 앱을 엽니다.');
+ $('setupDefaults').hidden=preserve;
+ $('initialReceiveLabel').textContent='이 '+(onWindows?'PC로':'Mac으로')+' 원격 접속 받기';
+ $('initialReceive').disabled=$('initialLogin').disabled=!!a.busy;
+ $('setupInfo').textContent=preserve?'설치 후 설정 → 일반에서 두 항목을 변경할 수 있습니다.':!$('initialReceive').checked?'지금은 다른 컴퓨터에 접속만 합니다. 수신은 설정에서 켤 수 있습니다.':
+    'Tailscale에서 이 '+machine+'에 접근할 수 있는 다른 계정과 공유 기기도 별도 승인 없이 화면을 제어하고 재생 소리를 들을 수 있습니다.'+(onWindows?'':' 화면 기록과 손쉬운 사용 권한이 필요합니다.');
  $('setupError').textContent=a.error||'';
+ $('setupLater').textContent=direct?'둘 다 끄고 시작':'설치 없이 사용';
  $('setupLater').disabled=!!a.busy;
+ $('setupGo').textContent=direct?'이 설정으로 시작':'설치하고 시작';
  $('setupGo').disabled=!!a.busy||!a.idle;
  if(!box.open)box.showModal()
 }
@@ -667,13 +838,17 @@ function render(m){
  $('inputActions').hidden=$('controlAccess').hidden&&$('inputAccess').hidden;
  $('imeReady').textContent=m.koreanReady?'선택한 키를 단독으로 누르면 한영이 전환됩니다.':onWindows?'이 PC에 한국어 Microsoft IME를 추가하세요.':'이 Mac에 한국어와 영문 입력기를 추가하세요.';
  $('nettext').textContent=m.network;$('net').className='stat'+(m.running?' good':'');
- $('refresh').disabled=!!m.loading||!!m.opening;$('alert').textContent=m.error||'';
+ $('refresh').disabled=!!m.loading||!!m.opening;$('alert').textContent=m.error||(!m.setup?.show&&m.setup?.installed&&m.setup?.error)||'';
  $('lab').disabled=!!m.sharing?.viewer||!!m.opening;
  if($('details').open&&!m.devices.some(d=>d.id===inspected))$('details').close();
+ if($('mobile').open){
+  if(mobileURL()!==$('linkValue').textContent||!model.self)$('mobile').close();
+  else if($('mobileSettings').hidden!==!!(m.sharing?.ready||m.sharing?.viewer))showMobile()
+ }
  renderLocal();renderSharing();filter();renderSetup()
 }
 function note(text){const t=$('copied');clearTimeout(timer);t.textContent=text;t.hidden=false;timer=setTimeout(()=>t.hidden=true,2200)}
-$('query').oninput=()=>{$('devices').scrollTop=0;filter()};
+$('query').oninput=()=>setScope('allPeers');
 $('query').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&!model.opening){
  const q=query(),exact=current.filter(d=>fields(d).some(s=>normalize(s)===q));
  const choices=(exact.length?exact:current).filter(d=>d.open&&!d.inboundOnly);
@@ -683,11 +858,11 @@ $('query').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&!model.opening){
 $('refresh').onclick=()=>send('refresh');
 $('lab').onclick=()=>send('lab');
 $('keyButton').onclick=()=>showPreferences('keys');
-$('listButton').onclick=()=>{$('query').value='';$('devices').scrollTop=0;filter();$('query').focus()};
+$('listButton').onclick=()=>{$('query').value='';setScope('allPeers');$('query').focus()};
 $('controlAccess').onclick=()=>send('controlAccess');
 $('inputAccess').onclick=()=>send('inputAccess');
 for(const id of options)$(id).onchange=()=>toHome({op:'option',id,value:$(id).checked});
-for(const box of [$('tips'),$('details')])box.onclick=e=>{
+for(const box of [$('tips'),$('details'),$('mobile')])box.onclick=e=>{
  const r=box.getBoundingClientRect();
  if(e.target===box&&(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom))box.close()
 };

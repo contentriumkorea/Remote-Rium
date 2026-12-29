@@ -78,6 +78,36 @@ void Assert(bool ok, string name)
     if (!ok) throw new Exception(name);
     count++; Console.WriteLine("PASS " + name);
 }
+var defaults = new InstallPreferences(true,true);
+foreach (var receive in new[] { false, true })
+foreach (var login in new[] { false, true })
+{
+    var selection = new InstallPreferences(receive,login);
+    using var choice = JsonDocument.Parse(JsonSerializer.Serialize(new {receive,login}));
+    var observed = InstallPreferences.Selection(selection.Arguments(true), true, false);
+    Assert(InstallPreferences.Parse(choice.RootElement) == selection && observed == selection &&
+        selection.InitialAccess.Pending == receive && selection.InitialAccess.Paused == !receive,
+        $"Windows install choices receive={receive} login={login}");
+}
+Assert(InstallPreferences.Parse(JsonSerializer.SerializeToElement(new { receive=true })) == null &&
+    InstallPreferences.Parse(JsonSerializer.SerializeToElement(new { receive="false", login=true })) == null,
+    "Windows install request requires two booleans");
+Assert(defaults.Arguments(false).Length == 0 &&
+    InstallPreferences.Selection(defaults.Arguments(true),true,true) == null &&
+    InstallPreferences.Selection(defaults.Arguments(true),false,false) == null &&
+    InstallPreferences.Selection(["--background"],true,false) == null,
+    "Updater, prior settings and portable run never arm first-install options");
+Assert(InstallPreferences.Background(true,["--background"]) &&
+    !InstallPreferences.Background(false,["--background"]) &&
+    !InstallPreferences.Background(true,defaults.Arguments(true)) && !InstallPreferences.Background(true,[]),
+    "Windows login starts in tray, installer and manual launches show the list");
+var previous = JsonSerializer.Deserialize<Access>("""{"Owner":"me@42","Paused":true,"Sound":false}""");
+Assert(previous == new Access("me@42", Paused:true) && !JsonSerializer.Serialize(previous).Contains("Sound"),
+    "Windows retains previous reception choice and drops obsolete audio setting");
+var saved = new Access("me@42");
+Assert(saved.WaitingForNetwork(null) && !saved.Enabled(null) &&
+    !(saved with { Paused=true }).WaitingForNetwork(null) && !Access.Disabled.WaitingForNetwork(null),
+    "Offline Windows reception stays visible, never authorizes, and can be paused");
 var json = File.ReadAllText(args[0]);
 var inv = Inventory.Parse(json);
 Assert(inv.Dns && inv.Running && inv.Sharees == 1 && inv.Self?.CanOpen == false, "Inventory, own machine and sharing");
@@ -87,6 +117,8 @@ Assert(!inv.Peers.Single(p => p.Id == "expired").Online && inv.Peers.Single(p =>
 Assert(Inventory.Parse(json.Replace("Running", "Stopped")).Peers.Count == 0, "No cached peers when stopped");
 var me = inv.Self!;
 var pc = inv.Peers[0];
+Assert(inv.Candidate("100.80.32.12") is { Id:"phone", Computer:false, CanOpen:false, CanCheck:false },
+    "Mobile peer can request the browser page but cannot be probed as a host");
 var guest = inv.Candidate("100.82.42.102")!;
 Assert(inv.Peers.Contains(guest) && !guest.CanCheck && !me.Routes(guest).Any(),
     "Share recipients appear without a reverse route or probe");
@@ -124,6 +156,25 @@ Apply(new { kind = "mousedown", button = 5 });
 Assert(Apply(new { kind = "keydown", code = "F13" }) == null && Apply(new { kind = "mouseup", button = 5 }) == null, "Mouse 6 and F13 tracked separately");
 var end = input.End();
 Assert(end.Count == 13 && JsonSerializer.SerializeToElement(end[0]).Text("kind") == "mouseup" && !input.Active && input.Buttons == 0 && input.Mods == 0 && input.End().Count == 0, "Disconnect releases every input");
+{
+    var typed = new System.Collections.Generic.List<NativeInput>();
+    var mobilePointer = new WindowsPointer(typed.Add,k=>k,0,0,1,1,1,1);
+    var phone = new InputReceiver(mobilePointer.Perform,true);
+    phone.Accept("""[{"kind":"begin"}]"""u8.ToArray());
+    string sample = "한글🙂";
+    phone.Accept(JsonSerializer.SerializeToUtf8Bytes(new[]{new { kind="text", text=sample }}));
+    Assert(typed.Count == sample.Length*2 && typed.Select((e,i) => e.Type==1 && e.Key==0 &&
+        e.Scan==sample[i/2] && e.KeyFlags==(i%2==0?4:6)).All(item=>item),
+        "Windows mobile text preserves Korean and supplementary Unicode without clipboard events");
+    foreach (var item in new object[]{ new { kind="keydown", code="MetaLeft" }, new { kind="text", text="A\nB" },
+        new { kind="text", text=new string('A',129) } })
+    {
+        try { phone.Accept(JsonSerializer.SerializeToUtf8Bytes(new[]{item})); throw new Exception("Unexpected browser input"); }
+        catch (InvalidDataException) {}
+    }
+    Assert(typed.Count == sample.Length*2, "Windows browser input rejects desktop modifiers, control characters and oversized text");
+    phone.Reset();
+}
 var native = new System.Collections.Generic.List<NativeInput>();
 var pointer = new WindowsPointer(native.Add, k => k, 1920, 0, 1920, 1080, 3840, 1080);
 var receiver = new InputReceiver(pointer.Perform);

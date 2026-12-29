@@ -46,6 +46,7 @@ internal static class Interop
     {
         string path = args[2];
         byte[] frame = File.ReadAllBytes(Path.Combine(path, "fixture.jpg"));
+        if (args[1] == "mobile") { await HostEnvironment.Mobile(path,frame); return; }
         if (args[1] == "admission") { await HostEnvironment.Test(frame); return; }
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(14));
         if (args[1] == "server")

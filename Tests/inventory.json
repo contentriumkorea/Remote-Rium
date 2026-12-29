@@ -5,6 +5,7 @@
   },
   "Self": {
     "ID": "me",
+    "HostName": "Studio Mac mini",
     "DNSName": "local.example.ts.net.",
     "Online": true,
     "OS": "macOS",
@@ -52,6 +53,7 @@
     },
     "d": {
       "ID": "me",
+    "HostName": "Studio Mac mini",
       "Online": true,
       "OS": "macOS",
       "DNSName": "different.example.ts.net.",
@@ -69,6 +71,7 @@
       "Online": true,
       "OS": "iOS",
       "DNSName": "phone.example.ts.net.",
+      "TailscaleIPs": ["100.80.32.12"],
       "UserID": 10
     },
     "g": {

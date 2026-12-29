@@ -9,9 +9,11 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../Windows/Engine.cs" />
+    <Compile Include="../Windows/Startup.cs" />
     <Compile Include="../Windows/Update.cs" />
     <Compile Include="../Windows/Network.cs" />
     <Compile Include="../Windows/Wire.cs" />
+    <Compile Include="../Windows/Browser.cs" />
     <Compile Include="../Windows/Peer.cs" />
     <Compile Include="../Windows/Physical.cs" />
     <Compile Include="../Windows/Keyboard.cs" />

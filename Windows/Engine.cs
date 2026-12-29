@@ -21,6 +21,8 @@ internal static class Core
     [DllImport(Lib)] internal static extern uint rr_update_decide(byte[] payload, uint size, byte[] current, uint length);
     [DllImport(Lib)] private static extern uint rr_address(byte[] b, uint count);
     [DllImport(Lib)] internal static extern uint rr_authorize(ulong owner, ulong other, uint flags);
+    [DllImport(Lib)] internal static extern uint rr_web_request(byte[] request, uint length, byte[] host, uint hostLength);
+    [DllImport(Lib)] internal static extern uint rr_web_frame(uint first, uint marker, uint length);
     [DllImport(Lib)] internal static extern uint rr_size_ok(uint kind, uint size);
     [DllImport(Lib)] internal static extern uint rr_jpeg(byte[] data, uint size);
     internal static string Address(string text)
@@ -111,10 +113,12 @@ internal sealed record Machine(string Id, string Name, string Os, string Host, s
     }
 }
 
-internal sealed record Access(string Owner, bool Sound = false, bool Paused = false, bool Pending = false)
+internal sealed record Access(string Owner, bool Paused = false, bool Pending = false)
 {
     internal static Access Disabled => new("");
     internal bool Enabled(Machine? me) => !Paused && !Pending && me is { Local: true, User: > 0 } && me.Account == Owner;
+    // The tray can pause an offline preference without treating it as authorization.
+    internal bool WaitingForNetwork(Machine? me) => !Paused && (Pending || (me == null && !string.IsNullOrEmpty(Owner)));
     internal bool Allows(Machine me, Machine peer, bool verified)
     {
         if (!me.Accessible || !peer.Accessible || peer.Local || me.Id == peer.Id) return false;
@@ -200,7 +204,7 @@ internal sealed record Inventory(string State, bool Dns, Machine? Self, List<Mac
         var sorted = candidates.OrderByDescending(p => p.CanOpen).ThenByDescending(p => p.Online)
             .ThenByDescending(p => p.Computer).ThenBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(p => p.Id).ToList();
         return new Inventory(state, root.Item("CurrentTailnet").Flag("MagicDNSEnabled"), me, sorted, sharees,
-            sorted.Where(p => p.Computer && p.User > 0 && p.Address != "").ToList());
+            sorted.Where(p => p.User > 0 && p.Address != "").ToList());
     }
 }
 

@@ -21,18 +21,36 @@
       if (canvas.width!==w || canvas.height!==h) {canvas.width=w;canvas.height=h}
       canvas.getContext('2d',{alpha:false}).drawImage(img,0,0);
       $('connection').hidden=true;
-      if(!painted){painted=true;report(true)}
+      if(!painted){
+        painted=true;report(true);
+        // A host can deliver its first audio packet just before the first picture.
+        const first=firstSound;firstSound=null;
+        if(first)audio(first)
+      }
       return true
     } catch {return false}
   }
-  let soundContext,nextSound=0;
+  // Session-local playback from the host. There is no microphone, output capture or
+  // reverse media channel here. Keep only one packet until a picture is visible.
+  let soundContext,nextSound=0,firstSound=null,resuming=false,disposed=false;
+  function resumePlayback(){
+    const ctx=soundContext;
+    if(disposed||!ctx||resuming||!['interrupted','suspended'].includes(ctx.state))return;
+    resuming=true;
+    try{Promise.resolve(ctx.resume()).catch(()=>{}).finally(()=>{resuming=false})}
+    catch{resuming=false}
+  }
   function audio(packet) {
-    if(!native||!painted||document.hidden||typeof packet!=='string'||packet.length>65536)return;
+    if(!native||disposed||typeof packet!=='string'||!packet.length||packet.length>65536)return;
+    if(!painted){firstSound=packet;return}
     try {
       const s=atob(packet), frames=s.length/4;
       if(!Number.isInteger(frames)||frames<1)return;
       const context=soundContext ||= new AudioContext({latencyHint:'interactive',sampleRate:48000});
-      if(context.state!=='running')return;
+      if(context.state==='closed'){soundContext=null;nextSound=0;return}
+      // Schedule the first packet even while the device wakes. The clock does
+      // not advance while suspended, so the same bounded queue also applies.
+      resumePlayback();
       const now=context.currentTime;
       if(nextSound>now+0.24)return;
       const buffer=context.createBuffer(2,frames,48000);
@@ -50,9 +68,12 @@
     }catch{/* Keep viewing when this machine has no working output device. */}
   }
   if(native) {
-    for(const name of ['pointerdown','keydown'])window.addEventListener(name,()=>{
-      if(soundContext?.state==='suspended')soundContext.resume().catch(()=>{})
-    },true);
+    document.addEventListener('visibilitychange',resumePlayback);
+    window.addEventListener('pagehide',()=>{
+      disposed=true;firstSound=null;
+      const context=soundContext;soundContext=null;
+      if(context)context.close().catch(()=>{})
+    },{once:true});
     if(win)win.display(displayJpeg,audio);
     else {window.rrDisplay=displayJpeg;window.rrAudio=audio}
     status.postMessage({viewer:true})
@@ -221,7 +242,6 @@
     if(!isReady()) return false;
     release();
     sending=true;locked=lock;
-    if(native&&soundContext?.state==='suspended')soundContext.resume().catch(()=>{});
     if (!lab) {
       const sheet=document.createElement('style');sheet.id='rrHideTools';
       sheet.textContent='#toolbar,#revealBar{visibility:hidden!important;pointer-events:none!important}';

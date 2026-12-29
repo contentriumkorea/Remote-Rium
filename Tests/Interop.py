@@ -2,12 +2,34 @@
 import subprocess,sys,time,tempfile
 from pathlib import Path
 
-swift,dotnet=sys.argv[1:]
+swift,dotnet,*optional=sys.argv[1:]
 engines={'Swift':[swift],'.NET':['dotnet',dotnet,'--interop']}
 with tempfile.TemporaryDirectory() as tmp:
     port=Path(tmp)/'port'
     subprocess.run([swift,'fixture',tmp],check=True,timeout=12)
+    if optional:
+        with Path(optional[0]).open("xb") as target:
+            target.write((Path(tmp)/"fixture.jpg").read_bytes())
     subprocess.run([*engines[".NET"],"admission",tmp],check=True,timeout=15)
+    if len(optional)>1:
+        marker=Path(tmp)/"mobile-port"
+        for label,server in engines.items():
+            print(f'Host {label} / Viewer WebKit',flush=True)
+            with subprocess.Popen([*server,'mobile',tmp]) as proc:
+                try:
+                    timeout=time.monotonic()+8
+                    while not marker.exists() and proc.poll() is None and time.monotonic()<timeout:
+                        time.sleep(.03)
+                    n=int(marker.read_text())
+                    marker.unlink()
+                    if not 1024<=n<=65535: raise ValueError("mobile port")
+                    subprocess.run([optional[1],str(n)],check=True,timeout=19)
+                    if proc.wait(timeout=5)!=0: raise RuntimeError("mobile host checks failed")
+                finally:
+                    if proc.poll() is None:
+                        proc.terminate()
+                        proc.wait(timeout=5)
+        print("OK 12 mobile WebKit checks with Swift and .NET hosts",flush=True)
     for source,server in engines.items():
         for destination,client in engines.items():
             print(f'Host {source} / Viewer {destination}',flush=True)

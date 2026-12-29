@@ -6,7 +6,7 @@ trap 'rm -rf -- "$out"' EXIT
 rustc --edition 2024 -D warnings --test -O Core/rium.rs -o "$out/rt"
 "$out/rt"
 Core/build.sh "$(uname -m)" "$out/librium.a"
-swiftc -swift-version 5 -parse-as-library -warnings-as-errors -import-objc-header Core/Rium.h macOS/Network.swift macOS/Input.swift Tests/Core.swift "$out/librium.a" -o "$out/st"
+swiftc -swift-version 5 -parse-as-library -warnings-as-errors -import-objc-header Core/Rium.h macOS/Network.swift macOS/Input.swift macOS/Startup.swift Tests/Core.swift "$out/librium.a" -o "$out/st"
 "$out/st" Tests/inventory.json
 swiftc -swift-version 5 -parse-as-library -warnings-as-errors -import-objc-header Core/Rium.h macOS/Update.swift Tests/ReleaseChecks.swift "$out/librium.a" -o "$out/updates"
 "$out/updates" "$out"
@@ -16,11 +16,13 @@ if command -v dotnet >/dev/null; then
   dotnet "$out/app/WindowsCore.dll" Tests/inventory.json
   dotnet "$out/app/WindowsCore.dll" --check-release "$out"
   swiftc -swift-version 5 -D RIUM_TESTWIRE -warnings-as-errors -parse-as-library -import-objc-header Core/Rium.h \
-    macOS/{Network,Wire,Input,Peer,Desktop,SystemAudio,Korean}.swift Tests/Interop.swift Tests/Admission.swift "$out/librium.a" -o "$out/inter"
+    macOS/{Network,Wire,Browser,Input,Peer,Desktop,SystemAudio,Korean}.swift Tests/Interop.swift Tests/Admission.swift "$out/librium.a" -o "$out/inter"
   python3 Tests/KeyboardMatrix.py "$out/inter" "$out/app/WindowsCore.dll"
-  python3 Tests/Interop.py "$out/inter" "$out/app/WindowsCore.dll"
+  swiftc -swift-version 5 -parse-as-library -warnings-as-errors Tests/MobileWebKit.swift -o "$out/phone"
+  python3 Tests/Interop.py "$out/inter" "$out/app/WindowsCore.dll" "$out/fixture.jpg" "$out/phone"
   if command -v chromium >/dev/null && command -v node >/dev/null; then
     node Tests/Chromium.mjs "$out/app/WindowsCore.dll" "$out"
+    node Tests/Mobile.mjs "$out/inter" "$out/app/WindowsCore.dll" "$out"
   else
     echo "SKIP Headless Chromium or Node missing"
   fi

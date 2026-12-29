@@ -151,7 +151,7 @@ struct Inventory {
         return Inventory(
             running: running, state: state, dns: dns, me: me, peers: all,
             sharees: raw.filter { $0["ShareeNode"] as? Bool == true }.count,
-            incoming: all.filter { $0.computer && $0.address != nil && $0.user != 0 })
+            incoming: all.filter { $0.address != nil && $0.user != 0 })
     }
 }
 
@@ -266,10 +266,13 @@ enum Network {
 struct Access: Codable, Equatable {
     var owner = ""
     var paused = false
-    var sound = false
     func enabled(_ me: Machine?) -> Bool {
         guard let me else { return false }
         return !paused && me.local && me.user != 0 && owner == me.account
+    }
+    // Display-only intent. Never use it to listen or to authorize a peer.
+    func waitingForNetwork(_ me: Machine?) -> Bool {
+        me == nil && !paused && !owner.isEmpty
     }
     func allows(_ me: Machine, _ peer: Machine, verified: Bool) -> Bool {
         guard me.accessible, peer.accessible, me.id != peer.id, !peer.local else { return false }
