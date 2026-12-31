@@ -36,6 +36,9 @@ h1{font-size:clamp(22px,6.6vw,31px);line-height:1.26;letter-spacing:-.04em;margi
 #privacy{font-size:12px;text-align:center;line-height:1.65;color:var(--muted);margin:18px 16px 22px;word-break:keep-all}
 #remote{display:flex;flex:1;min-height:0;flex-direction:column}
 #topbar{display:flex;align-items:center;justify-content:space-between;padding:7px 10px 7px 14px;gap:12px}
+#pointMode{margin-left:auto;flex:none;font-size:12px;padding:7px 10px;min-height:36px;border-radius:12px}
+#pointer{position:absolute;left:0;top:0;width:20px;height:24px;pointer-events:none;filter:drop-shadow(0 1px 2px #0009);will-change:transform}
+#pointer.pressed{filter:drop-shadow(0 0 6px #0091ff)}
 #topbar span{font-size:13px;color:var(--fg);min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;display:block}
 #leave{min-height:37px;font-size:13px;color:var(--red);background:var(--red-bg);border:0;border-radius:12px}
 #stage{position:relative;flex:1;min-width:0;min-height:0;overflow:hidden;touch-action:none;background:#08080b;-webkit-touch-callout:none;outline:none}
@@ -57,7 +60,7 @@ h1{font-size:clamp(22px,6.6vw,31px);line-height:1.26;letter-spacing:-.04em;margi
  #connect{height:44px}#tip{font-size:12px}#message{font-size:13px;max-width:none}
  #remote{display:grid;grid-template-rows:minmax(0,1fr) auto auto;grid-template-columns:minmax(0,1fr) 82px}
  #stage{grid-column:1;grid-row:1}#topbar{grid-column:2;grid-row:1;align-self:start;padding:5px}
- #topbar span{display:none}#leave{width:100%}
+ #topbar span{display:none}#topbar{flex-direction:column;gap:4px}#leave,#pointMode{width:100%;margin:0;padding:4px;min-height:32px}
  #tools{flex-direction:column;grid-column:2;grid-row:1;gap:6px;align-self:end;padding:6px}
  #tools button{flex:auto;width:70px;min-height:42px;font-size:12px;padding:0 4px}#tools svg{display:none}
  #keys{grid-row:2;grid-column:1/-1;padding:4px 8px 0}#keys button{min-height:35px}
@@ -87,13 +90,13 @@ h1{font-size:clamp(22px,6.6vw,31px);line-height:1.26;letter-spacing:-.04em;margi
  <h1 id="machine">##DEVICE##</h1>
  <p id="message" role="status">화면을 보며 컴퓨터를 제어하고<br>재생 중인 소리를 들을 수 있습니다.</p>
  <button id="connect" class="primary"><span id="action">연결하기</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></button>
- <p id="tip">한 번 탭하면 클릭, 길게 누르면 우클릭</p>
+ <p id="tip">한 손가락으로 이동 · 탭으로 클릭 · 길게 눌러 드래그</p>
 </main>
 <p id="privacy">휴대폰에 Remote Rium을 설치할 필요가 없습니다.</p>
 </section>
 <section id="remote" hidden>
- <div id="topbar"><span id="label">##DEVICE##</span><button id="leave">연결 종료</button></div>
- <div id="stage" tabindex="0" aria-label="원격 컴퓨터 화면"><canvas id="screen" width="1" height="1"></canvas><div id="hint" hidden role="status"></div></div>
+ <div id="topbar"><span id="label">##DEVICE##</span><button id="pointMode" aria-pressed="true" aria-label="커서 모드와 직접 터치 전환">커서 모드</button><button id="leave">연결 종료</button></div>
+ <div id="stage" tabindex="0" aria-label="원격 컴퓨터 화면"><canvas id="screen" width="1" height="1"></canvas><svg id="pointer" hidden viewBox="0 0 20 24" aria-hidden="true"><path fill="white" stroke="#15171a" stroke-width="1.35" d="M1 1 17 13 10 14 14 21 10 23 6 15 1 20Z"/></svg><div id="hint" hidden role="status"></div></div>
  <div id="keys" hidden>
   <button data-key="Escape">Esc</button><button data-key="Tab">Tab</button><button data-key="ArrowLeft" aria-label="왼쪽">←</button><button data-key="ArrowUp" aria-label="위">↑</button><button data-key="ArrowDown" aria-label="아래">↓</button><button data-key="ArrowRight" aria-label="오른쪽">→</button><button data-key="Backspace" aria-label="지우기">⌫</button>
  </div>
@@ -142,7 +145,7 @@ function end(reason){
   if(context){try{context.close().catch(()=>{})}catch{} context=null}
   nextSound=0;early=null;
   $('text').value='';$('text').blur();showKeys(false);
-  canvas.width=canvas.height=1;
+  rrStop(canvas);negotiated=false;canvas.width=canvas.height=1;previousTap=null;showCursor=false;cursor();
   $('home').hidden=false;$('remote').hidden=true;$('connect').disabled=false;
   $('action').textContent='다시 연결';$('message').textContent=reason;
   if(document.fullscreenElement)document.exitFullscreen?.().catch(()=>{});
@@ -184,31 +187,22 @@ function layout(){
   shown={x:(w-dw)/2+panX,y:(h-dh)/2+panY,w:dw,h:dh};
   canvas.style.width=dw+'px';canvas.style.height=dh+'px';
   canvas.style.transform='translate('+shown.x+'px,'+shown.y+'px)';
-  $('fit').textContent=scale>1?'맞춤':'확대'
+  $('fit').textContent=scale>1?'맞춤':'확대';cursor()
 }
+/* ##RIUM_DISPLAY## */
 async function draw(ws,bytes){
-  if(bytes.length<4||bytes.length>4194304||bytes[0]!==255||bytes[1]!==216)throw Error('image');
-  const blob=new Blob([bytes],{type:'image/jpeg'});
-  let image;
-  if(window.createImageBitmap)image=await createImageBitmap(blob);
-  else{
-    const url=URL.createObjectURL(blob);
-    try{image=new Image();image.src=url;await image.decode()}finally{URL.revokeObjectURL(url)}
+  if(!await rrDraw(canvas,bytes,()=>socket===ws&&active,mode=>send(kind.input,[{kind:'video',mode}])))return;
+  if(!negotiated&&bytes[0]===82){
+    negotiated=true;
+    if(!pad)send(kind.input,[{kind:'video',mode:'direct'}])
   }
-  try{
-    if(socket!==ws||!active)return;
-    const w=image.width,h=image.height;
-    if(!w||!h||w*h>4194304)throw Error('size');
-    if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
-    paint.drawImage(image,0,0);
-    if(!ready){
-      ready=true;scale=1;panX=panY=0;lastPoint={x:.5,y:.5};
-      $('home').hidden=true;$('remote').hidden=false;
-      hint('두 손가락으로 스크롤하거나 확대하세요.');
-      if(early){audio(early);early=null}
-    }
-    layout();send(kind.ack)
-  }finally{image.close?.()}
+  if(!ready){
+    ready=true;scale=1;panX=panY=0;lastPoint={x:.5,y:.5};showCursor=pad;
+    $('home').hidden=true;$('remote').hidden=false;
+    hint(pad?'한 손가락으로 이동 · 두 손가락 탭으로 우클릭':'누른 곳을 클릭 · 길게 눌러 드래그');
+    if(early){audio(early);early=null}
+  }
+  layout();send(kind.ack)
 }
 function connect(){
   if(socket||document.hidden)return;
@@ -231,7 +225,7 @@ function connect(){
     if(k===kind.unavailable)return end('컴퓨터에서 화면 기록과 제어 권한을 확인하세요.');
     if(k===kind.close)return end('컴퓨터에서 연결을 종료했습니다.');
     if(!active&&k===kind.accepted&&!body.length){
-      active=true;resetTimer();$('message').textContent='원격 화면을 불러오고 있습니다.';return
+      active=true;send(kind.input,[{kind:'end',video:'detail1'}]);resetTimer();$('message').textContent='원격 화면을 불러오고 있습니다.';return
     }
     if(!active)return end('연결 정보를 확인할 수 없습니다.');
     if(k===kind.audio){audio(body);return}
@@ -259,8 +253,50 @@ function tap(p,button=0){
   previousTap=n===1&&button===0?{...p,at:now}:null;
   lastPoint=p;events(point('mousedown',p,button,n),point('mouseup',p,button,n))
 }
+let pad=true,showCursor=false,glide=0,edgeMotion=0,negotiated=false;
+function cursor(){
+  const icon=$('pointer');
+  icon.toggleAttribute('hidden',!ready||!pad||!showCursor);
+  if(!ready||!pad||!showCursor)return;
+  icon.style.transform='translate3d('+Math.round(shown.x+lastPoint.x*shown.w)+'px,'+
+                       Math.round(shown.y+lastPoint.y*shown.h)+'px,0)'
+}
+function follow(p){
+  lastPoint=p;showCursor=pad;
+  if(scale>1&&pad){
+    const x=shown.x+p.x*shown.w,y=shown.y+p.y*shown.h;
+    panX+=clamp(x,20,Math.max(20,stage.clientWidth-20))-x;
+    panY+=clamp(y,20,Math.max(20,stage.clientHeight-20))-y;
+    layout()
+  }else cursor()
+}
+function stopGlide(){
+  if(glide)cancelAnimationFrame(glide);
+  if(edgeMotion)cancelAnimationFrame(edgeMotion);
+  glide=edgeMotion=0
+}
+// During a magnified direct-touch drag, bring the part under the held
+// finger into view without dropping the remote button at the screen edge.
+function autoPan(g){
+  if(edgeMotion||scale<=1||!g.down||g.relative||g.physical)return;
+  let t=performance.now();
+  function step(now){
+    edgeMotion=0;
+    if(!ready||document.hidden||single!==g||!g.down||touches.size!==1||scale<=1)return;
+    const box=stage.getBoundingClientRect(),dt=clamp(now-t,1,32);t=now;
+    const speed=(p,lo,hi)=>clamp((lo+33-p)/33,0,1)-clamp((p-hi+33)/33,0,1);
+    const x=panX,y=panY;
+    panX+=speed(g.lastX,box.left,box.right)*dt*.65;
+    panY+=speed(g.lastY,box.top,box.bottom)*dt*.65;
+    layout();
+    if(x===panX&&y===panY)return;
+    lastPoint=at(g.lastX,g.lastY,true);
+    events(point('mousemove',lastPoint));edgeMotion=requestAnimationFrame(step)
+  }
+  edgeMotion=requestAnimationFrame(step)
+}
 function cancelTouch(){
-  clearTimeout(hold);
+  clearTimeout(hold);stopGlide();$('pointer').classList.remove('pressed');
   if(single?.down)events(point('mouseup',lastPoint,single.button));
   touches.clear();single=pair=null
 }
@@ -268,69 +304,143 @@ function getPair(){
   const [a,b]=touches.values();
   return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,d:Math.max(1,Math.hypot(a.x-b.x,a.y-b.y))}
 }
+function scrollAt(dx,dy,p){
+  if(ready)events({kind:'wheel',...p,dx:clamp(-dx*2,-600,600),dy:clamp(-dy*2,-600,600)})
+}
+function inertial(g){
+  if(!g||!['scroll','pan'].includes(g.kind)||performance.now()-g.time>85||Math.hypot(g.vx,g.vy)<.24)return;
+  let t=performance.now(),vx=g.vx,vy=g.vy;
+  function step(now){
+    if(!ready||touches.size||document.hidden)return;
+    const dt=clamp(now-t,1,30);t=now;
+    const decay=Math.exp(-dt/125);vx*=decay;vy*=decay;
+    if(Math.hypot(vx,vy)<.045){glide=0;return}
+    if(g.kind==='pan'){
+      const x=panX,y=panY;
+      panX+=vx*dt;panY+=vy*dt;layout();
+      if(x===panX&&y===panY){glide=0;return}
+    }else scrollAt(vx*dt,vy*dt,g.target);
+    glide=requestAnimationFrame(step)
+  }
+  glide=requestAnimationFrame(step)
+}
+$('pointMode').onclick=()=>{
+  cancelTouch();previousTap=null;pad=!pad;showCursor=pad;cursor();
+  if(negotiated)send(kind.input,[{kind:'video',mode:pad?'local':'direct'}]);
+  $('pointMode').textContent=pad?'커서 모드':'직접 터치';
+  $('pointMode').setAttribute('aria-pressed',String(pad));
+  hint(pad?'한 손가락으로 커서 이동 · 탭으로 클릭':'누른 곳을 클릭 · 길게 눌러 드래그')
+};
 stage.oncontextmenu=e=>e.preventDefault();
 stage.onpointerdown=e=>{
   if(!ready)return;
-  e.preventDefault();
-  stage.setPointerCapture(e.pointerId);
+  e.preventDefault();stopGlide();
+  try{stage.setPointerCapture(e.pointerId)}catch{}
   touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
   if(touches.size>1){
-    clearTimeout(hold);
+    clearTimeout(hold);previousTap=null;$('pointer').classList.remove('pressed');
     if(single?.down)events(point('mouseup',lastPoint,single.button));
     single=null;
-    if(touches.size===2)pair={...getPair(),gesture:false};
+    if(touches.size===2){
+      const p=getPair();
+      pair={start:p,last:p,moved:new Set(),travel:0,kind:'undecided',target:pad?lastPoint:at(p.x,p.y,true),time:performance.now(),vx:0,vy:0}
+    }else if(pair){pair.kind='pan';pair.last=getPair()}
     return
   }
-  const p=at(e.clientX,e.clientY);
+  const physical=e.pointerType==='mouse'||e.pointerType==='pen';
+  const relative=pad&&!physical;
+  const p=relative?lastPoint:at(e.clientX,e.clientY);
   if(!p)return;
-  lastPoint=p;
-  const button=e.button===2?2:e.button===1?1:0;
-  single={id:e.pointerId,x:e.clientX,y:e.clientY,p,button,down:false,done:false};
-  if(e.pointerType!=='mouse')hold=setTimeout(()=>{
-    if(single&&!single.down&&touches.size===1){single.done=true;tap(p,2)}
-  },550)
+  const button=physical&&e.button>=0&&e.button<=4?e.button:0;
+  showCursor=relative;cursor();
+  single={id:e.pointerId,p,button,physical,relative,x:e.clientX,y:e.clientY,
+          lastX:e.clientX,lastY:e.clientY,time:performance.now(),down:false,moved:false,vx:0,vy:0};
+  if(physical){
+    lastPoint=p;single.down=true;events(point('mousedown',p,button,Math.max(1,e.detail||1)));return
+  }
+  hold=setTimeout(()=>{
+    if(!single||single.moved||touches.size!==1||!ready)return;
+    single.down=true;lastPoint=single.p;previousTap=null;
+    events(point('mousemove',lastPoint),point('mousedown',lastPoint));
+    $('pointer').classList.add('pressed')
+  },relative?480:380)
 };
 stage.onpointermove=e=>{
   if(!ready)return;
   if(!touches.has(e.pointerId)){
     const p=at(e.clientX,e.clientY);
-    if(p&&!touches.size&&e.pointerType==='mouse'){lastPoint=p;events(point('mousemove',p))}
+    if(p&&!touches.size&&e.pointerType==='mouse'){lastPoint=p;showCursor=false;cursor();events(point('mousemove',p))}
     return
   }
   touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
-  if(touches.size===2&&pair){
-    const next=getPair(),dx=next.x-pair.x,dy=next.y-pair.y;
-    const zooming=pair.gesture||Math.abs(next.d-pair.d)>3;
-    if(zooming||scale>1){
-      const r=stage.getBoundingClientRect(),x=next.x-r.left-r.width/2,y=next.y-r.top-r.height/2;
-      const factor=zooming?clamp(scale*next.d/pair.d,1,5)/scale:1;
-      panX=x+(panX+dx-x)*factor;panY=y+(panY+dy-y)*factor;scale*=factor;layout()
-    }else{
-      const p=at(next.x,next.y,true);
-      events({kind:'wheel',...p,dx:clamp(-dx*2,-200,200),dy:clamp(-dy*2,-200,200)})
+  if(touches.size>=2&&pair){
+    const next=getPair(),g=pair;
+    if(g.kind==='undecided'){
+      const span=Math.abs(next.d-g.start.d),move=Math.hypot(next.x-g.start.x,next.y-g.start.y);
+      g.moved.add(e.pointerId);g.travel=Math.max(g.travel,span,move);
+      if(Math.max(span,move)<7)return;
+      // One contact often arrives before its partner. Do not lock zoom on
+      // a single moving finger when the second follows in the same frame.
+      if(g.moved.size<2&&g.travel<36)return;
+      g.kind=span>move*1.45?'zoom':'scroll'
     }
-    pair={...next,gesture:zooming};
-    return
+    const dx=next.x-g.last.x,dy=next.y-g.last.y;
+    if(g.kind==='zoom'){
+      const r=stage.getBoundingClientRect(),x=next.x-r.left-r.width/2,y=next.y-r.top-r.height/2;
+      const factor=clamp(scale*next.d/g.last.d,1,5)/scale;
+      panX=x+(panX+dx-x)*factor;panY=y+(panY+dy-y)*factor;scale*=factor;layout()
+    }else if(g.kind==='pan'){panX+=dx;panY+=dy;layout()}
+    else{
+      const now=performance.now(),dt=Math.max(12,now-g.time);g.time=now;
+      g.vx=clamp(g.vx*.4+dx/dt*.6,-2,2);g.vy=clamp(g.vy*.4+dy/dt*.6,-2,2);
+      scrollAt(dx,dy,g.target)
+    }
+    g.last=next;return
   }
-  if(!single||single.id!==e.pointerId||single.done)return;
-  if(!single.down&&Math.hypot(e.clientX-single.x,e.clientY-single.y)>(e.pointerType==='mouse'?2:7)){
-    clearTimeout(hold);single.down=true;events(point('mousedown',single.p,single.button))
+  const g=single;
+  if(!g||g.id!==e.pointerId)return;
+  if(!g.down&&!g.moved&&Math.hypot(e.clientX-g.x,e.clientY-g.y)<4)return;
+  clearTimeout(hold);
+  const dx=e.clientX-g.lastX,dy=e.clientY-g.lastY,now=performance.now();
+  g.moved=true;g.lastX=e.clientX;g.lastY=e.clientY;
+  if(g.relative){
+    const speed=Math.hypot(dx,dy)/Math.max(8,now-g.time);
+    const gain=.55+Math.min(1.75,speed*.95);g.time=now;
+    follow({x:clamp(lastPoint.x+dx*gain/shown.w,0,1),y:clamp(lastPoint.y+dy*gain/shown.h,0,1)})
+  }else if(g.down){lastPoint=at(e.clientX,e.clientY,true);autoPan(g)}
+  else{
+    const dt=Math.max(12,now-g.time);g.time=now;g.kind='pan';
+    g.vx=clamp(g.vx*.4+dx/dt*.6,-2,2);g.vy=clamp(g.vy*.4+dy/dt*.6,-2,2);
+    panX+=dx;panY+=dy;layout();return
   }
-  if(single.down){lastPoint=at(e.clientX,e.clientY,true);events(point('mousemove',lastPoint))}
+  events(point('mousemove',lastPoint))
 };
 stage.onpointerup=e=>{
-  clearTimeout(hold);touches.delete(e.pointerId);
-  if(single?.id===e.pointerId&&!single.done){
-    if(single.down){lastPoint=at(e.clientX,e.clientY,true);events(point('mouseup',lastPoint,single.button))}
-    else tap(single.p,single.button)
+  clearTimeout(hold);touches.delete(e.pointerId);stopGlide();
+  $('pointer').classList.remove('pressed');
+  if(pair){
+    if(touches.size>=2)pair.last=getPair();
+    if(touches.size===0){
+      if(pair.kind==='undecided'&&pair.travel<7){tap(pair.target,2);cursor()}
+      else inertial(pair);
+      pair=null
+    }
+    return
   }
-  single=null;if(touches.size<2)pair=null
+  if(single?.id===e.pointerId){
+    if(single.down){
+      if(!single.relative)lastPoint=at(e.clientX,e.clientY,true);
+      events(point('mouseup',lastPoint,single.button))
+    }else if(!single.moved){tap(single.p,single.button);cursor()}
+    else if(single.kind==='pan'&&scale>1)inertial(single)
+  }
+  single=null
 };
 stage.onlostpointercapture=e=>{if(touches.has(e.pointerId))cancelTouch()};
 stage.onpointercancel=cancelTouch;
 stage.addEventListener('wheel',e=>{
   e.preventDefault();const p=at(e.clientX,e.clientY);
-  if(p)events({kind:'wheel',...p,dx:clamp(e.deltaX,-2000,2000),dy:clamp(e.deltaY,-2000,2000),lines:e.deltaMode===1})
+  if(p){stopGlide();events({kind:'wheel',...p,dx:clamp(e.deltaX,-2000,2000),dy:clamp(e.deltaY,-2000,2000),lines:e.deltaMode===1})}
 },{passive:false});
 function key(code){events({kind:'keydown',code},{kind:'keyup',code})}
 function showKeys(open){
@@ -356,8 +466,8 @@ $('text').onkeydown=e=>{
 $('commit').onpointerdown=e=>e.preventDefault();
 $('commit').onclick=commit;
 $('keyboard').onclick=()=>showKeys($('composer').hidden);
-$('right').onclick=()=>tap(lastPoint,2);
-$('fit').onclick=()=>{scale=scale>1?1:2;panX=panY=0;layout()};
+$('right').onclick=()=>{stopGlide();tap(lastPoint,2)};
+$('fit').onclick=()=>{stopGlide();scale=scale>1?1:2;panX=panY=0;layout()};
 $('connect').onclick=connect;
 $('leave').onclick=()=>end('연결을 종료했습니다.');
 $('full').onclick=async()=>{

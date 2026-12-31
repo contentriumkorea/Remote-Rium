@@ -8,18 +8,14 @@
   if (!status) return;
   const $ = id => document.getElementById(id);
   const lab = location.protocol === 'about:' && !!$('rrLab');
-  const native = location.protocol === 'about:' && !!$('rrPeer');
+  const native = (location.protocol === 'about:' ||
+                  (win && location.href === 'https://viewer.remoterium.invalid/')) && !!$('rrPeer');
+  /* ##RIUM_DISPLAY## */
   let painted = false;
-  async function displayJpeg(encoded) {
+  async function displayPicture(encoded) {
     if (!native || typeof encoded!=='string' || encoded.length>5592408) return false;
     try {
-      const img=new Image();
-      img.src='data:image/jpeg;base64,'+encoded;
-      await img.decode();
-      const canvas=$('screen'), w=img.naturalWidth,h=img.naturalHeight;
-      if(!w||!h||w*h>4194304)return false;
-      if (canvas.width!==w || canvas.height!==h) {canvas.width=w;canvas.height=h}
-      canvas.getContext('2d',{alpha:false}).drawImage(img,0,0);
+      if(!await rrDraw($('screen'),encoded,()=>!disposed,videoMode=>status.postMessage({videoMode})))return false;
       $('connection').hidden=true;
       if(!painted){
         painted=true;report(true);
@@ -70,12 +66,12 @@
   if(native) {
     document.addEventListener('visibilitychange',resumePlayback);
     window.addEventListener('pagehide',()=>{
-      disposed=true;firstSound=null;
+      disposed=true;firstSound=null;rrStop($('screen'));
       const context=soundContext;soundContext=null;
       if(context)context.close().catch(()=>{})
     },{once:true});
-    if(win)win.display(displayJpeg,audio);
-    else {window.rrDisplay=displayJpeg;window.rrAudio=audio}
+    if(win)win.display(displayPicture,audio);
+    else {window.rrDisplay=displayPicture;window.rrAudio=audio}
     status.postMessage({viewer:true})
   }
   let sending = false, locked = false, pointer, lastReady, lastPost = 0, down = new Set(), buttons = new Set();
@@ -157,14 +153,16 @@
   // language tap. A mouse chord or second key commits the pending modifier first.
   // Tag every trip through the asynchronous view, including timer callbacks.
   // An OFF -> ON transition must not revive a queued key from the previous mode.
-  let commandID=0, languageKeys=0, delayed, tapTimer=0;
+  let commandID=0, languageKeys=0, delayed, tapTimer=0, prefixTimer=0;
+  const prefix=[];
   const physical=new Set(), pressedButtons=new Set(), translated=new Set();
   function clearKeyboard(){
-    clearTimeout(tapTimer);
+    clearTimeout(tapTimer);clearTimeout(prefixTimer);prefix.length=0;
     delayed=null;languageKeys=0;
     physical.clear();pressedButtons.clear();translated.clear()
   }
   function commitTap(out) {
+    if(prefix.length){clearTimeout(prefixTimer);out.push(...prefix.splice(0))}
     if(!delayed)return;
     clearTimeout(tapTimer);
     out.push(delayed);delayed=null
@@ -179,6 +177,19 @@
     if(delayed && up && name===delayed.code && (name==='AltRight'||name==='F18')) {
       clearTimeout(tapTimer);delayed=null;
       physical.delete(name);language(out);return
+    }
+    // Briefly keep the exact local toggle prefix together. A real chord, mouse
+    // press or release flushes it immediately, in the original physical order.
+    if(press&&!f.repeat&&!physical.has(name)&&!pressedButtons.size&&
+       /^(Shift|Control)(Left|Right)$/.test(name)&&
+       (!physical.size||physical.size===1&&(f.mods&15)===3&&
+         [...physical].every(k=>/^(Shift|Control)(Left|Right)$/.test(k)))){
+      physical.add(name);prefix.push(f);clearTimeout(prefixTimer);
+      prefixTimer=setTimeout(()=>{
+        const held=prefix.splice(0);
+        if(held.length&&sending&&isReady())status.postMessage({commandID,wire:held})
+      },physical.size===2?180:95);
+      return
     }
     if(press||up||f.kind==='mousedown'||f.kind==='mouseup'||f.kind==='wheel'||
        f.kind.startsWith('gesture')||(f.kind==='mousemove'&&f.buttons))commitTap(out);
@@ -197,17 +208,13 @@
       if(press&&!f.repeat)language(out);
       physical.delete(name);return
     }
-    // Hold only the second modifier in the local mode toggle briefly. A real
-    // remote shortcut or pointer chord always flushes it before the next edge.
-    const togglePrefix=first && physical.size===2 && !pressedButtons.size && (f.mods&15)===3 &&
-      [...physical].every(k=>/^(Shift|Control)(Left|Right)$/.test(k));
-    if(togglePrefix || (alone&&((name==='AltRight'&&(languageKeys&1))||(name==='F18'&&(languageKeys&2))))){
+    if(alone&&((name==='AltRight'&&(languageKeys&1))||(name==='F18'&&(languageKeys&2)))){
       delayed=f;
       tapTimer=setTimeout(()=>{
         if(!delayed)return;
         const held=delayed;delayed=null;
         if(sending&&isReady())status.postMessage({commandID,wire:[held]})
-      },togglePrefix?180:280);
+      },280);
       return
     }
     if(first && !pressedButtons.size){

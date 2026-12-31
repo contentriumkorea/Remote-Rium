@@ -22,9 +22,11 @@ final class Notice: NSTextField {
 
 extension Client {
     func startSession(_ dest: Destination) {
-        guard destination == nil, !closing, let code = resource("Bridge", "js"),
+        guard destination == nil, !closing, let bridge = resource("Bridge", "js"),
+            let displayCode = resource("Display","js"),
             let gesture = resource("Gesture", "js")
         else { return }
+        let code=bridge.replacingOccurrences(of:"/* ##RIUM_DISPLAY## */",with:displayCode)
         destination = dest
         reconcileHost()
         viewerStarted = false

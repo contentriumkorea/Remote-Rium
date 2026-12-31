@@ -80,8 +80,38 @@ internal sealed class InputReceiver(Action<JsonElement> apply, bool browser = fa
     }
 }
 
+// The optional display capabilities arrive once, before the first input.
+internal sealed class VideoChannel
+{
+    internal static readonly byte[] Request = Encoding.UTF8.GetBytes("""[{"kind":"end","video":"detail1"}]""");
+    internal volatile bool Detail;
+    internal volatile uint Codec;
+    private volatile bool directTouch;
+    internal bool ShowCursor => !Detail || directTouch;
+    internal uint Delay;
+    private static readonly byte[] avc = """[{"kind":"video","mode":"avc"}]"""u8.ToArray();
+    private static readonly byte[] both = """[{"kind":"video","mode":"both"}]"""u8.ToArray();
+    private static readonly byte[] image = """[{"kind":"video","mode":"image"}]"""u8.ToArray();
+    internal static byte[]? Option(string mode) => mode switch
+    {
+        "avc" => avc, "both" => both, "image" => image, _ => null
+    };
+    internal bool Negotiate(ReadOnlySpan<byte> data)
+    {
+        if (!Detail) return false;
+        if (data.SequenceEqual("""[{"kind":"video","mode":"direct"}]"""u8)) directTouch = true;
+        else if (data.SequenceEqual("""[{"kind":"video","mode":"local"}]"""u8)) directTouch = false;
+        else if (Codec == 0 && data.SequenceEqual(avc)) Codec = 3;
+        else if (Codec == 0 && data.SequenceEqual(both)) Codec = 4;
+        else if (Codec >= 3 && data.SequenceEqual(image)) Codec = 1;
+        else return false;
+        return true;
+    }
+}
+
 internal interface ISharedDesktop : IDisposable
 {
+    VideoChannel? Video => null;
     void Start();
     byte[]? Audio() => null;
     byte[]? Latest();
@@ -93,6 +123,7 @@ internal static class Exchange
     internal static async Task Serve(Wire wire, ISharedDesktop desktop)
     {
         var input = new InputReceiver(desktop.Perform, wire.BrowserRequest);
+        var video = desktop.Video;
         using var slots = new SemaphoreSlim(2, 2);
         Task? output = null;
         try
@@ -104,35 +135,42 @@ internal static class Exchange
             {
                 try
                 {
-                    long last = Environment.TickCount64;
+                    long last = Environment.TickCount64, sendTime = 0;
                     bool first = true;
+                    while (video != null && !video.Detail && Environment.TickCount64-last < 65)
+                        await Task.Delay(3,wire.Token).ConfigureAwait(false);
                     while (!wire.Token.IsCancellationRequested)
                     {
+                        long before = Environment.TickCount64;
                         if (!await slots.WaitAsync(5000, wire.Token).ConfigureAwait(false)) return;
                         long start = Environment.TickCount64;
+                        if (video != null) video.Delay = (uint)Math.Clamp(start - before + sendTime, 0, 60000);
                         while (!wire.Token.IsCancellationRequested)
                         {
                             if (desktop.Audio() is byte[] audio) await wire.Send(Packet.Audio, audio).ConfigureAwait(false);
                             byte[]? frame = desktop.Latest();
                             if (frame != null)
                             {
+                                long sentAt = Environment.TickCount64;
                                 await wire.Send(Packet.Picture, frame).ConfigureAwait(false);
                                 last = Environment.TickCount64;
+                                sendTime = last - sentAt;
                                 first = false;
                                 break;
                             }
                             var waiting = Environment.TickCount64 - last;
                             if (first && waiting > 6000) return;
-                            if (!first && waiting > 800) { await wire.Send(Packet.Idle); last = Environment.TickCount64; break; }
+                            if (!first && waiting > 800) { sendTime = 0; await wire.Send(Packet.Idle); last = Environment.TickCount64; break; }
                             await Task.Delay(10, wire.Token).ConfigureAwait(false);
                         }
-                        int wait = (int)(33 - (Environment.TickCount64 - start));
+                        int wait = (int)((video?.Detail == true ? 16 : 33) - (Environment.TickCount64 - start));
                         if (wait > 0) await Task.Delay(wait, wire.Token).ConfigureAwait(false);
                     }
                 }
                 finally { wire.Dispose(); }
             });
             long lastAck = Environment.TickCount64;
+            bool firstInput = true;
             while (!wire.Token.IsCancellationRequested)
             {
                 var (kind, bytes) = await wire.Receive(6, Packet.Ack, Packet.Input, Packet.Close).ConfigureAwait(false);
@@ -141,7 +179,12 @@ internal static class Exchange
                 else
                 {
                     if (Environment.TickCount64 - lastAck >= 4000) throw new TimeoutException();
-                    input.Accept(bytes);
+                    if (firstInput && bytes.AsSpan().SequenceEqual(VideoChannel.Request))
+                    {
+                        if (video != null) video.Detail = true;
+                    }
+                    else if (video?.Negotiate(bytes) != true) input.Accept(bytes);
+                    firstInput = false;
                 }
             }
         }

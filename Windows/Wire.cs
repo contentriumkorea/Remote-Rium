@@ -84,6 +84,7 @@ internal sealed partial class Wire : IDisposable
             using var cancellation = token.Register(wire.Dispose);
             await wire.Send(probe ? Packet.Probe : Packet.Connect, Encoding.UTF8.GetBytes(peer.Id)).ConfigureAwait(false);
             var (kind, _) = await wire.Receive(probe ? 3 : 14, probe ? Packet.Ready : Packet.Accepted, Packet.Denied, Packet.Busy, Packet.Unavailable).ConfigureAwait(false);
+            if (kind == Packet.Accepted) await wire.Send(Packet.Input, VideoChannel.Request).ConfigureAwait(false);
             keep = kind == Packet.Accepted;
             return (kind switch
             {
@@ -112,7 +113,7 @@ internal sealed partial class Wire : IDisposable
             throw new InvalidDataException();
         byte[] body = new byte[size];
         if (size != 0) await stream.ReadExactlyAsync(body, token).ConfigureAwait(false);
-        if (kind == Packet.Picture && Core.rr_jpeg(body, size) != 1) throw new InvalidDataException();
+        if (kind == Packet.Picture && Core.rr_picture(body, size) != 1) throw new InvalidDataException();
         return (kind, body);
     }
     internal async Task Send(Packet kind, byte[]? body = null)

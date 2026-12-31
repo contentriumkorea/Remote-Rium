@@ -31,7 +31,8 @@ internal static class HostEnvironment
         var inv = state = Inventory.Parse(File.ReadAllText("Tests/inventory.json"));
         source = "100.80.32.12";
         identity = """{"Node":{"StableID":"phone","User":10,"Addresses":["100.80.32.12/32"]}}""";
-        var desktop = new Fixture(frame);
+        var plan = new Core.VideoPlan { Width=320, Height=180, Mode=1 };
+        var desktop = new Fixture(Core.VideoPacket(frame,320,180,plan,1) ?? throw new InvalidDataException());
         var host = new HostService(() => desktop);
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(23));
         try
@@ -42,7 +43,7 @@ internal static class HostEnvironment
             File.Move(Path.Combine(directory,"mobile-next"),Path.Combine(directory,"mobile-port"));
             while (host.Viewer == "") await Task.Delay(10,stop.Token);
             while (host.Viewer != "") await Task.Delay(10,stop.Token);
-            if (!desktop.Stopped || !desktop.History.Contains("mousedown 0") || !desktop.History.Contains("mousedown 2")
+            if (!desktop.Stopped || !desktop.Video.Detail || desktop.Video.ShowCursor || !desktop.History.Contains("mousedown 0") || !desktop.History.Contains("mousedown 2")
                 || !desktop.History.Contains("wheel") || !desktop.History.Contains("text")
                 || !desktop.History.Contains("keydown Enter") || desktop.History[^1] != "end") throw new IOException();
             Console.WriteLine("PASS Mobile .NET fixture receives touch, scroll, text and final release");

@@ -292,7 +292,7 @@ final class Wire {
         try kind.check(length)
         let data = try read(length, until: deadline)
         if kind == .picture {
-            let ok = data.withUnsafeBytes { rr_jpeg($0.bindMemory(to: UInt8.self).baseAddress, UInt32(length)) }
+            let ok = data.withUnsafeBytes { rr_picture($0.bindMemory(to: UInt8.self).baseAddress, UInt32(length)) }
             guard ok == 1 else { throw WireFailure.protocolError }
         }
         return (kind, data)
@@ -340,6 +340,7 @@ final class Wire {
         let (kind, _) = try wire.receive(
             probe ? [.ready, .denied, .busy, .unavailable] : [.accepted, .denied, .busy, .unavailable],
             timeout: probe ? 3 : 14)
+        if kind == .accepted { try wire.send(.input,VideoChannel.request) }
         return (kind.result, kind == .accepted ? wire : nil)
     }
     static func probe(_ me: Machine, _ peer: Machine) async -> Network.Check {

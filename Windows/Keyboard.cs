@@ -10,8 +10,10 @@ internal sealed class CommandKeys
 {
     private readonly HashSet<uint> down = [];
     private bool caps, exiting, entryHeld;
-    internal void Reset(bool capsLock, bool toggleHeld = false)
+    private uint localPrefix;
+    internal void Reset(bool capsLock, bool toggleHeld = false, uint entryModifiers = 0)
     {
+        localPrefix = entryModifiers & 3;
         entryHeld = toggleHeld;
         caps = capsLock;
         exiting = false;
@@ -40,12 +42,19 @@ internal sealed class CommandKeys
             if (pressed && !exiting) edge = new(code, true, false, caps);
             return true;
         }
+        // Holding Ctrl and Shift while tapping I twice must also exit. The
+        // pre-entry modifiers belong to Windows, so never emit their releases.
+        if (!pressed)
+        {
+            if (id is 59 or 62) localPrefix &= ~2u;
+            if (id is 56 or 60) localPrefix &= ~1u;
+        }
         // Pass releases for keys already down before entry (including Ctrl+Shift+I)
         // to their original recipient, rather than stranding a local modifier.
         if (!pressed && !down.Remove(id)) return false;
         bool repeat = pressed && !down.Add(id);
         if (exiting) return true;
-        if (pressed && !repeat && Core.rr_hotkey(id, Modifiers) == 1)
+        if (pressed && !repeat && Core.rr_hotkey(id, Modifiers | localPrefix) == 1)
         {
             exiting = true;
             edge = new(code, true, false, caps, true);
@@ -85,14 +94,16 @@ internal sealed class ActiveKeyboard
     private Action<KeyEdge>? deliver;
     internal ActiveKeyboard() => callback = Filter;
     internal bool Active => hook != 0 && owner != 0;
-    internal bool Start(nint window, bool caps, Func<bool> allowed, Action<KeyEdge> enqueue)
+    internal bool Start(nint window, bool caps, bool fromShortcut, Func<bool> allowed, Action<KeyEdge> enqueue)
     {
         Stop();
         if (window == 0 || GetForegroundWindow() != window || !allowed()) return false;
         // Warm up interop before any OS callback.
         _ = Core.rr_win_key(0, 0, 0);
-        // One check of the toggle key at foreground activation, before the first repeat.
-        keys.Reset(caps, (GetAsyncKeyState(0x49) & 0x8000) != 0);
+        // Inspect only the three toggle keys once, on a foreground shortcut.
+        static bool Held(int key) => (GetAsyncKeyState(key) & 0x8000) != 0;
+        uint entry = fromShortcut ? (Held(0x10) ? 1u : 0) | (Held(0x11) ? 2u : 0) : 0;
+        keys.Reset(caps, fromShortcut && Held(0x49), entry);
         owner = window;
         ready = allowed;
         deliver = enqueue;

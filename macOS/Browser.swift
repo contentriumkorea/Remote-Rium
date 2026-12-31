@@ -43,7 +43,9 @@ struct BrowserRequest {
         let nonce = UUID().uuidString.replacingOccurrences(of: "-", with: "")
         let label = name.replacingOccurrences(of:"&",with:"&amp;").replacingOccurrences(of:"<",with:"&lt;")
             .replacingOccurrences(of:">",with:"&gt;").replacingOccurrences(of:"\"",with:"&quot;")
+        let display=try String(contentsOf:file.deletingLastPathComponent().appendingPathComponent("Display.js"),encoding:.utf8)
         let html = try String(contentsOf:file, encoding:.utf8)
+            .replacingOccurrences(of:"/* ##RIUM_DISPLAY## */",with:display)
             .replacingOccurrences(of:"##NONCE##",with:nonce).replacingOccurrences(of:"##DEVICE##",with:label)
         let body = Data(html.utf8)
         let policy = "default-src 'none'; script-src 'nonce-\(nonce)'; style-src 'nonce-\(nonce)'; "

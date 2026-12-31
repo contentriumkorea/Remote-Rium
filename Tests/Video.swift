@@ -1,0 +1,182 @@
+import AppKit
+import CoreImage
+import CoreText
+import CoreVideo
+import Foundation
+
+// Synthetic 4K typography, fine chroma edges and a moving rectangle. Never
+// reads the local desktop, posts events or contacts a remote computer.
+extension Interop {
+    static func video(_ dir:URL) throws {
+        let cw=3840,ch=2160
+        let rgb=CGColorSpace(name:CGColorSpace.sRGB)!
+        let context=CIContext(options:[.cacheIntermediates:false])
+        let attrs=[kCVPixelBufferIOSurfacePropertiesKey as String:[:]] as CFDictionary
+        func scene(_ offset:Int, pointer:Bool=false) throws -> CVPixelBuffer {
+            var surface:CVPixelBuffer?
+            guard CVPixelBufferCreate(nil,cw,ch,kCVPixelFormatType_32BGRA,attrs,&surface)==kCVReturnSuccess,
+                  let surface, CVPixelBufferLockBaseAddress(surface,[])==kCVReturnSuccess else {throw WireFailure.transport}
+            defer { CVPixelBufferUnlockBaseAddress(surface,[]) }
+            let dc=CGContext(data:CVPixelBufferGetBaseAddress(surface), width:cw,height:ch,bitsPerComponent:8,
+                 bytesPerRow:CVPixelBufferGetBytesPerRow(surface),space:rgb,
+                 bitmapInfo:CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue)!
+            dc.setFillColor(red:0.97,green:0.98,blue:1,alpha:1)
+            dc.fill(CGRect(x:0,y:0,width:cw,height:ch))
+            let text="편집실 01    화면 공유    움직이는 영상과 작은 글자     Remote Rium  0123456789"
+            let style:[NSAttributedString.Key:Any]=[.font:NSFont.systemFont(ofSize:15),.foregroundColor:NSColor.black]
+            let line=CTLineCreateWithAttributedString(NSAttributedString(string:text,attributes:style))
+            for y in stride(from:0,to:ch,by:64){
+                for x in stride(from:0,to:cw,by:640) {
+                    let xx=x+offset
+                    dc.textPosition=CGPoint(x:xx+12,y:y+30)
+                    CTLineDraw(line,dc)
+                    for i in 0..<8 {
+                        dc.setFillColor(red:i.isMultiple(of:2) ? 1:0,green:0.2,blue:i.isMultiple(of:2) ? 0:1,alpha:1)
+                        dc.fill(CGRect(x:xx+12+i*3,y:y+8,width:1,height:14))
+                    }
+                    dc.setFillColor(red:0.25,green:0.45,blue:0.81,alpha:1)
+                    dc.fill(CGRect(x:xx+48,y:y+12,width:420,height:1))
+                    dc.setFillColor(red:0.92,green:0.37,blue:0.18,alpha:1)
+                    dc.fill(CGRect(x:xx+546,y:y+17,width:78,height:26))
+                }
+            }
+            if pointer {
+                dc.setFillColor(red:0.05,green:0.75,blue:0.16,alpha:1)
+                dc.fill(CGRect(x:100,y:ch-110,width:22,height:19))
+            }
+            dc.flush()
+            return surface
+        }
+        let surface=try scene(0)
+        let raw=CIImage(cvPixelBuffer:surface)
+        let area=CGRect(x:0,y:0,width:cw,height:ch)
+        let sample=CGRect(x:0,y:0,width:640,height:128)
+        func scaled(_ image:CIImage, _ ratio:Double, _ crop:CGRect) -> CIImage {
+            image.applyingFilter("CILanczosScaleTransform",parameters:[kCIInputScaleKey:ratio,kCIInputAspectRatioKey:1])
+                .cropped(to:crop)
+        }
+        func pixels(_ image:CIImage, _ rect:CGRect) -> Data {
+            let row=Int(rect.width)*4
+            var output=Data(count:Int(rect.height)*row)
+            output.withUnsafeMutableBytes { dst in
+                context.render(image,toBitmap:dst.baseAddress!,rowBytes:row,bounds:rect,format:.RGBA8,colorSpace:rgb)
+            }
+            return output
+        }
+        func meanError(_ data:Data,_ compared:Data) -> Double {
+            guard data.count==compared.count else {return .infinity}
+            var sum=0
+            for n in data.indices where n%4 != 3 { sum+=abs(Int(data[n])-Int(compared[n])) }
+            return Double(sum)/Double(data.count/4*3)
+        }
+        // The old path has a 2560-wide raster and quality 0.93. Both paths use
+        // the same synthetic source. This is not a camera or network benchmark.
+        let q=CIImageRepresentationOption(rawValue:kCGImageDestinationLossyCompressionQuality as String)
+        let resized=scaled(raw,2.0/3,CGRect(x:0,y:0,width:2560,height:1440))
+        let old=context.jpegRepresentation(of:resized,colorSpace:rgb,options:[q:0.93])!
+        let expected=pixels(raw,sample)
+        let before=meanError(expected,pixels(scaled(CIImage(data:old)!,1.5,area),sample))
+        let host=MacDesktop()
+        guard let compat=try host.nextFrame(surface,now:1200), let thumb=CIImage(data:compat) else {throw WireFailure.transport}
+        check(thumb.extent.width==2560 && thumb.extent.height==1440,"Legacy viewer retains the bounded 16:9 image")
+        host.video?.enable()
+        guard let full=try host.nextFrame(nil,now:1210) else {throw WireFailure.transport}
+        func word(_ part:Data,_ i:Int)->Int { Int(part[i])*256+Int(part[i+1]) }
+        func valid(_ part:Data)->Bool {
+            part.withUnsafeBytes { rr_picture($0.bindMemory(to:UInt8.self).baseAddress,UInt32(part.count))==1 }
+        }
+        check(valid(full) && word(full,4)==cw && word(full,6)==ch && full[16]==1 && full[17]==0,
+              "Opt-in promotion retains the last sample and sends a full 3840 by 2160 picture")
+        let native=CIImage(data:full.dropFirst(18))!
+        let firstError=meanError(expected,pixels(native,sample))
+        check(firstError<before,"Native-resolution moving image preserves more fine text and colour detail than the QHD baseline")
+        var output=native
+        var rows=0,polishBytes=0
+        for n in 0..<22 {
+            if let part=try host.nextFrame(nil,now:UInt32(1520+50*n)) {
+                guard valid(part), part[16]==2,word(part,8)==0,word(part,10)==rows,word(part,12)==cw else { throw WireFailure.transport }
+                rows+=word(part,14)
+                let tile=CIImage(data:part.dropFirst(18))!.transformed(by:CGAffineTransform(translationX:0,y:CGFloat(ch-rows)))
+                output=tile.composited(over:output)
+                polishBytes+=part.count
+            }
+        }
+        let after=meanError(expected,pixels(output,sample))
+        check(rows==ch && after<firstError && after<1,"Idle lossless strips cover 4K exactly and recover fine colour edges")
+        let held=try host.nextFrame(surface,now:2700)
+        check(held==nil,"Identical 4K samples stop sending after refinement")
+        let mouse=try scene(0,pointer:true)
+        guard let patch=try host.nextFrame(mouse,now:2720) else {throw WireFailure.transport}
+        check(valid(patch) && patch[16]==2 && word(patch,8)==96 && word(patch,10)==80 &&
+              word(patch,12)==32 && word(patch,14)==32 && patch.count<full.count/20,
+              "A 22 by 19 change sends one aligned lossless patch in the upper-left quadrant")
+        let tile=CIImage(data:patch.dropFirst(18))!
+        let target=CGRect(x:96,y:ch-112,width:32,height:32)
+        check(meanError(pixels(tile,tile.extent),pixels(CIImage(cvPixelBuffer:mouse),target))<1,
+              "Core Image lower-left crop maps to top-left pointer coordinates")
+        host.video?.delay=145
+        let motion=try scene(8)
+        guard let preview=try host.nextFrame(motion,now:2740) else {throw WireFailure.transport}
+        let pressure=try host.nextFrame(surface,now:2790) ?? preview
+        check(valid(pressure) && pressure[17]==1 && word(pressure,4)==cw,
+              "Congestion uses one scaled motion frame without changing the canvas size")
+        guard let restored=try host.nextFrame(nil,now:3030) else {throw WireFailure.transport}
+        check(valid(restored) && restored[17]==0 && word(restored,12)==cw && word(restored,14)==ch,
+              "Capture inactivity restores the full picture without another desktop event")
+        var bad=patch;bad[8]=255
+        check(!valid(bad),"Reject a patch past the right edge before decoding")
+        bad=patch;bad[16]=1
+        check(!valid(bad),"Reject a mismatched image signature")
+        bad=full;bad[17]=1
+        check(!valid(bad),"Reject a motion preview with wrong physical dimensions")
+        var videoResults=[[String:Any]]()
+        let sources=[surface,motion,try scene(16),try scene(24)]
+        for (mode,codec) in [("avc",3),("both",4)] {
+            let demo=MacDesktop()
+            let option=VideoChannel.option(mode)!
+            check(demo.video?.negotiate(option)==false,"Ignore codec before detail negotiation "+mode)
+            demo.video?.enable()
+            guard demo.video?.negotiate(option)==true, demo.video?.negotiate(option)==false,
+                  try demo.nextFrame(surface,now:10) != nil,
+                  try demo.nextFrame(motion,now:30) != nil else {throw WireFailure.transport}
+            let start=Wire.now
+            var bytes=0,first=0,n=0,actual=0
+            for i in 0..<32 {
+                let picture=try autoreleasepool {try demo.nextFrame(sources[(i+2)%4],now:UInt32(50+17*i))}
+                guard let part=picture,valid(part),word(part,4)==cw,word(part,6)==ch else {throw WireFailure.transport}
+                if i==0 && part[16]==1 {break} // no suitable hardware on this machine
+                if i==0 {actual=Int(part[16]); first=part.count}
+                guard (actual==codec || actual==3), Int(part[16])==actual,
+                      i>0 || part[17]==1 else {throw WireFailure.transport}
+                if i<3 {try part.write(to:dir.appendingPathComponent(mode+"-"+String(i)+".rrd"))}
+                bytes+=part.count; n+=1
+            }
+            let elapsed=Wire.now-start
+            if n>0 {
+                check(n==32 && bytes<full.count*n,"4K motion uses bounded inter-frame video "+mode)
+                guard let crisp=try demo.nextFrame(nil,now:820) else {throw WireFailure.transport}
+                check(crisp[16]==1 && crisp[17]==0 && word(crisp,12)==cw,
+                      "Original resolution is refreshed when motion ends "+mode)
+            } else {
+                check(demo.video?.detail==true,"Hardware unavailable retains detail stills "+mode)
+            }
+            videoResults.append(["mode":mode,"codec":actual,"frames":n,"bytes":bytes,"firstBytes":first,
+                                 "seconds":elapsed,"source":"synthetic 4K typography translated 8 pixels per step"])
+            guard demo.video?.negotiate(VideoChannel.option("image")!)==true,
+                  let fallback=try demo.nextFrame(nil,now:835) else {throw WireFailure.transport}
+            check(fallback[16]==1 && fallback[17]==0 && demo.video?.negotiate(option)==false,
+                  "Viewer decoder fallback repaints even if capture is idle "+mode)
+        }
+        let stats:[String:Any]=["motion":videoResults,"baselineRGBError":before,"nativeRGBError":firstError,"settledRGBError":after,
+            "baselineBytes":old.count,"firstNativeBytes":full.count,"losslessRefreshBytes":polishBytes,
+            "pointerBytes":patch.count,"refinedRows":rows,"width":cw,"height":ch,"samplePixels":Int(sample.width*sample.height)]
+        try JSONSerialization.data(withJSONObject:stats,options:[.prettyPrinted,.sortedKeys])
+            .write(to:dir.appendingPathComponent("quality.json"),options:.atomic)
+        for (name,image) in [("baseline",scaled(CIImage(data:old)!,1.5,area)),("native",native),("settled",output)] {
+            let snap=image.cropped(to:sample)
+            try context.writePNGRepresentation(of:snap,to:dir.appendingPathComponent(name+".png"),format:.RGBA8,colorSpace:rgb)
+        }
+        try full.write(to:dir.appendingPathComponent("native.rrd"))
+        try patch.write(to:dir.appendingPathComponent("pointer.rrd"))
+    }
+}

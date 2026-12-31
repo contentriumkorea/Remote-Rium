@@ -1,0 +1,100 @@
+// Run the actual display compositor in the same isolated content world as
+// the Mac viewer. Only offline, generated frames enter the WebView.
+import AppKit
+import WebKit
+
+@main enum MotionDisplay {
+    @MainActor static func main() {
+        let app=NSApplication.shared
+        app.setActivationPolicy(.prohibited)
+        DispatchQueue.main.asyncAfter(deadline:.now()+32){ print("FAIL motion WebKit timeout");exit(3) }
+        Task { @MainActor in
+            do { try await test();exit(0) }
+            catch { print("FAIL WebKit motion",error);exit(1) }
+        }
+        app.run()
+    }
+    @MainActor static func test() async throws {
+        guard CommandLine.arguments.count==2 else {exit(2)}
+        let dir=URL(fileURLWithPath:CommandLine.arguments[1],isDirectory:true)
+        let config=WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        let js=try String(contentsOfFile:"Web/Display.js",encoding:.utf8)
+        config.userContentController.addUserScript(WKUserScript(source:js + """
+        ;const requests=[], canvas=document.querySelector('canvas');
+        const present=raw=>rrDraw(canvas,raw,()=>true,mode=>requests.push(mode));
+        const sample=()=>canvas.getContext('2d').getImageData(96,80,32,32).data.join(',');
+        """,injectionTime:.atDocumentEnd,forMainFrameOnly:true,in:.defaultClient))
+        let view=WKWebView(frame:CGRect(x:0,y:0,width:800,height:600),configuration:config)
+        view.loadHTMLString("<!doctype html><canvas></canvas>",baseURL:nil)
+        func run(_ code:String,_ frame:String?=nil) async throws -> Bool {
+            var args:[String:Any]=[:]
+            if let frame {args["raw"]=try Data(contentsOf:dir.appendingPathComponent(frame+".rrd")).base64EncodedString()}
+            return try await view.callAsyncJavaScript(code,arguments:args,in:nil,contentWorld:.defaultClient) as? Bool == true
+        }
+        func check(_ value:Bool,_ label:String){
+            if !value { print("FAIL WebKit",label);exit(1) }
+            print("PASS WebKit",label)
+        }
+        for _ in 0..<100 {
+            if (try? await run("return typeof present==='function'"))==true {break}
+            try await Task.sleep(nanoseconds:40_000_000)
+        }
+        var metrics=[String:Double]()
+        let ref=try Data(contentsOf:dir.appendingPathComponent("settled.png")).base64EncodedString()
+        for mode in ["avc","both"] {
+            check(try await run("rrStop(canvas);requests.length=0;return await present(raw)&&canvas.width===3840&&canvas.height===2160","native"),
+                  "4K still in the isolated viewer "+mode)
+            check(try await run("const before=sample();return await present(raw)&&sample()!==before&&canvas.width===3840","pointer"),
+                  "lossless pointer patch at host size "+mode)
+            for _ in 0..<35 {
+                if try await run("return requests.length>0") {break}
+                try await Task.sleep(nanoseconds:30_000_000)
+            }
+            let file=dir.appendingPathComponent(mode+"-0.rrd")
+            if !FileManager.default.fileExists(atPath:file.path) { continue }
+            let codec=(try Data(contentsOf:file))[16]
+            let canDecode=try await run(codec==4 ? "return requests[0]==='both'" : "return !!requests.length")
+            if !canDecode {
+                check(try await run("return await present(raw)","native"),"image path for unavailable WebCodecs "+mode)
+                continue
+            }
+            for i in 0...2 {
+                check(try await run("const last=sample();return await present(raw)&&sample()!==last&&requests.length===1",
+                                    mode+"-"+String(i)),"hardware picture decoded "+mode+" "+String(i))
+            }
+            // Frame 2 returns the synthetic content to its initial position.
+            // Read only the same 640 x 128 region at the lower left used by the still tests.
+            let measurement=try await view.callAsyncJavaScript("""
+                const ref=new Image();ref.src='data:image/png;base64,'+original;await ref.decode();
+                const area=document.createElement('canvas');area.width=640;area.height=128;
+                const ctx=area.getContext('2d',{alpha:false});ctx.drawImage(ref,0,0);
+                const exact=ctx.getImageData(0,0,640,128).data;
+                ctx.drawImage(canvas,0,canvas.height-128,640,128,0,0,640,128);
+                const output=ctx.getImageData(0,0,640,128).data;
+                let value=0;
+                for(let i=0;i<output.length;i++)if((i&3)!==3)value+=Math.abs(output[i]-exact[i]);
+                return {error:value/(640*128*3),png:area.toDataURL('image/png').split(',')[1]}
+                """,arguments:["original":ref],in:nil,contentWorld:.defaultClient)
+            guard let result=measurement as? [String:Any], let error=result["error"] as? Double,
+                  let base64=result["png"] as? String, let data=Data(base64Encoded:base64) else {exit(1)}
+            metrics[mode]=error
+            print("Measured WebKit RGB error",mode,error)
+            try data.write(to:dir.appendingPathComponent("motion-"+mode+".png"))
+            check(try await run("""
+                const picture=rrUnpack(raw),box=rrBox(picture);
+                try{rrAccess(picture.subarray(18),{...box,width:box.width-32});return false}catch{}
+                return true
+                """,mode+"-0"),"reject mismatched sequence and canvas "+mode)
+            check(try await run("""
+                const bad=rrUnpack(raw);bad[18]=64;
+                return await present(bad)&&await present(raw)&&requests.length===2&&requests[1]==='image'
+                """,mode+"-1"),"request one full refresh after a failed decoder "+mode)
+            check(try await run("return await present(raw)&&requests.length===2","native"),
+                  "stills resume after a video error "+mode)
+        }
+        try JSONSerialization.data(withJSONObject:metrics,options:[.prettyPrinted,.sortedKeys])
+            .write(to:dir.appendingPathComponent("webkit.json"),options:.atomic)
+        check(try await run("rrStop(canvas);return !rrSessions.has(canvas)"),"disconnect releases video decoder")
+    }
+}

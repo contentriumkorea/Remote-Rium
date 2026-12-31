@@ -6,10 +6,13 @@ swift,dotnet,*optional=sys.argv[1:]
 engines={'Swift':[swift],'.NET':['dotnet',dotnet,'--interop']}
 with tempfile.TemporaryDirectory() as tmp:
     port=Path(tmp)/'port'
-    subprocess.run([swift,'fixture',tmp],check=True,timeout=12)
+    subprocess.run([swift,'fixture',tmp],check=True,timeout=42)
     if optional:
         with Path(optional[0]).open("xb") as target:
             target.write((Path(tmp)/"fixture.jpg").read_bytes())
+        for frame in [*Path(tmp).glob('*.rrd'), Path(tmp)/'settled.png']:
+            with (Path(optional[0]).parent/frame.name).open("xb") as target:
+                target.write(frame.read_bytes())
     subprocess.run([*engines[".NET"],"admission",tmp],check=True,timeout=15)
     if len(optional)>1:
         marker=Path(tmp)/"mobile-port"
@@ -29,7 +32,7 @@ with tempfile.TemporaryDirectory() as tmp:
                     if proc.poll() is None:
                         proc.terminate()
                         proc.wait(timeout=5)
-        print("OK 12 mobile WebKit checks with Swift and .NET hosts",flush=True)
+        print("OK 14 mobile WebKit checks with Swift and .NET hosts",flush=True)
     for source,server in engines.items():
         for destination,client in engines.items():
             print(f'Host {source} / Viewer {destination}',flush=True)

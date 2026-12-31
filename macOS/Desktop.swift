@@ -7,6 +7,14 @@ import ScreenCaptureKit
 
 // ScreenCaptureKit only starts for a verified viewer after the owner has enabled sharing.
 final class MacDesktop: NSObject, SharedDesktop, SCStreamOutput, SCStreamDelegate {
+    private let channel = VideoChannel()
+    var video: VideoChannel? { channel }
+    private var state = RRVideoState()
+    private var encoder: MotionEncoder?
+    private var videoFailed=false, hasFallback=false
+    private var lastVideo: UInt32?
+    private var lastSurface: CVPixelBuffer?
+    private var shadow = Data()
     private var samples = Data()
     // Called only by a desktop admitted for viewing. No capture while listening or probing.
     static func streamConfiguration() -> SCStreamConfiguration {
@@ -22,6 +30,9 @@ final class MacDesktop: NSObject, SharedDesktop, SCStreamOutput, SCStreamDelegat
     private let context = CIContext(options: [.cacheIntermediates: false])
     private let color = CGColorSpace(name: CGColorSpace.sRGB)!
     private var stream: SCStream?
+    private var config: SCStreamConfiguration?
+    private var changingCursor = false
+    private var lastCursorChange = 0.0
     private var pixel: CVPixelBuffer?
     private var stopped = false
     private var display: CGDirectDisplayID = 0
@@ -72,14 +83,14 @@ final class MacDesktop: NSObject, SharedDesktop, SCStreamOutput, SCStreamDelegat
                     width = rotated ? mode.pixelHeight : mode.pixelWidth
                     height = rotated ? mode.pixelWidth : mode.pixelHeight
                 }
-                let size = rr_capture_size(UInt32(clamping: width), UInt32(clamping: height))
+                let size = rr_detail_size(UInt32(clamping: width), UInt32(clamping: height))
                 guard size != 0 else { throw WireFailure.inaccessible }
                 c.width = Int(size >> 16)
                 c.height = Int(size & 0xffff)
                 c.pixelFormat = kCVPixelFormatType_32BGRA
-                c.queueDepth = 3
-                c.minimumFrameInterval = CMTime(value: 1, timescale: 30)
-                c.showsCursor = true
+                c.queueDepth = 4
+                c.minimumFrameInterval = CMTime(value: 1, timescale: 60)
+                c.showsCursor = false
                 let source = SCStream(filter: filter, configuration: c, delegate: self)
                 try source.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
                 // A missing audio endpoint must not prevent video and input.
@@ -87,7 +98,7 @@ final class MacDesktop: NSObject, SharedDesktop, SCStreamOutput, SCStreamDelegat
                 guard !lock.withLock({ self.stopped }) else { throw WireFailure.transport }
                 try await source.startCapture()
                 let cancelled = lock.withLock {
-                    if !stopped { self.stream = source }
+                    if !stopped { self.stream = source; self.config=c; self.lastCursorChange=Wire.now }
                     return stopped
                 }
                 if cancelled { try? await source.stopCapture() }
@@ -138,6 +149,29 @@ final class MacDesktop: NSObject, SharedDesktop, SCStreamOutput, SCStreamDelegat
             return samples
         }
     }
+    // Desktop and trackpad viewers already have a local pointer. The old
+    // viewer and direct touch request a cursor composited by the host.
+    private func syncCursor(_ now: Double) {
+        let show = channel.showCursor
+        guard let (source,options) = lock.withLock({ () -> (SCStream,SCStreamConfiguration)? in
+            guard !stopped, !changingCursor, now-lastCursorChange >= 0.18,
+                let stream, let config, config.showsCursor != show else { return nil }
+            changingCursor=true
+            lastCursorChange=now
+            config.showsCursor=show
+            return (stream,config)
+        }) else { return }
+        source.updateConfiguration(options) { [weak self] error in
+            guard let self else { return }
+            self.lock.withLock {
+                self.changingCursor=false
+                if error != nil {
+                    self.config?.showsCursor = !show
+                    self.lastCursorChange = Wire.now+1.5
+                }
+            }
+        }
+    }
     func latest() throws -> Data? {
         let now = Wire.now
         if now - lastPermissionCheck > 1 {
@@ -146,20 +180,121 @@ final class MacDesktop: NSObject, SharedDesktop, SCStreamOutput, SCStreamDelegat
             }
             lastPermissionCheck = now
         }
+        syncCursor(now)
         let buffer = try lock.withLock { () throws -> CVPixelBuffer? in
             if stopped { throw WireFailure.inaccessible }
             defer { pixel = nil }
             return pixel
         }
-        guard let buffer else { return nil }
-        let image = CIImage(cvPixelBuffer: buffer)
-        return try encode(image)
+        return try nextFrame(buffer, now:UInt32(truncatingIfNeeded:UInt64(now*1000)))
     }
-    func encode(_ image: CIImage) throws -> Data {
+    private func scaled(_ image: CIImage, _ width: Int, _ height: Int) -> CIImage {
+        let size = rr_capture_size(UInt32(width), UInt32(height))
+        let w = Int(size >> 16), h = Int(size & 0xffff)
+        if w==width && h==height { return image }
+        let sx=Double(w)/Double(width), sy=Double(h)/Double(height)
+        return image.applyingFilter("CILanczosScaleTransform",parameters:[
+            kCIInputScaleKey:sy,kCIInputAspectRatioKey:sx/sy
+        ]).cropped(to:CGRect(x:0,y:0,width:w,height:h))
+    }
+    // The screen buffer is immutable while locked. Shadow has no row padding.
+    private func changed(_ buffer: CVPixelBuffer, _ w: Int, _ h: Int) throws -> UInt64 {
+        guard CVPixelBufferGetPixelFormatType(buffer)==kCVPixelFormatType_32BGRA,
+              CVPixelBufferLockBaseAddress(buffer,.readOnly)==kCVReturnSuccess else { throw WireFailure.inaccessible }
+        defer { CVPixelBufferUnlockBaseAddress(buffer,.readOnly) }
+        guard let base = CVPixelBufferGetBaseAddress(buffer) else { throw WireFailure.inaccessible }
+        if shadow.count != w*h*4 { shadow=Data(count:w*h*4) }
+        return shadow.withUnsafeMutableBytes { bytes in
+            rr_changed(base.assumingMemoryBound(to:UInt8.self),UInt32(clamping:CVPixelBufferGetDataSize(buffer)),
+                       UInt32(clamping:CVPixelBufferGetBytesPerRow(buffer)),UInt32(w),UInt32(h),
+                       bytes.bindMemory(to:UInt8.self).baseAddress,UInt32(bytes.count))
+        }
+    }
+    // Also used by the offline, synthetic capture tests. No OS permissions involved.
+    func nextFrame(_ buffer: CVPixelBuffer?, now: UInt32) throws -> Data? {
+        let detail=channel.detail
+        if let buffer { lastSurface=buffer }
+        guard let surface=lastSurface else { return nil }
+        let width=CVPixelBufferGetWidth(surface), height=CVPixelBufferGetHeight(surface)
+        guard (2...4096).contains(width), (2...4096).contains(height), min(width,height)<=2400 else {
+            throw WireFailure.inaccessible
+        }
+        if !detail {
+            guard buffer != nil else { return nil }
+            return try encode(scaled(CIImage(cvPixelBuffer:surface),width,height))
+        }
+        let w=UInt32(width),h=UInt32(height)
+        let choice=channel.codec
+        if choice==1 && !hasFallback {
+            // A decoder failed after accepting video. Repaint even if the host is now idle.
+            state=RRVideoState()
+            encoder=nil; lastVideo=nil; hasFallback=true
+        }
+        if let lastVideo, now &- lastVideo > 3000 { encoder=nil;self.lastVideo=nil }
+        state.codec=videoFailed ? 0 : choice
+        let delta = buffer != nil || state.width==0 ? try changed(surface,width,height) : 0
+        var plan=RRVideoPlan()
+        let delay=channel.delay; channel.delay=0
+        guard rr_video_step(&state,w,h,delta,now,delay,&plan)==1 else { throw WireFailure.transport }
+        if plan.mode==0 { return nil }
+        if plan.mode==5 {
+            let refresh = encoder == nil || encoder?.width != width || encoder?.height != height
+            if refresh {
+                encoder=MotionEncoder(width:width,height:height,codec:UInt8(choice))
+                if choice==4 && encoder==nil { encoder=MotionEncoder(width:width,height:height,codec:3) }
+            }
+            let sync=refresh || lastVideo.map { now &- $0 > 500 } != false
+            if let encoder, let encoded=encoder.frame(surface,reduced:state.throttled != 0,refresh:sync),
+               let frame=Self.packet(encoded.bytes,canvas:(w,h),part:plan,codec:encoder.codec,preview:encoded.key) {
+                lastVideo=now
+                return frame
+            }
+            // Never wait indefinitely for a busy or unsupported hardware encoder.
+            videoFailed=true; encoder=nil; plan.mode=1; state.preview=0
+        }
+        let image=CIImage(cvPixelBuffer:surface)
+        var segment=image
+        let preview = plan.mode==4
+        if preview { segment=scaled(image,width,height) }
+        else if plan.width != w || plan.height != h {
+            // Core Image's origin is at the lower left; the wire is top-left.
+            let rect=CGRect(x:Int(plan.x),y:Int(h-plan.y-plan.height),
+                            width:Int(plan.width),height:Int(plan.height))
+            segment=image.cropped(to:rect).transformed(by:CGAffineTransform(translationX:-rect.minX,y:-rect.minY))
+        }
+        if plan.mode==2 || plan.mode==3 {
+            let limit=plan.mode==2 ? 512*1024 : 256*1024
+            if let png=context.pngRepresentation(of:segment,format:.RGBA8,colorSpace:color),
+               png.count<=limit,
+               let frame=Self.packet(png,canvas:(w,h),part:plan,codec:2,preview:false) { return frame }
+            if plan.mode==3 { return nil }
+        }
+        let jpg=try encode(segment,header:18,preview:preview)
+        guard let frame=Self.packet(jpg,canvas:(w,h),part:plan,codec:1,preview:preview) else {
+            throw WireFailure.transport
+        }
+        return frame
+    }
+    static func packet(_ data: Data, canvas: (UInt32,UInt32), part: RRVideoPlan,
+                       codec: UInt8, preview: Bool) -> Data? {
+        var frame=Data([82,82,68,1])
+        frame.reserveCapacity(18+data.count)
+        for word in [canvas.0,canvas.1,part.x,part.y,part.width,part.height] {
+            guard word<=65535 else { return nil }
+            frame.append(UInt8(word>>8));frame.append(UInt8(word&255))
+        }
+        frame.append(codec);frame.append(preview ? 1 : 0)
+        frame.append(data)
+        let count=UInt32(clamping:frame.count)
+        let valid=frame.withUnsafeBytes { rr_picture($0.bindMemory(to:UInt8.self).baseAddress,count) }
+        return valid==1 ? frame : nil
+    }
+    func encode(_ image: CIImage, header:Int = 0, preview:Bool = false) throws -> Data {
         let quality = CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String)
-        for value in [0.93, 0.85, 0.74, 0.60, 0.45] {
+        let levels = preview ? [0.92,0.85,0.74,0.60,0.45] : [0.96,0.93,0.88,0.80,0.70,0.58,0.45,0.32,0.22]
+        for value in levels {
             if let data = context.jpegRepresentation(of: image, colorSpace: color, options: [quality: value]),
-               rr_size_ok(8, UInt32(clamping: data.count)) == 1 { return data }
+               rr_size_ok(8, UInt32(clamping: data.count+header)) == 1 { return data }
         }
         throw WireFailure.transport
     }
@@ -169,7 +304,7 @@ final class MacDesktop: NSObject, SharedDesktop, SCStreamOutput, SCStreamDelegat
             stopped = true
             pixel = nil
             samples = Data()
-            defer { stream = nil }
+            defer { stream = nil; config = nil }
             return stream
         }
         source?.stopCapture(completionHandler: { _ in })

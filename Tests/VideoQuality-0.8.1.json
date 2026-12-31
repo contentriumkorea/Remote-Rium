@@ -1,0 +1,35 @@
+{
+  "baselineBytes": 1391773,
+  "baselineRGBError": 8.19180908203125,
+  "firstNativeBytes": 2746987,
+  "height": 2160,
+  "losslessRefreshBytes": 583048,
+  "motion": [
+    {
+      "bytes": 1629700,
+      "codec": 3,
+      "decodedRGBError": 2.056787109375,
+      "firstBytes": 696452,
+      "frames": 32,
+      "mode": "avc",
+      "seconds": 0.9336544166726526,
+      "source": "synthetic 4K typography translated 8 pixels per step"
+    },
+    {
+      "bytes": 1880971,
+      "codec": 4,
+      "decodedRGBError": 2.9687174479166667,
+      "firstBytes": 771516,
+      "frames": 32,
+      "mode": "both",
+      "seconds": 0.5636600833386183,
+      "source": "synthetic 4K typography translated 8 pixels per step"
+    }
+  ],
+  "nativeRGBError": 1.3702677408854167,
+  "pointerBytes": 465,
+  "refinedRows": 2160,
+  "samplePixels": 81920,
+  "settledRGBError": 0,
+  "width": 3840
+}

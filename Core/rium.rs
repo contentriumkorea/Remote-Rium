@@ -5,6 +5,7 @@
 use core::{ffi::c_char, ptr, slice};
 mod update;
 mod browser;
+mod video;
 
 #[cfg(not(test))]
 #[panic_handler]
@@ -42,7 +43,7 @@ const DOWN: u32 = 4;
 
 #[unsafe(no_mangle)]
 pub extern "C" fn rr_version() -> u32 {
-    5
+    6
 }
 
 // Family codes describe individual device addresses, never advertised subnet routes.
@@ -91,7 +92,7 @@ pub extern "C" fn rr_size_ok(kind: u32, n: u32) -> u32 {
     u32::from(match kind {
         1 | 2 => (1..=256).contains(&n), // probe / connect, target stable ID
         3..=7 | 10 | 11 | 12 => n == 0, // ready, denied, busy, unavailable, accepted, ack, idle, close
-        8 => (32..=4_194_304).contains(&n), // JPEG
+        8 => (32..=4_194_304).contains(&n), // legacy JPEG or negotiated image rectangle
         9 => (2..=65_536).contains(&n), // bounded input batch
         13 => (4..=49_152).contains(&n) && n % 4 == 0, // 48 kHz, signed stereo PCM
         _ => false,
@@ -129,13 +130,18 @@ pub unsafe extern "C" fn rr_jpeg(p: *const u8, n: u32) -> u32 {
         return 0;
     }
     let a = unsafe { slice::from_raw_parts(p, n as usize) };
+    u32::from(jpeg_size(a).is_some_and(|(w,h)| w <= 4096 && h <= 4096 && w * h <= 4_194_304))
+}
+
+fn jpeg_size(a: &[u8]) -> Option<(u32,u32)> {
+    if a.len() < 32 { return None; }
     if a[0] != 255 || a[1] != 216 || a[a.len() - 2] != 255 || a[a.len() - 1] != 217 {
-        return 0;
+        return None;
     }
     let mut i = 2;
     while i + 10 < a.len() && i < 65_536 {
         if a[i] != 255 {
-            return 0;
+            return None;
         }
         let marker = a[i + 1];
         if marker == 255 {
@@ -144,22 +150,22 @@ pub unsafe extern "C" fn rr_jpeg(p: *const u8, n: u32) -> u32 {
         }
         let count = u16::from_be_bytes([a[i + 2], a[i + 3]]) as usize;
         if count < 2 || i + 2 + count > a.len() {
-            return 0;
+            return None;
         }
         if matches!(marker, 0xc0..=0xc2) {
             if count < 8 || a[i + 4] != 8 {
-                return 0;
+                return None;
             }
             let h = u16::from_be_bytes([a[i + 5], a[i + 6]]) as u32;
             let w = u16::from_be_bytes([a[i + 7], a[i + 8]]) as u32;
-            return u32::from(w > 0 && h > 0 && w <= 4096 && h <= 4096 && w * h <= 4_194_304);
+            return (w > 0 && h > 0).then_some((w,h));
         }
         if !matches!(marker, 0xe0..=0xef | 0xdb | 0xc4 | 0xdd | 0xfe) {
-            return 0;
+            return None;
         }
         i += 2 + count;
     }
-    0
+    None
 }
 
 // The callers supply a pointer with n readable UTF-8 bytes, or a null pointer.

@@ -96,7 +96,52 @@ final class InputReceiver {
     }
 }
 
+// Sent only after admission and before any real input. Legacy receivers
+// see the existing idle "end" message, which has no effect on a new session.
+final class VideoChannel {
+    static let request = Data(#"[{"kind":"end","video":"detail1"}]"#.utf8)
+    private let lock = NSLock()
+    private var requested = false
+    var detail: Bool { lock.withLock { requested } }
+    func enable() { lock.withLock { requested = true } }
+    // Negotiate only fixed display options. There is one upgrade and at most one
+    // fallback, independent of the input ledger and the command-mode shortcut.
+    private var selected: UInt32 = 0
+    private var directTouch = false
+    var showCursor: Bool { lock.withLock { !requested || directTouch } }
+    private static let options: [String:Data] = [
+        "local":Data(#"[{"kind":"video","mode":"local"}]"#.utf8),
+        "direct":Data(#"[{"kind":"video","mode":"direct"}]"#.utf8),
+        "avc":Data(#"[{"kind":"video","mode":"avc"}]"#.utf8),
+        "both":Data(#"[{"kind":"video","mode":"both"}]"#.utf8),
+        "image":Data(#"[{"kind":"video","mode":"image"}]"#.utf8)
+    ]
+    static func option(_ mode:String) -> Data? { options[mode] }
+    var codec: UInt32 { lock.withLock { selected } }
+    func negotiate(_ data: Data) -> Bool {
+        guard data.count < 64 else { return false }
+        return lock.withLock {
+            guard requested else { return false }
+            if data == Self.options["local"] { directTouch=false;return true }
+            if data == Self.options["direct"] { directTouch=true;return true }
+            if selected == 0 {
+                if data == Self.options["both"] { selected=4;return true }
+                if data == Self.options["avc"] { selected=3;return true }
+            } else if selected >= 3 && data == Self.options["image"] {
+                selected=1;return true
+            }
+            return false
+        }
+    }
+    // Only accessed by the capture/sender thread.
+    var delay: UInt32 = 0
+    static func milliseconds(_ seconds:Double) -> UInt32 {
+        UInt32(clamping:Int(max(0,seconds)*1000))
+    }
+}
+
 protocol SharedDesktop: AnyObject {
+    var video: VideoChannel? { get }
     func start() throws
     func audio() -> Data?
     func latest() throws -> Data?
@@ -104,7 +149,10 @@ protocol SharedDesktop: AnyObject {
     func stop()
 }
 
-extension SharedDesktop { func audio() -> Data? { nil } }
+extension SharedDesktop {
+    var video: VideoChannel? { nil }
+    func audio() -> Data? { nil }
+}
 
 private final class Credits {
     private var pending = 0
@@ -149,6 +197,7 @@ enum Exchange {
         }
         guard wire.live else { return }
         try wire.send(.accepted)
+        let video = desktop.video
         let credits = Credits()
         let drained = DispatchSemaphore(value: 0)
         DispatchQueue.global(qos: .userInitiated).async {
@@ -159,20 +208,31 @@ enum Exchange {
             do {
                 var last = Wire.now
                 var lastPicture: Double?
+                // Leave a short window for the viewer's capability message.
+                // Avoid sending two large first pictures across a slow link.
+                while let video, !video.detail, wire.live, Wire.now-last<0.065 {
+                    Thread.sleep(forTimeInterval:0.003)
+                }
+                var sendTime=0.0
                 while wire.live {
+                    let start=Wire.now
                     try credits.take()
+                    video?.delay=VideoChannel.milliseconds(sendTime + Wire.now-start)
                     while wire.live {
                         if let sound = desktop.audio() { try wire.send(.audio, sound) }
                         let frame = try autoreleasepool { try desktop.latest() }
                         if let frame {
+                            let sentAt=Wire.now
                             try wire.send(.picture, frame)
                             last = Wire.now
+                            sendTime=last-sentAt
                             lastPicture = last
                             break
                         }
                         if Wire.now - last >= 0.8 {
                             if lastPicture == nil && Wire.now - last >= 6 { return }
                             if lastPicture != nil {
+                                sendTime=0
                                 try wire.send(.idle)
                                 last = Wire.now
                                 break
@@ -190,6 +250,7 @@ enum Exchange {
             _ = drained.wait(timeout: .now() + 0.6)
         }
         var lastAck = Wire.now
+        var firstInput=true
         while wire.live {
             let (kind, data) = try wire.receive([.ack, .input, .close], timeout: 6)
             if !wire.live || kind == .close { break }
@@ -198,7 +259,9 @@ enum Exchange {
                 lastAck = Wire.now
             } else {
                 guard Wire.now - lastAck < 4 else { throw WireFailure.timeout }
-                try receiver.accept(data)
+                if firstInput && data == VideoChannel.request { video?.enable() }
+                else if video?.negotiate(data) != true { try receiver.accept(data) }
+                firstInput=false
             }
         }
     }

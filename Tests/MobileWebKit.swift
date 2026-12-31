@@ -55,8 +55,12 @@ enum PhoneWebKit {
           $("connect").getBoundingClientRect().bottom<=innerHeight && $("connect").getBoundingClientRect().width>0
           ""","portrait control fits the viewport",attempts:10)
         _ = try await view.evaluateJavaScript("document.querySelector('#connect').click();true")
-        try await verify("ready && canvas.width===320 && canvas.height===180 && !$('remote').hidden",
-                         "native WebSocket and JPEG decode",attempts:105)
+        try await verify("ready && negotiated && canvas.width===320 && canvas.height===180 && !$('remote').hidden",
+                         "native WebSocket and detail frame decode",attempts:105)
+        try await verify("""
+            $("pointMode").click(); const direct=!pad && $("pointer").hasAttribute("hidden");
+            $("pointMode").click(); direct && pad && $("pointer").getBoundingClientRect().width>0 && !begun
+            ""","cursor and touch mode changes do not synthesize a click")
         try await verify("window.starts===1 && nextSound>0","schedules host audio in test sink",attempts:32)
         try await verify("""
             tap({x:.5,y:.5},0); $("right").click();

@@ -26,7 +26,7 @@ internal sealed partial class Client
         ++commandGeneration;
         keyboard.Stop();
     }
-    private void EnterCommand(bool caps, bool pointerLocked)
+    private void EnterCommand(bool caps, bool pointerLocked, bool fromShortcut=false)
     {
         if (commandMode || !CanDirectInput) return;
         if (input.Active)
@@ -42,7 +42,7 @@ internal sealed partial class Client
         int generation = commandGeneration;
         var first = input.Begin(caps, locked, LanguageKeys, generation);
         bool Allowed() => commandMode && generation == commandGeneration && CanCapture;
-        shortcutFallback = !keyboard.Start(Handle, caps, Allowed, edge =>
+        shortcutFallback = !keyboard.Start(Handle, caps, fromShortcut, Allowed, edge =>
         {
             // Return immediately to Windows. Never deliver callbacks queued by an earlier session.
             BeginInvoke((Action)(() =>
@@ -60,7 +60,7 @@ internal sealed partial class Client
         Send([first]);
     }
     private TaskCompletionSource<bool>? frameResult;
-    private static bool Allowed(string uri) => uri == "about:blank";
+    private static bool Allowed(string uri) => uri is "about:blank" or ViewerPage;
     private async Task ShowRemote(WebView2 view, ViewerLink connection)
     {
         if (viewerStarted) return;
@@ -118,7 +118,7 @@ internal sealed partial class Client
             var web = box.CoreWebView2;
             string code = FileText("WindowsInput.js").Replace("##RIUM_TOKEN##", tag)
                 .Replace("##RIUM_LOCK##", lockPointer ? "true" : "false")
-                .Replace("/* ##RIUM_BRIDGE## */", FileText("Bridge.js"));
+                .Replace("/* ##RIUM_BRIDGE## */", FileText("Bridge.js").Replace("/* ##RIUM_DISPLAY## */",FileText("Display.js")));
             await web.AddScriptToExecuteOnDocumentCreatedAsync(code);
             if (Done || box != session || closing) return;
             web.NavigationStarting += (_, e) =>
@@ -135,7 +135,11 @@ internal sealed partial class Client
             web.WebMessageReceived += (_, e) => { if (box == session) Receive(e); };
             home.Visible = false;
             if (selected == null) box.NavigateToString(FileText("Lab.html"));
-            else box.NavigateToString(FileText("Viewer.html"));
+            else
+            {
+                var viewer = FileText("Viewer.html");
+                if (!LocalPage(web, ViewerPage, viewer)) box.NavigateToString(viewer);
+            }
             box.Focus();
         }
         catch { if (box == session) Finish("뷰어를 열 수 없습니다. Microsoft Edge WebView2 런타임을 확인하세요."); }
@@ -161,6 +165,8 @@ internal sealed partial class Client
                 case "state":
                     if (e.Flag("labDone") && peer == null && !input.Active) { Finish(""); return; }
                     if (e.Flag("viewer") && link != null) _ = ShowRemote(session, link);
+                    if (link != null && VideoChannel.Option(e.Text("videoMode")) is byte[] option)
+                        link.Send(option);
                     if (e.Item("wire") is { ValueKind: JsonValueKind.Array } events && link != null &&
                         e.Number("commandID") == commandGeneration)
                     {
@@ -187,7 +193,7 @@ internal sealed partial class Client
                     uint flags = (uint)e.Number("mods");
                     if (Core.rr_hotkey(34, flags) == 0) return;
                     if (commandMode || !CanDirectInput) { Detach(); return; }
-                    EnterCommand((flags & 16) != 0, lockPointer && e.Flag("locked"));
+                    EnterCommand((flags & 16) != 0, lockPointer && e.Flag("locked"), fromShortcut:true);
                     break;
                 case "input":
                     if (!CanDirectInput) { if (input.Active) Detach(); return; }

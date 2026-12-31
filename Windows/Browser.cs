@@ -56,12 +56,12 @@ internal sealed partial class Wire
         challenge = Encoding.ASCII.GetString(header, checked((int)result-2), 24);
         return Packet.Connect;
     }
-    private static string Page()
+    private static string Page(string file)
     {
 #if RIUM_TESTWIRE
-        return File.ReadAllText("Web/Mobile.html");
+        return File.ReadAllText("Web/"+file);
 #else
-        using var resource = typeof(Wire).Assembly.GetManifestResourceStream("Web.Mobile.html")
+        using var resource = typeof(Wire).Assembly.GetManifestResourceStream("Web."+file)
             ?? throw new FileNotFoundException();
         using var reader = new StreamReader(resource, Encoding.UTF8);
         return reader.ReadToEnd();
@@ -84,7 +84,7 @@ internal sealed partial class Wire
             return true;
         }
         string nonce = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
-        byte[] page = Encoding.UTF8.GetBytes(Page().Replace("##NONCE##", nonce).Replace("##DEVICE##", WebUtility.HtmlEncode(name)));
+        byte[] page = Encoding.UTF8.GetBytes(Page("Mobile.html").Replace("/* ##RIUM_DISPLAY## */",Page("Display.js")).Replace("##NONCE##", nonce).Replace("##DEVICE##", WebUtility.HtmlEncode(name)));
         string policy = $"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; " +
             $"connect-src ws://{browserAuthority}; img-src blob: data:; object-src 'none'; base-uri 'none'; " +
             "form-action 'none'; frame-ancestors 'none'";

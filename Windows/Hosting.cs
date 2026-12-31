@@ -12,7 +12,7 @@ namespace RemoteRium;
 
 internal sealed partial class Client
 {
-    private readonly HostService host = new(() => new WindowsDesktop());
+    private readonly HostService host;
     private Access access = Access.Disabled;
     private NotifyIcon? sharing;
     private bool asleep, screenLocked;

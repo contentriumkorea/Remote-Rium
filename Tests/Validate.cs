@@ -93,7 +93,35 @@ void Assert(bool ok, string name)
     count++; Console.WriteLine("PASS " + name);
 }
 Assert(Core.rr_capture_size(3840,2160) == (2560u << 16 | 1440u) &&
-       Core.rr_capture_size(1280,720) == (1280u << 16 | 720u), "Windows and Mac use a shared QHD bound without upscaling");
+       Core.rr_capture_size(1280,720) == (1280u << 16 | 720u), "Legacy viewer retains the QHD bound without upscaling");
+Assert(Core.rr_detail_size(3840,2160) == (3840u<<16|2160u) &&
+       Core.rr_detail_size(2880,5120) == (2304u<<16|4096u), "Native 4K and bounded portrait sizes through .NET ABI");
+var channel = new VideoChannel();
+Assert(!channel.Negotiate(VideoChannel.Option("avc")!) && channel.ShowCursor, "No video codec before negotiation");
+channel.Detail=true;
+Assert(!channel.ShowCursor && channel.Negotiate("""[{"kind":"video","mode":"direct"}]"""u8) && channel.ShowCursor &&
+       channel.Negotiate("""[{"kind":"video","mode":"local"}]"""u8) && !channel.ShowCursor, "One pointer for direct touch and local movement");
+Assert(channel.Negotiate(VideoChannel.Option("both")!) && channel.Codec==4 &&
+       channel.Negotiate(VideoChannel.Option("image")!) && channel.Codec==1 &&
+       !channel.Negotiate(VideoChannel.Option("both")!), "Only one video upgrade and recovery per desktop");
+var memory = System.Runtime.InteropServices.Marshal.AllocHGlobal(1600);
+try
+{
+    byte[] source=new byte[1600], shadow=new byte[17*17*4];
+    source[16*88+67]=127;
+    System.Runtime.InteropServices.Marshal.Copy(source,0,memory,source.Length);
+    Assert(Core.rr_changed(memory,1600,88,17,17,shadow,(uint)shadow.Length)==0x0010001000010001UL &&
+           shadow[^1]==127 && Core.rr_changed(memory,1600,88,17,17,shadow,(uint)shadow.Length)==0,
+           "Padded Windows rows and final pixel update the packed shadow");
+}
+finally { System.Runtime.InteropServices.Marshal.FreeHGlobal(memory); }
+var vs=new Core.VideoState { Codec=3 };
+const ulong whole=0x000000000f000870UL;
+Assert(Core.rr_video_step(ref vs,3840,2160,whole,10,0,out var vp)==1 && vp.Mode==1 &&
+       Core.rr_video_step(ref vs,3840,2160,whole,40,0,out vp)==1 && vp.Mode==1 &&
+       Core.rr_video_step(ref vs,3840,2160,whole,70,0,out vp)==1 && vp.Mode==5 &&
+       Core.rr_video_step(ref vs,3840,2160,0,300,0,out vp)==1 && vp.Mode==1 && vp.Width==3840,
+       "Windows uses video only during sustained motion and refreshes on idle");
 var defaults = new InstallPreferences(true,true);
 foreach (var receive in new[] { false, true })
 foreach (var login in new[] { false, true })
@@ -228,6 +256,13 @@ bool Route(uint vk, bool down, out KeyEdge edge, bool extended = false, uint sc 
 keys.Reset(false);
 Assert(!Route(0x11, false, out _) && !Route(0x10, false, out _) && !Route(0x49, false, out _),
     "Initial toggle releases do not strand local modifiers");
+keys.Reset(false, toggleHeld:true, entryModifiers:3);
+Assert(!Route(0x49,false,out _) && Route(0x49,true,out var secondTap) && secondTap.Exit,
+    "Hold Ctrl Shift and tap I twice to return to local control");
+keys.Reset(false, toggleHeld:true, entryModifiers:3);
+Assert(!Route(0x49,false,out _) && !Route(0x10,false,out _) && !Route(0x11,false,out _) &&
+       Route(0x49,true,out var normalI) && normalI.Code=="KeyI" && !normalI.Exit,
+    "Released entry prefix cannot swallow a normal letter I");
 keys.Reset(false, toggleHeld:true);
 Assert(!Route(0x49,true,out _) && !Route(0x49,true,out _) && !Route(0x49,false,out _) &&
     Route(0x49,true,out var nextLetter) && !nextLetter.Repeat && nextLetter.Code == "KeyI" &&

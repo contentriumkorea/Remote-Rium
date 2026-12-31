@@ -364,6 +364,8 @@ final class Client: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
                 detach()
             }
             if d["viewer"] as? Bool == true, let web { startViewer(web) }
+            if let mode=d["videoMode"] as? String, destination?.peer != nil,
+               let option=VideoChannel.option(mode) { link?.send(option) }
             if let events = d["wire"] as? [Frame], d["commandID"] as? Int == commandID {
                 sendToPeer(events)
             }

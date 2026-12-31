@@ -26,6 +26,40 @@ internal static class Core
     [DllImport(Lib)] internal static extern uint rr_size_ok(uint kind, uint size);
     [DllImport(Lib)] internal static extern uint rr_capture_size(uint width, uint height);
     [DllImport(Lib)] internal static extern uint rr_jpeg(byte[] data, uint size);
+    [DllImport(Lib)] internal static extern uint rr_picture(byte[] data, uint size);
+    [DllImport(Lib)] internal static extern uint rr_detail_size(uint width, uint height);
+    [DllImport(Lib)] internal static extern ulong rr_changed(IntPtr source, uint size, uint pitch, uint w, uint h,
+        [In, Out] byte[] shadow, uint capacity);
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct VideoState
+    {
+        public uint Width, Height, Movement, RefinedAt, NextRow, Preview, Throttled, SlowAt, Codec, Burst;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct VideoPlan
+    {
+        public uint X, Y, Width, Height, Mode;
+    }
+    [DllImport(Lib)] internal static extern uint rr_video_step(ref VideoState state, uint width, uint height,
+        ulong dirty, uint now, uint delay, out VideoPlan plan);
+    internal static byte[]? VideoPacket(ReadOnlySpan<byte> encoded, uint width, uint height,
+        VideoPlan part, byte codec, bool key = false)
+    {
+        if (encoded.Length < (codec>=3 ? 6 : 32) || encoded.Length>4_194_286) return null;
+        byte[] frame = new byte[encoded.Length + 18];
+        frame[0]=82; frame[1]=82; frame[2]=68; frame[3]=1;
+        int at = 4;
+        foreach (uint value in new uint[] {width, height, part.X, part.Y, part.Width, part.Height})
+        {
+            if (value > 65535) return null;
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt16BigEndian(frame.AsSpan(at), (ushort)value);
+            at += 2;
+        }
+        frame[16]=codec;
+        frame[17]=(part.Mode==4 || key) ? (byte)1 : (byte)0;
+        encoded.CopyTo(frame.AsSpan(18));
+        return rr_picture(frame,(uint)frame.Length)==1 ? frame : null;
+    }
     internal static string Address(string text)
     {
         if (text.Length is < 3 or > 45 || text.Contains('%') || text.Contains('\0') || !IPAddress.TryParse(text, out var ip)) return "";
@@ -51,7 +85,7 @@ internal static class Core
     internal static readonly Dictionary<string, uint> Ids = new(StringComparer.Ordinal);
     static Core()
     {
-        if (rr_version() != 5 || rr_words() > 4096 || rr_words() < 2) throw new InvalidOperationException("Rust 구성 요소 버전을 확인하세요.");
+        if (rr_version() != 6 || rr_words() > 4096 || rr_words() < 2) throw new InvalidOperationException("Rust 구성 요소 버전을 확인하세요.");
         for (uint id = 0; id < Mouse; id++)
         {
             string? name = Marshal.PtrToStringUTF8(rr_code(id));

@@ -25,7 +25,11 @@ extension Interop {
         FixtureEnvironment.status = inv
         FixtureEnvironment.ip = "100.80.32.12"
         FixtureEnvironment.identity = Data(#"{"Node":{"StableID":"phone","User":10,"Addresses":["100.80.32.12/32"]}}"#.utf8)
-        let desktop = TestDesktop(frame)
+        let plan=RRVideoPlan(x:0,y:0,width:320,height:180,mode:1)
+        guard let packet=MacDesktop.packet(frame,canvas:(320,180),part:plan,codec:1,preview:false) else {
+            throw WireFailure.transport
+        }
+        let desktop = TestDesktop(packet)
         let host = HostService(create: { desktop })
         defer { host.stopAndDrain() }
         host.reconcile(inv,access:Access(owner:inv.me!.account),allowed:true)
@@ -34,7 +38,7 @@ extension Interop {
         let finish = Wire.now+23
         while host.name == nil && Wire.now<finish { Thread.sleep(forTimeInterval:0.01) }
         while host.name != nil && Wire.now<finish { Thread.sleep(forTimeInterval:0.01) }
-        guard desktop.stopped else { throw WireFailure.timeout }
+        guard desktop.stopped, desktop.video?.detail==true, desktop.video?.showCursor==false else { throw WireFailure.timeout }
         check(desktop.history.contains("mousedown 0") && desktop.history.contains("mousedown 2")
             && desktop.history.contains("wheel") && desktop.history.contains("text") && desktop.history.contains("keydown Enter")
             && desktop.history.last=="end", "Mobile Swift fixture receives touch, scroll, text and final release")

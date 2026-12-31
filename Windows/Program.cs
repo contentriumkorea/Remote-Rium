@@ -102,6 +102,7 @@ internal sealed partial class Client : Form
     }
     internal Client()
     {
+        host = new(() => new WindowsDesktop(this));
         AutoScaleMode = AutoScaleMode.Dpi;
         Text = "Remote Rium"; BackColor = SystemColors.Window;
         StartPosition = FormStartPosition.CenterScreen;

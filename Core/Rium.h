@@ -21,6 +21,19 @@ uint32_t rr_size_ok(uint32_t kind, uint32_t size);
 // Output packs width in the high half and height in the low half. Zero is invalid.
 uint32_t rr_capture_size(uint32_t width, uint32_t height);
 uint32_t rr_jpeg(const uint8_t *bytes, uint32_t length);
+uint32_t rr_picture(const uint8_t *bytes, uint32_t length);
+uint32_t rr_detail_size(uint32_t width, uint32_t height);
+/* Return x:y:w:h as four 16-bit fields. Zero means unchanged, UINT64_MAX invalid. */
+uint64_t rr_changed(const uint8_t *source, uint32_t bytes, uint32_t pitch, uint32_t w, uint32_t h, uint8_t *shadow, uint32_t capacity);
+typedef struct {
+    uint32_t width, height, movement, refined_at, next_row, preview, throttled, slow_at;
+    uint32_t codec, burst; /* codec 3 AVC, 4 HEVC. Set by the negotiated capture adapter. */
+} RRVideoState;
+typedef struct {
+    /* mode = 0 idle, 1 JPEG, 2 prefer PNG, 3 idle PNG, 4 preview, 5 full video */
+    uint32_t x, y, width, height, mode;
+} RRVideoPlan;
+uint32_t rr_video_step(RRVideoState *state, uint32_t w, uint32_t h, uint64_t dirty, uint32_t now, uint32_t delay, RRVideoPlan *plan);
 uint32_t rr_hostname(const char *bytes, uint32_t length);
 uint32_t rr_device(const char *os, uint32_t length, uint32_t flags);
 uint32_t rr_win_key(uint32_t vk, uint32_t scan, uint32_t extended);

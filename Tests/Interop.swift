@@ -7,6 +7,8 @@ import Foundation
 
 final class TestDesktop: SharedDesktop {
     let payload: Data
+    let video: VideoChannel? = VideoChannel()
+    var pictures=[Data]()
     private let lock = NSLock()
     private var sent = 0
     var history = [String]()
@@ -21,9 +23,13 @@ final class TestDesktop: SharedDesktop {
     }
     func latest() throws -> Data? {
         lock.withLock {
-            guard sent < 3 else { return nil }
-            sent += 1
-            return payload
+            if sent < 3 { sent += 1; return payload }
+            let index=sent-3
+            guard index < pictures.count, let video, video.detail else { return nil }
+            if index==pictures.count-1 && video.codec != 1 {return nil}
+            if index>=2 && index<pictures.count-1 && video.codec<3 {return nil}
+            sent+=1
+            return pictures[index]
         }
     }
     func perform(_ e: Frame) {
@@ -132,6 +138,7 @@ enum Interop {
             }
             check(phoneEvents.count == 6,"Swift browser input rejects desktop modifiers, control characters and oversized text")
             phone.reset()
+            try video(dir)
             let high = CIImage(color:CIColor(red:0.08, green:0.16, blue:0.2))
                 .cropped(to:CGRect(x:0, y:0, width:2560, height:1600))
             let quality = try MacDesktop().encode(high)
@@ -231,6 +238,9 @@ enum Interop {
             return
         }
         let frame = try Data(contentsOf: jpeg)
+        let moving = FileManager.default.fileExists(atPath:dir.appendingPathComponent("avc-0.rrd").path)
+        let names = ["native","pointer"] + (moving ? ["avc-0","avc-1","avc-2"] : []) + ["native"]
+        let pictures = try names.map {try Data(contentsOf:dir.appendingPathComponent($0+".rrd"))}
         if args[1] == "server" {
             let listener = try Wire.listen(on: loop, port: 0)
             try String(listener.ephemeralPort).write(
@@ -242,6 +252,7 @@ enum Interop {
             let (_, target) = try wire.receive([.connect])
             check(target == Data("test-host".utf8), "Swift sees the selected target")
             let desktop = TestDesktop(frame)
+            desktop.pictures=pictures
             do { try Exchange.serve(wire, desktop) } catch { if !desktop.stopped { throw error } }
             let requested = [
                 "language", "keydown MetaLeft", "keydown Tab", "keyup Tab",
@@ -256,6 +267,8 @@ enum Interop {
                 "keydown ShiftRight", "keydown Digit4", "keyup Digit4", "keyup ShiftRight",
                 "keyup MetaLeft", "end"
             ]
+            check(desktop.video?.codec==1 && desktop.video?.showCursor==false,
+                  "Swift keeps one cursor and negotiated fallback alongside held inputs")
             check(desktop.history.starts(with: requested), "Swift host receives one Korean switch and all nine system chords")
             check(
                 Array(desktop.history.dropFirst(requested.count)) == [
@@ -268,6 +281,7 @@ enum Interop {
             let wire = try Wire.connect(from: loop, to: loop, port: port)
             try wire.send(.connect, Data("test-host".utf8))
             _ = try wire.receive([.accepted])
+            try wire.send(.input,VideoChannel.request)
             let (_, sound) = try wire.receive([.audio])
             check(sound == Data(repeating: 0x42, count: 3840), "Swift receives exact stereo PCM packet")
             for i in 1...3 {
@@ -278,6 +292,13 @@ enum Interop {
             try wire.send(.input, Data(contentsOf: URL(fileURLWithPath: "Tests/keyboard-events.json")))
             let input = try Data(contentsOf: URL(fileURLWithPath: "Tests/events.json"))
             try wire.send(.input, input)
+            for (i,expected) in pictures.enumerated() {
+                if i==2 { try wire.send(.input,VideoChannel.option("avc")!) }
+                if i==pictures.count-1 { try wire.send(.input,VideoChannel.option("image")!) }
+                let (_,body) = try wire.receive([.picture])
+                check(body==expected,"Swift full-resolution packet "+names[i]+" during held keys and mouse")
+                try wire.send(.ack)
+            }
             _ = try wire.receive([.idle])
             wire.stop()
             print("PASS Swift sends held inputs and closes while connected")

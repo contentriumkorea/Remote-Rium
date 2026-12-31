@@ -13,6 +13,8 @@ using RemoteRium;
 internal sealed class Fixture(byte[] jpeg) : ISharedDesktop
 {
     private int sent;
+    public VideoChannel Video { get; } = new();
+    internal byte[][] Pictures = [];
     internal readonly List<string> History = new();
     internal bool Stopped;
     private bool sound = true;
@@ -23,7 +25,16 @@ internal sealed class Fixture(byte[] jpeg) : ISharedDesktop
         return Enumerable.Repeat((byte)0x42, 3840).ToArray();
     }
     public void Start() { }
-    public byte[]? Latest() => sent++ < 3 ? jpeg : null;
+    public byte[]? Latest()
+    {
+        if (sent<3) {sent++;return jpeg;}
+        int i=sent-3;
+        if (i>=Pictures.Length || !Video.Detail) return null;
+        if (i==Pictures.Length-1 && Video.Codec!=1) return null;
+        if (i>=2 && i<Pictures.Length-1 && Video.Codec<3) return null;
+        sent++;
+        return Pictures[i];
+    }
     public void Perform(JsonElement e)
     {
         var label = e.Text("kind");
@@ -48,6 +59,9 @@ internal static class Interop
         byte[] frame = File.ReadAllBytes(Path.Combine(path, "fixture.jpg"));
         if (args[1] == "mobile") { await HostEnvironment.Mobile(path,frame); return; }
         if (args[1] == "admission") { await HostEnvironment.Test(frame); return; }
+        bool moving=File.Exists(Path.Combine(path,"avc-0.rrd"));
+        string[] names=moving ? ["native","pointer","avc-0","avc-1","avc-2","native"] : ["native","pointer","native"];
+        byte[][] frames=names.Select(n=>File.ReadAllBytes(Path.Combine(path,n+".rrd"))).ToArray();
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(14));
         if (args[1] == "server")
         {
@@ -57,7 +71,7 @@ internal static class Interop
             using var wire = new Wire(await listener.AcceptTcpClientAsync(stop.Token));
             var (_, target) = await wire.Receive(5, Packet.Connect);
             Check(Encoding.UTF8.GetString(target) == "test-host", ".NET sees the selected target");
-            var desktop = new Fixture(frame);
+            var desktop = new Fixture(frame) { Pictures=frames };
             try { await Exchange.Serve(wire, desktop); }
             catch (Exception e) when (e is IOException or SocketException or OperationCanceledException) { }
             string[] requested = [
@@ -73,6 +87,8 @@ internal static class Interop
                 "keydown ShiftRight", "keydown Digit4", "keyup Digit4", "keyup ShiftRight",
                 "keyup MetaLeft", "end"
             ];
+            Check(desktop.Video.Codec==1 && !desktop.Video.ShowCursor,
+                ".NET keeps one cursor and negotiated fallback alongside held inputs");
             Check(desktop.History.Take(requested.Length).SequenceEqual(requested),
                 ".NET host receives one Korean switch and all nine system chords");
             Check(desktop.Stopped && desktop.History.Skip(requested.Length).SequenceEqual(["keydown MetaLeft", "keydown KeyC", "mousedown 0", "mousedown 4", "wheel", "mouseup 4", "mouseup 0", "keyup KeyC", "keyup MetaLeft", "end"]),
@@ -96,6 +112,7 @@ internal static class Interop
             using var wire = await Wire.Connect(Loop, Loop, int.Parse(args[3]), stop.Token);
             await wire.Send(Packet.Connect, Encoding.UTF8.GetBytes("test-host"));
             _ = await wire.Receive(6, Packet.Accepted);
+            await wire.Send(Packet.Input,VideoChannel.Request);
             var (_, audio) = await wire.Receive(6, Packet.Audio);
             Check(audio.Length == 3840 && audio.All(b => b == 0x42), ".NET receives exact stereo PCM packet");
             for (int i = 1; i <= 3; i++)
@@ -106,6 +123,14 @@ internal static class Interop
             }
             await wire.Send(Packet.Input, File.ReadAllBytes("Tests/keyboard-events.json"));
             await wire.Send(Packet.Input, File.ReadAllBytes("Tests/events.json"));
+            for (int i=0;i<frames.Length;i++)
+            {
+                if (i==2) await wire.Send(Packet.Input,VideoChannel.Option("avc")!);
+                if (i==frames.Length-1) await wire.Send(Packet.Input,VideoChannel.Option("image")!);
+                var (_,pixels) = await wire.Receive(6,Packet.Picture);
+                Check(pixels.SequenceEqual(frames[i]),".NET full-resolution packet "+names[i]+" during held keys and mouse");
+                await wire.Send(Packet.Ack);
+            }
             _ = await wire.Receive(6, Packet.Idle);
             Console.WriteLine("PASS .NET sends held inputs and closes while connected");
         }
