@@ -181,12 +181,30 @@ final class MacDesktop: NSObject, SharedDesktop, SCStreamOutput, SCStreamDelegat
             lastPermissionCheck = now
         }
         syncCursor(now)
+        let tick=UInt32(truncatingIfNeeded:UInt64(now*1000))
+        // This call already owns a normal picture credit. A new sample stays
+        // in the capture slot while a previous, already transmitted patch is
+        // refined. A resize, stream stop or delayed credit takes priority.
+        if state.followup_at != 0 {
+            let sameSize = try lock.withLock { () throws -> Bool in
+                if stopped { throw WireFailure.inaccessible }
+                guard let pixel else { return true }
+                return CVPixelBufferGetWidth(pixel) == Int(state.width) &&
+                       CVPixelBufferGetHeight(pixel) == Int(state.height)
+            }
+            if sameSize, let frame=try spareFrame(now:tick) { return frame }
+        }
         let buffer = try lock.withLock { () throws -> CVPixelBuffer? in
             if stopped { throw WireFailure.inaccessible }
             defer { pixel = nil }
             return pixel
         }
-        return try nextFrame(buffer, now:UInt32(truncatingIfNeeded:UInt64(now*1000)))
+        return try nextFrame(buffer,now:tick)
+    }
+    func spareFrame(now:UInt32) throws -> Data? {
+        guard channel.detail, channel.codec != 1 || hasFallback,
+              rr_video_followup(&state,now,channel.delay)==1 else { return nil }
+        return try nextFrame(nil,now:now)
     }
     private func scaled(_ image: CIImage, _ width: Int, _ height: Int) -> CIImage {
         let size = rr_capture_size(UInt32(width), UInt32(height))

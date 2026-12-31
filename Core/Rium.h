@@ -39,6 +39,7 @@ typedef struct {
     uint32_t width, height, movement, refined_at, next_row, preview, throttled, slow_at;
     uint32_t codec, burst; /* codec 3 AVC, 4 HEVC. Set by the negotiated capture adapter. */
     uint32_t part; /* zero or the next subdivision of an oversized idle band */
+    uint32_t followup_at; /* ephemeral opportunity after a small patch */
     uint64_t pending; /* optional region to recrop from the latest capture */
 } RRVideoState;
 /* Returns x:y:w:h as four 16-bit fields. Zero means unchanged, UINT64_MAX invalid.
@@ -50,6 +51,9 @@ typedef struct {
     uint32_t x, y, width, height, mode;
 } RRVideoPlan;
 uint32_t rr_video_step(RRVideoState *state, uint32_t w, uint32_t h, uint64_t dirty, uint32_t now, uint32_t delay, RRVideoPlan *plan);
+/* On the next credit, before replacing a retained surface. If 1, call
+   rr_video_step with dirty=0 and encode from that surface, without a new capture. */
+uint32_t rr_video_followup(RRVideoState *state, uint32_t now, uint32_t delay);
 /* Report the encoded length of mode 3 immediately after encoding. Return 1 to send. */
 uint32_t rr_video_polish(RRVideoState *state, const RRVideoPlan *plan, uint32_t size);
 uint32_t rr_hostname(const char *bytes, uint32_t length);

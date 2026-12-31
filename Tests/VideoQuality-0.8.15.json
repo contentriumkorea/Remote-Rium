@@ -1,4 +1,16 @@
 {
+  "active": {
+    "bands": 16,
+    "creditAfterMs": 3,
+    "exact": true,
+    "frames": 180,
+    "intervalMs": 17,
+    "patchBytes": 80190,
+    "refreshBytes": 583112,
+    "restoredAtMs": 1567,
+    "rows": 2160,
+    "source": "4K typography with a continuously changing 22 x 19 marker and simulated spare credits"
+  },
   "baselineBytes": 1391773,
   "baselineRGBError": 8.19180908203125,
   "firstNativeBytes": 2746987,
@@ -22,7 +34,7 @@
       "firstBytes": 696452,
       "frames": 32,
       "mode": "avc",
-      "seconds": 0.9699097499833442,
+      "seconds": 0.9840811250032857,
       "source": "synthetic 4K typography translated 8 pixels per step"
     },
     {
@@ -32,7 +44,7 @@
       "firstBytes": 771516,
       "frames": 32,
       "mode": "both",
-      "seconds": 0.569137333339313,
+      "seconds": 0.5512825833284296,
       "source": "synthetic 4K typography translated 8 pixels per step"
     }
   ],

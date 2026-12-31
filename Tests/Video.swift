@@ -139,6 +139,46 @@ extension Interop {
             "textPixels":mixedPixels,"refreshBytes":mixedBytes,"tiles":mixedTiles,"largestBytes":largest,
             "source":"4K typography with deterministic noise on the right half"]
 
+        // The cursor-sized patch is always sent first. Exercise exactly one
+        // new credit per update, with no idle capture between the 180 edges.
+        let activeStats:[String:Any] = try {
+            let active=MacDesktop()
+            active.video?.enable()
+            let alternate=try scene(0,pointer:true)
+            guard let first=try active.nextFrame(surface,now:1000),valid(first),
+                  var result=CIImage(data:first.dropFirst(18)) else {throw WireFailure.transport}
+            var bands=0,rows=0,total=0,lastRefresh=0,smallBytes=0
+            func place(_ p:Data) throws {
+                guard let piece=CIImage(data:p.dropFirst(18)) else { throw WireFailure.transport }
+                let offset=CGAffineTransform(translationX:CGFloat(word(p,8)),y:CGFloat(ch-word(p,10)-word(p,14)))
+                result=piece.transformed(by:offset).composited(over:result)
+            }
+            for i in 1...180 {
+                let t=UInt32(1000+17*i)
+                let src=i.isMultiple(of:2) ? surface : alternate
+                guard let small=try active.nextFrame(src,now:t),valid(small),small[16]==2,
+                      word(small,8)==96,word(small,10)==80,word(small,12)==32,word(small,14)==32
+                else {throw WireFailure.transport}
+                smallBytes+=small.count
+                // All small edits replace the same rectangle. Only the final
+                // one is needed in the comparison after composing the bands.
+                if i==180 {try place(small)}
+                if let p=try active.spareFrame(now:t+3) {
+                    guard valid(p),p[16]==2,word(p,12)==cw,word(p,8)==0,word(p,10)==rows,
+                          p.count<=262144+18 else {throw WireFailure.transport}
+                    bands+=1;rows+=word(p,14);total+=p.count;lastRefresh=Int(t+3)-1000
+                    try place(p)
+                }
+                if try active.spareFrame(now:t+4) != nil {throw WireFailure.transport}
+            }
+            check(bands==16 && rows==ch && lastRefresh<2000,
+                  "All 180 small 4K changes lead and 2160 background rows recover on spare credits")
+            let allMatch=pixels(result,area)==pixels(raw,area)
+            check(allMatch,"Every 4K pixel matches even while small changes continue")
+            return ["frames":180,"intervalMs":17,"creditAfterMs":3,"restoredAtMs":lastRefresh,
+                    "rows":rows,"bands":bands,"patchBytes":smallBytes,"refreshBytes":total,"exact":allMatch,
+                    "source":"4K typography with a continuously changing 22 x 19 marker and simulated spare credits"]
+        }()
         var output=native
         var rows=0,polishBytes=0
         for n in 0..<22 {
@@ -251,7 +291,7 @@ extension Interop {
             check(fallback[16]==1 && fallback[17]==0 && demo.video?.negotiate(option)==false,
                   "Viewer decoder fallback repaints even if capture is idle "+mode)
         }
-        let stats:[String:Any]=["sparse":sparseStats,"mixed":mixedStats,"motion":videoResults,"baselineRGBError":before,"nativeRGBError":firstError,"settledRGBError":after,
+        let stats:[String:Any]=["active":activeStats,"sparse":sparseStats,"mixed":mixedStats,"motion":videoResults,"baselineRGBError":before,"nativeRGBError":firstError,"settledRGBError":after,
             "baselineBytes":old.count,"firstNativeBytes":full.count,"losslessRefreshBytes":polishBytes,
             "pointerBytes":patch.count,"refinedRows":rows,"width":cw,"height":ch,"samplePixels":Int(sample.width*sample.height)]
         try JSONSerialization.data(withJSONObject:stats,options:[.prettyPrinted,.sortedKeys])

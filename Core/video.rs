@@ -98,6 +98,7 @@ pub unsafe extern "C" fn rr_regions(source:*const u8, bytes:u32, pitch:u32, w:u3
         return u64::MAX;
     }
     let s=unsafe { &mut *state };
+    s.followup_at=0;
     let split=s.width==w && s.height==h && s.preview==0;
     let Some(carry)=Region::unpack(if split {s.pending}else{0},w,h) else {return u64::MAX;};
     s.pending=0;
@@ -142,7 +143,7 @@ pub unsafe extern "C" fn rr_regions(source:*const u8, bytes:u32, pitch:u32, w:u3
 pub struct VideoState {
     width:u32, height:u32, movement:u32, refined_at:u32, next_row:u32,
     preview:u32, throttled:u32, slow_at:u32, codec:u32, burst:u32, part:u32,
-    pending:u64,
+    followup_at:u32, pending:u64,
 }
 #[repr(C)]
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
@@ -160,10 +161,11 @@ const MOTION:u32=5;
 // preview is allowed only during sustained motion while writes or acks stall.
 // It always yields to a full native frame on settling, even with no new sample.
 fn schedule(s:&mut VideoState,w:u32,h:u32,dirty:u64,now:u32,delay:u32) -> Option<VideoPlan> {
+    s.followup_at=0;
     if !valid(w,h) || dirty==u64::MAX {return None;}
     let full=VideoPlan{x:0,y:0,width:w,height:h,mode:JPEG};
     if s.width!=w || s.height!=h {
-        *s=VideoState{width:w,height:h,movement:now,codec:s.codec,..VideoState::default()};
+        *s=VideoState{width:w,height:h,movement:now,refined_at:now,codec:s.codec,..VideoState::default()};
         return Some(VideoPlan{mode: if w*h<=MAX_PATCH {EXACT}else{JPEG},..full});
     }
     // With no fresh capture, finish the existing pair on the last surface.
@@ -193,6 +195,13 @@ fn schedule(s:&mut VideoState,w:u32,h:u32,dirty:u64,now:u32,delay:u32) -> Option
             }
         }
         if area<=196_608 {
+            // A pointer or small animation must not indefinitely postpone
+            // restoring unrelated text. Never jump ahead of a second patch.
+            if area<=16_384 && s.pending==0 && s.preview==0 && s.throttled==0 &&
+               s.next_row<h && age>=280 {
+                // Round up to odd ticks so zero can mean "no offer" at wrap.
+                s.followup_at=now|1;
+            }
             return Some(VideoPlan{x,y,width:dx,height:dy,mode:EXACT});
         }
         s.movement=now; s.next_row=0; s.part=0;
@@ -233,6 +242,24 @@ fn schedule(s:&mut VideoState,w:u32,h:u32,dirty:u64,now:u32,delay:u32) -> Option
         return Some(VideoPlan{x,y,width,height,mode:POLISH});
     }
     Some(VideoPlan::default())
+}
+
+// The host calls this once after obtaining its next normal send credit,
+// before changing its retained surface. The small change is already on
+// the wire. Only a quick turn may spend this credit on one polish band.
+// Every new diff/plan cancels the offer. No second surface or queue.
+fn followup(s:&mut VideoState,now:u32,delay:u32)->bool {
+    let offered=core::mem::take(&mut s.followup_at);
+    offered!=0 && (now|1).wrapping_sub(offered)<=24 && delay<=12 &&
+        valid(s.width,s.height) && s.preview==0 && s.pending==0 &&
+        s.throttled==0 && s.next_row<s.height && now.wrapping_sub(s.movement)>=280 &&
+        now.wrapping_sub(s.refined_at)>=if s.part==0 {80} else {32}
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rr_video_followup(state:*mut VideoState,now:u32,delay:u32)->u32 {
+    if state.is_null(){return 0;}
+    u32::from(followup(unsafe{&mut *state},now,delay))
 }
 
 #[unsafe(no_mangle)]
@@ -544,6 +571,94 @@ mod tests {
             assert_eq!(top,h);
             assert_eq!(schedule(&mut s,w,h,0,t.wrapping_add(600),0).unwrap().mode,0);
         }
+    }
+
+    #[test]
+    fn ongoing_small_changes_do_not_starve_background_or_delay_patches() {
+        let mut s=VideoState::default();
+        let (w,h)=(3840,2160);
+        assert_eq!(schedule(&mut s,w,h,0,1000,0).unwrap().mode,JPEG);
+        let (mut bands,mut rows)=(0,0);
+        for n in 1..=180 {
+            let now=1000+17*n;
+            let front=schedule(&mut s,w,h,rect(24,93,32,32),now,0).unwrap();
+            assert_eq!((front.mode,front.x,front.y),(EXACT,24,93));
+            if followup(&mut s,now+3,3) {
+                let p=schedule(&mut s,w,h,0,now+3,3).unwrap();
+                assert_eq!((p.mode,p.y,p.width),(POLISH,rows,w));
+                assert!(polish(&mut s,p,40000));
+                rows+=p.height;bands+=1;
+            }
+            assert!(!followup(&mut s,now+4,0));
+        }
+        assert_eq!((bands,rows),(16,h));
+    }
+
+    #[test]
+    fn a_spare_credit_expires_and_never_jumps_the_second_region() {
+        let mut s=VideoState::default();
+        let tiny=rect(0,0,32,32);
+        let step=|s:&mut VideoState,t| schedule(s,3840,2160,tiny,t,0).unwrap().mode;
+        assert_eq!(step(&mut s,20),JPEG);
+        assert_eq!(step(&mut s,350),EXACT);
+        assert!(!followup(&mut s,380,0));
+        assert_eq!(step(&mut s,390),EXACT);
+        assert!(!followup(&mut s,391,18));
+        assert!(!followup(&mut s,392,1));
+        s.pending=rect(3400,1230,32,32);
+        assert_eq!(step(&mut s,400),EXACT);
+        assert!(!followup(&mut s,405,3));
+        let second=schedule(&mut s,3840,2160,0,416,1).unwrap();
+        assert_eq!((second.mode,second.x),(EXACT,3400));
+        assert!(followup(&mut s,418,1));
+        assert!(!followup(&mut s,418,1));
+    }
+
+    #[test]
+    fn active_polish_defers_to_delay_preview_motion_and_new_geometry() {
+        let mut s=VideoState::default();
+        let tiny=rect(10,10,10,10);
+        let step=|s:&mut VideoState,d,t,delay|schedule(s,3840,2160,d,t,delay).unwrap().mode;
+        assert_eq!(step(&mut s,0,5,0),JPEG);
+        assert_eq!(step(&mut s,tiny,310,110),EXACT);
+        assert!(!followup(&mut s,313,0));
+        assert_eq!(step(&mut s,tiny,1110,1),EXACT);
+        assert!(!followup(&mut s,1111,1));
+        assert_eq!(step(&mut s,tiny,1211,1),EXACT);
+        assert!(followup(&mut s,1212,1));
+        assert_eq!(step(&mut s,tiny,1250,0),EXACT);
+        assert_eq!(step(&mut s,rect(0,0,3840,2160),1260,90),PREVIEW);
+        assert!(!followup(&mut s,1262,0));
+        assert_eq!(step(&mut s,tiny,1270,0),EXACT);
+        assert!(!followup(&mut s,1271,0));
+        assert_eq!(step(&mut s,0,1500,0),JPEG);
+        assert_eq!(step(&mut s,tiny,2210,0),EXACT);
+        assert_ne!(s.followup_at,0);
+        assert_eq!(schedule(&mut s,1200,2000,0,2211,0).unwrap().mode,JPEG);
+        assert!(!followup(&mut s,2212,0));
+    }
+
+    #[test]
+    fn spare_credits_survive_clock_wrap_and_honor_split_limits() {
+        let mut s=VideoState::default();
+        let tiny=rect(0,0,32,32);
+        let step=|s:&mut VideoState,d,t|schedule(s,1920,1080,d,t,0).unwrap();
+        let t=u32::MAX;
+        assert_eq!(step(&mut s,0,t-450).mode,JPEG);
+        assert_eq!(step(&mut s,tiny,t-3).mode,EXACT);
+        assert!(followup(&mut s,2,3));
+        let p=step(&mut s,0,2);
+        assert_eq!(p.mode,POLISH);
+        assert!(!polish(&mut s,p,BAND_BYTES+1));
+        for n in 1..=4 {
+            let t=2+n*34;
+            assert_eq!(step(&mut s,tiny,t-2).mode,EXACT);
+            assert!(followup(&mut s,t,2));
+            let part=step(&mut s,0,t);
+            assert_eq!((part.mode,part.x,part.width),(POLISH,(n-1)*480,480));
+            assert_eq!(polish(&mut s,part,BAND_BYTES/4+n%2),n%2==0);
+        }
+        assert_eq!((s.part,s.next_row),(0,p.height));
     }
 
     #[test]

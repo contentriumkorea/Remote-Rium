@@ -160,6 +160,36 @@ Assert(Core.rr_video_step(ref vs,3840,2160,0,410,0,out vp)==1 && vp.Mode==3 &&
        Core.rr_video_polish(ref vs,in vp,65537)==0 &&
        Core.rr_video_step(ref vs,3840,2160,whole,520,0,out vp)==1 && vs.Part==0,
        "Windows shares the bounded split plan with Rust and drops queued tiles on motion");
+{
+    var activity=new Core.VideoState();
+    const ulong marker=0x0060005000200020UL;
+    int rows=0,bands=0,front=0;
+    bool valid=Core.rr_video_step(ref activity,3840,2160,0,1000,0,out var plan)==1 && plan.Mode==1;
+    for(uint n=1;n<=180;n++)
+    {
+        uint t=1000+17*n;
+        if (Core.rr_video_step(ref activity,3840,2160,marker,t,0,out plan)==1 &&
+            plan.Mode==2 && plan.X==96 && plan.Y==80 && plan.Width==32 && plan.Height==32) front++;
+        if (Core.rr_video_followup(ref activity,t+3,3)==1)
+        {
+            valid &= Core.rr_video_step(ref activity,3840,2160,0,t+3,3,out plan)==1 &&
+                plan.Mode==3 && plan.Width==3840 && plan.Y==rows &&
+                Core.rr_video_polish(ref activity,in plan,32000)==1;
+            bands++;rows+=(int)plan.Height;
+        }
+        valid &= Core.rr_video_followup(ref activity,t+4,1)==0;
+    }
+    Assert(front==180 && valid,"Windows sends all foreground changes first and never spends a spare credit twice");
+    Assert(rows==2160 && bands==16 && activity.FollowupAt==0 && activity.Pending==0,
+        "Windows background recovery finishes during continuous small changes");
+    activity=default;
+    Assert(Core.rr_video_step(ref activity,3840,2160,0,100,0,out plan)==1 &&
+        Core.rr_video_step(ref activity,3840,2160,marker,420,0,out plan)==1 &&
+        Core.rr_video_followup(ref activity,425,18)==0 &&
+        Core.rr_video_step(ref activity,3840,2160,marker,480,0,out plan)==1 &&
+        Core.rr_video_followup(ref activity,530,5)==0 && activity.NextRow==0,
+        "Windows protects foreground frames on slow delivery and ignores stale credits");
+}
 var defaults = new InstallPreferences(true,true);
 foreach (var receive in new[] { false, true })
 foreach (var login in new[] { false, true })

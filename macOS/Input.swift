@@ -5,7 +5,7 @@ import Carbon
 // Physical identifiers are kept separate from text, keyboard layout, and IME state.
 enum Physical {
     static let names: [UInt32: String] = {
-        precondition(rr_version() == 11)
+        precondition(rr_version() == 12)
         return Dictionary(
             uniqueKeysWithValues: (UInt32(0)..<200).compactMap { id -> (UInt32, String)? in
                 guard let p = rr_code(id) else { return nil }

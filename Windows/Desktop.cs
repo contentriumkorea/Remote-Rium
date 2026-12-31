@@ -175,11 +175,18 @@ internal sealed class WindowsDesktop(Client owner) : ISharedDesktop
             lastCheck = now;
         }
         bool detail = Video.Detail;
-        if (now - previousUpdate < (detail ? 16 : 33)) return null;
-        previousUpdate = now;
-        capture!.CopyFromScreen(bounds.Location, Point.Empty, bounds.Size, CopyPixelOperation.SourceCopy);
-        if (Video.ShowCursor) DrawPointer(capture);
-        if (scaled != null) resize!.DrawImage(full!, 0, 0, scaled.Width, scaled.Height);
+        // The sender has already acquired its next regular picture credit.
+        // Never recapture or advance the 16 ms sampling clock for a refinement.
+        bool refine = detail && state.FollowupAt != 0 && (Video.Codec != 1 || fallback)
+            && Core.rr_video_followup(ref state,unchecked((uint)now),Video.Delay) == 1;
+        if (!refine)
+        {
+            if (now - previousUpdate < (detail ? 16 : 33)) return null;
+            previousUpdate = now;
+            capture!.CopyFromScreen(bounds.Location, Point.Empty, bounds.Size, CopyPixelOperation.SourceCopy);
+            if (Video.ShowCursor) DrawPointer(capture);
+            if (scaled != null) resize!.DrawImage(full!, 0, 0, scaled.Width, scaled.Height);
+        }
         var source=scaled ?? full!;
         uint width=(uint)source.Width, height=(uint)source.Height;
         if (!detail)
@@ -199,7 +206,7 @@ internal sealed class WindowsDesktop(Client owner) : ISharedDesktop
         }
         if (motion!=null && now-lastMotion>3000) { motion.Dispose(); motion=null; }
         state.Codec=videoFailed ? 0 : choice;
-        ulong change=Difference(source);
+        ulong change=refine ? 0 : Difference(source);
         uint delay=Video.Delay; Video.Delay=0;
         if (Core.rr_video_step(ref state,width,height,change,unchecked((uint)now),delay,out var plan)!=1)
             throw new InvalidDataException();
