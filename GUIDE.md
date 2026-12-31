@@ -20,7 +20,7 @@
 | [macOS 13 이상](https://github.com/contentriumkorea/Remote-Rium/releases/latest/download/RemoteRium-macOS.dmg) | DMG 창에서 왼쪽 앱을 오른쪽 **응용 프로그램**으로 드래그하세요. 복사 후 응용 프로그램의 **Remote Rium**을 엽니다. 기본 경로는 `/Applications/Remote Rium.app`이며 사용자 응용 프로그램 폴더도 지원합니다. |
 | [Windows 11 x64](https://github.com/contentriumkorea/Remote-Rium/releases/latest/download/RemoteRium-Windows-x64.exe) | EXE에서 **설치하고 시작**을 누르세요. `%LOCALAPPDATA%\Programs\Remote Rium`에 설치하고 바탕 화면과 시작 메뉴에 바로가기를 만듭니다. .NET을 포함하며 [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/#download)이 필요합니다. |
 
-![Mac 첫 실행 권한 확인과 수신 설정](Tests/install-0.8.9.png)
+![Mac 첫 실행 권한 확인과 수신 설정](Tests/install-0.8.10.png)
 
 DMG 안의 Mac 앱은 Developer ID 서명과 공증을 거쳤습니다. Windows 배포본은 자체 서명된 테스트 빌드이므로 게시자 경고가 나타날 수 있습니다. 보안 기능을 끄거나 신뢰할 수 있는 루트에 인증서를 추가할 필요가 없습니다. 파일이 예상과 다르면 실행하지 마세요.
 
@@ -70,7 +70,7 @@ Get-AuthenticodeSignature .\RemoteRium-Windows-x64.exe
 
 각 항목의 **허용하기**를 누르고 시스템 설정에서 Remote Rium을 켜세요. 앱으로 돌아오면 자동으로 다시 확인합니다. macOS가 재실행을 요구하면 **허용 후 앱 다시 열기**를 누르세요. 연결이 준비되면 **접속 대기 중**으로 바뀝니다.
 
-![Mac 수신 설정의 화면 및 입력 권한](Tests/permission-0.8.9.png)
+![Mac 수신 설정의 화면 및 입력 권한](Tests/permission-0.8.10.png)
 
 ### Windows에서 제어받기
 
@@ -89,11 +89,11 @@ Get-AuthenticodeSignature .\RemoteRium-Windows-x64.exe
 
 기기 옆 **ⓘ**에서 별칭을 지정할 수 있습니다. 이름을 비우고 저장하면 원래 표시로 돌아갑니다. Tailscale에서 실제 이름을 숨긴 경우에는 공유받은 사용자 표시 이름과 주소 일부를 사용하고, 사용자 이름도 없으면 **공유 기기**로 표시합니다. 자주 쓰는 컴퓨터는 **목록 상단에 고정**을 켜고 **저장**하세요. 메뉴 막대와 작업 표시줄의 연결 목록에도 고정 순서가 적용됩니다. 별칭과 고정은 지금 사용하는 컴퓨터에만 저장되며 상대 기기의 접속 권한은 바뀌지 않습니다.
 
-[기기 정보 열기](Tests/device-details-0.8.9.png) · [목록에 고정한 모습](Tests/pinned-0.8.9.png)
+[기기 정보 열기](Tests/device-details-0.8.10.png) · [목록에 고정한 모습](Tests/pinned-0.8.10.png)
 
-![기기 이름과 연결 상태](Tests/devices-0.8.9.png)
+![기기 이름과 연결 상태](Tests/devices-0.8.10.png)
 
-[다크 모드](Tests/devices-dark-0.8.9.png) · [수신 전용 목록](Tests/incoming-0.8.9.png)
+[다크 모드](Tests/devices-dark-0.8.10.png) · [수신 전용 목록](Tests/incoming-0.8.10.png)
 
 ### 수신 전용 기기만 보일 때
 
@@ -103,13 +103,14 @@ Get-AuthenticodeSignature .\RemoteRium-Windows-x64.exe
 2. 서로 다른 네트워크라면 상대 컴퓨터의 관리자가 [Tailscale 공유 안내](https://tailscale.com/docs/features/sharing)에 따라 해당 컴퓨터를 이쪽 계정에 공유해야 합니다. 이쪽에서 초대를 수락하세요.
 3. 상대 컴퓨터에서 Remote Rium이 **접속 대기 중**이면 **다시 확인**을 누르세요. **연결 가능한 컴퓨터 보기**를 눌러 원하는 기기를 선택합니다. 앱이 공유 설정을 변경하거나 대신 초대하지 않습니다.
 
-[두 방향이 섞인 목록](Tests/mixed-devices-0.8.9.png) · [연결 방법과 현재 상태](Tests/connection-help-0.8.9.png)
+[두 방향이 섞인 목록](Tests/mixed-devices-0.8.10.png) · [연결 방법과 현재 상태](Tests/connection-help-0.8.10.png)
 
 ## 화질과 연결 속도
 
 컴퓨터끼리 연결할 때는 양쪽에 0.8.1 이상을 설치하세요. 휴대폰에서는 화면을 보내는 컴퓨터를 업데이트하고 링크를 다시 엽니다. 별도의 화질 설정은 필요하지 않습니다.
 
 - **화면 크기**는 기본 디스플레이의 비율을 유지합니다. 4K는 3840×2160 그대로, 5K는 4096×2304로 전송합니다. 세로 화면도 같은 기준을 적용하며 긴 변 4096, 짧은 변 2400픽셀을 넘지 않습니다. 작은 화면은 원본 크기를 유지합니다.
+- **작은 표시가 두 곳에서 바뀌면** 화면 전체를 다시 압축하지 않도록, 서로 떨어진 두 부분을 조건에 따라 무손실로 보냅니다. 화면을 보내는 컴퓨터를 0.8.10 이상으로 업데이트하세요.
 - **글자를 읽을 때**는 달라진 곳만 갱신합니다. 화면이 멈추면 작은 글자와 색 선을 무손실 이미지로 다시 보냅니다. 한쪽에 사진이 있으면 가로 영역을 네 부분으로 나눠 글자가 있는 곳을 따로 보강합니다. 각 부분의 PNG가 한도를 넘으면 그 부분은 기존 화면을 유지합니다. 이 개선을 적용하려면 화면을 보내는 컴퓨터를 0.8.6 이상으로 업데이트하세요.
 - **영상이나 빠른 스크롤**에는 양쪽이 지원하는 경우 H.264 또는 HEVC를 사용합니다. 브라우저나 하드웨어가 지원하지 않으면 이미지 방식으로 이어집니다. 전송이 밀릴 때는 일시적으로 압축률을 높이거나 표시 해상도를 낮춘 뒤 멈추면 복원합니다.
 - **흐릿할 때**는 먼저 양쪽 버전을 확인하세요. 이전 버전과 연결하면 16대9 화면은 최대 2560×1440입니다. 원격 창을 키우거나 휴대폰에서 두 손가락으로 확대하면 작은 글자가 더 잘 보입니다.
@@ -136,19 +137,19 @@ Get-AuthenticodeSignature .\RemoteRium-Windows-x64.exe
 
 다른 서비스가 443을 사용하면 기본 링크를 유지합니다. 80만 사용 중이면 HTTPS 주소는 사용할 수 있습니다. 다른 서비스를 변경하거나 인터넷에 포트를 열 필요가 없습니다.
 
-![모바일 연결과 예시 QR 코드](Tests/link-0.8.9.png)
+![모바일 연결과 예시 QR 코드](Tests/link-0.8.10.png)
 
 <p align="center">
-  <img src="Tests/mobile-0.8.9.png" width="30%" alt="연결할 컴퓨터 확인">
-  <img src="Tests/mobile-session-0.8.9.png" width="30%" alt="테스트 화면과 터치 도구">
-  <img src="Tests/mobile-keyboard-0.8.9.png" width="30%" alt="문자 입력과 편집 키">
+  <img src="Tests/mobile-0.8.10.png" width="30%" alt="연결할 컴퓨터 확인">
+  <img src="Tests/mobile-session-0.8.10.png" width="30%" alt="테스트 화면과 터치 도구">
+  <img src="Tests/mobile-keyboard-0.8.10.png" width="30%" alt="문자 입력과 편집 키">
 </p>
 
 가로로 돌려도 입력하던 내용은 유지됩니다. 아래처럼 화면 높이가 줄면 **키보드**와 **연결 종료**가 양쪽에 나뉩니다. 아주 낮은 화면에서는 **키보드**를 다시 눌러 닫으면 숨은 도구가 돌아옵니다. 커서 모드에서 **확대**를 누르면 가리키는 위치를 따라갑니다.
 
 마우스의 가운데·뒤로·앞으로 버튼은 브라우저가 원격 화면에 전달한 경우에만 쓸 수 있습니다. 운영체제나 브라우저가 먼저 처리하는 기능은 기기마다 다릅니다.
 
-![가로 화면에서 키보드를 펼친 상태](Tests/mobile-landscape-0.8.9.png)
+![가로 화면에서 키보드를 펼친 상태](Tests/mobile-landscape-0.8.10.png)
 
 | 원하는 동작 | 휴대폰에서 |
 | --- | --- |
@@ -187,11 +188,11 @@ Get-AuthenticodeSignature .\RemoteRium-Windows-x64.exe
 
 짧게 누르기는 0.28초 안에 단독으로 눌렀다 떼는 동작입니다. 오른쪽 Option·Alt나 F18을 길게 누르거나 해당 옵션을 끄면 원래 키를 보냅니다. 예를 들어 Windows에서 Alt + Tab을 누르면 원격 앱 전환을 요청합니다. 키보드가 오른쪽 Alt 자체를 한영 키로 보고하는 경우에는 전용 한영 키 규칙을 따릅니다.
 
-![원격 한영 전환의 기본 설정](Tests/keyboard-0.8.9.png)
+![원격 한영 전환의 기본 설정](Tests/keyboard-0.8.10.png)
 
 ## 시스템 단축키
 
-[키별 대응표](Tests/KeyboardMatrix-0.8.9.md)에서 접속하는 컴퓨터가 보낼 수 있는 키와 제어받는 컴퓨터가 처리할 수 있는 키를 확인할 수 있습니다. Windows의 Help와 숫자 패드 Clear도 원격 Mac으로 보냅니다. 반대로 Mac의 Fn과 방향키는 원격 Windows의 Home·End·Page Up·Page Down으로 변환합니다. Fn 단독, 원격 Mac의 F21–F24와 Print Screen 등에는 대응 키가 없습니다.
+[키별 대응표](Tests/KeyboardMatrix-0.8.10.md)에서 접속하는 컴퓨터가 보낼 수 있는 키와 제어받는 컴퓨터가 처리할 수 있는 키를 확인할 수 있습니다. Windows의 Help와 숫자 패드 Clear도 원격 Mac으로 보냅니다. 반대로 Mac의 Fn과 방향키는 원격 Windows의 Home·End·Page Up·Page Down으로 변환합니다. Fn 단독, 원격 Mac의 F21–F24와 Print Screen 등에는 대응 키가 없습니다.
 
 **Ctrl + Shift + I**는 양쪽 운영체제에서 커맨드 모드 전환에만 씁니다. Ctrl과 Shift를 누른 채 I만 다시 눌러도 꺼집니다. 창을 벗어나면 눌린 키를 해제합니다. 돌아온 뒤 커맨드 모드가 필요하면 다시 켜세요.
 
@@ -223,7 +224,7 @@ Command와 Windows 키, Option과 Alt가 서로 대응합니다. Control은 양�
 
 원격 앱에서는 한 동작 안에서 변화량이 약 8% 쌓일 때마다 한 단계씩 조절합니다. 손을 떼거나 방향을 바꾸면 남은 움직임을 지웁니다. 시작과 끝이 없는 휠 형식의 핀치는 220밀리초를 넘겨 멈춘 뒤에 새 동작으로 처리합니다. 휴대폰에서 두 손가락으로 화면을 확대해도 상대 컴퓨터의 확대율은 바뀌지 않습니다.
 
-![동시 키와 마우스 조합을 확인하는 입력 테스트](Tests/input-0.8.9.png)
+![동시 키와 마우스 조합을 확인하는 입력 테스트](Tests/input-0.8.10.png)
 
 ## 연결 상태별 확인 방법
 
@@ -247,7 +248,7 @@ Command와 Windows 키, Option과 Alt가 서로 대응합니다. Control은 양�
 
 ## 자동 업데이트
 
-![새 버전의 다운로드 진행률과 취소 버튼](Tests/updates-0.8.9.png)
+![새 버전의 다운로드 진행률과 취소 버튼](Tests/updates-0.8.10.png)
 
 - **마지막 버전 확인**은 서명된 버전 정보를 마지막으로 확인한 시각입니다. 내려받는 중 **취소**를 누르면 현재 버전을 유지합니다. 자동 업데이트 설정은 바뀌지 않습니다.
 - 인터넷 연결이 끊기거나 배포 정보가 설치본보다 이전이면 현재 앱을 유지합니다. 자동 확인이 켜져 있으면 첫 실패 후 2분, 두 번째 실패 후 10분, 이후 60분 간격으로 원격 연결이 없을 때 다시 확인합니다. 직접 확인할 수도 있습니다.

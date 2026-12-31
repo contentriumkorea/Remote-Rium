@@ -205,9 +205,9 @@ final class MacDesktop: NSObject, SharedDesktop, SCStreamOutput, SCStreamDelegat
         guard let base = CVPixelBufferGetBaseAddress(buffer) else { throw WireFailure.inaccessible }
         if shadow.count != w*h*4 { shadow=Data(count:w*h*4) }
         return shadow.withUnsafeMutableBytes { bytes in
-            rr_changed(base.assumingMemoryBound(to:UInt8.self),UInt32(clamping:CVPixelBufferGetDataSize(buffer)),
+            rr_regions(base.assumingMemoryBound(to:UInt8.self),UInt32(clamping:CVPixelBufferGetDataSize(buffer)),
                        UInt32(clamping:CVPixelBufferGetBytesPerRow(buffer)),UInt32(w),UInt32(h),
-                       bytes.bindMemory(to:UInt8.self).baseAddress,UInt32(bytes.count))
+                       bytes.bindMemory(to:UInt8.self).baseAddress,UInt32(bytes.count),&state)
         }
     }
     // Also used by the offline, synthetic capture tests. No OS permissions involved.

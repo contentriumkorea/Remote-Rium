@@ -152,6 +152,41 @@ extension Interop {
         }
         let after=meanError(expected,pixels(output,sample))
         check(rows==ch && after<firstError && after<1,"Idle lossless strips cover 4K exactly and recover fine colour edges")
+        // Half a screen away from the first edit, a status indicator changes
+        // in the same sample. Measure both routes using identical source pixels.
+        let sparseHost=MacDesktop()
+        sparseHost.video?.enable()
+        _ = try sparseHost.nextFrame(surface,now:1000)
+        for n in 0..<22 { _ = try sparseHost.nextFrame(nil,now:UInt32(1500+50*n)) }
+        let far=try scene(0,pointer:true)
+        guard CVPixelBufferLockBaseAddress(far,[])==kCVReturnSuccess,
+              let sparseBase=CVPixelBufferGetBaseAddress(far) else { throw WireFailure.transport }
+        for y in (ch-52)..<(ch-32){
+            let row=sparseBase.advanced(by:y*CVPixelBufferGetBytesPerRow(far)).assumingMemoryBound(to:UInt32.self)
+            for x in (cw-48)..<(cw-30){row[x]=0xfff0ba03}
+        }
+        CVPixelBufferUnlockBaseAddress(far,[])
+        let repaint=MacDesktop()
+        repaint.video?.enable()
+        guard let entire=try repaint.nextFrame(far,now:2700),valid(entire),entire[16]==1 else {throw WireFailure.transport}
+        var recovered=output,sparseBytes=0,sparsePixels=0
+        for i in 0..<2 {
+            guard let p=try sparseHost.nextFrame(i==0 ? far : nil,now:UInt32(2700+20*i)),
+                  valid(p),p[16]==2,let image=CIImage(data:p.dropFirst(18)) else { throw WireFailure.transport }
+            let x=word(p,8),y=word(p,10),w=word(p,12),h=word(p,14)
+            let offset=CGAffineTransform(translationX:CGFloat(x),y:CGFloat(ch-y-h))
+            recovered=image.transformed(by:offset).composited(over:recovered)
+            sparseBytes+=p.count;sparsePixels+=w*h
+            try p.write(to:dir.appendingPathComponent("sparse-\(i).rrd"))
+        }
+        let sparseIdle=try sparseHost.nextFrame(nil,now:2850)
+        check(sparseIdle==nil && sparsePixels<=4096 && sparseBytes*100<entire.count,
+              "Two distant 4K edits send two small lossless patches without another sample")
+        let sparseExact=pixels(recovered,area)==pixels(CIImage(cvPixelBuffer:far),area)
+        check(sparseExact,"Every 4K pixel matches after the two separated changes")
+        let sparseStats:[String:Any]=["wholeJPEGBytes":entire.count,"pairPNGBytes":sparseBytes,
+            "changedAreaSent":sparsePixels,"exact":sparseExact,"displayPixels":cw*ch,
+            "source":"Two distant marks on settled 4K typography"]
         let held=try host.nextFrame(surface,now:2700)
         check(held==nil,"Identical 4K samples stop sending after refinement")
         let mouse=try scene(0,pointer:true)
@@ -216,7 +251,7 @@ extension Interop {
             check(fallback[16]==1 && fallback[17]==0 && demo.video?.negotiate(option)==false,
                   "Viewer decoder fallback repaints even if capture is idle "+mode)
         }
-        let stats:[String:Any]=["mixed":mixedStats,"motion":videoResults,"baselineRGBError":before,"nativeRGBError":firstError,"settledRGBError":after,
+        let stats:[String:Any]=["sparse":sparseStats,"mixed":mixedStats,"motion":videoResults,"baselineRGBError":before,"nativeRGBError":firstError,"settledRGBError":after,
             "baselineBytes":old.count,"firstNativeBytes":full.count,"losslessRefreshBytes":polishBytes,
             "pointerBytes":patch.count,"refinedRows":rows,"width":cw,"height":ch,"samplePixels":Int(sample.width*sample.height)]
         try JSONSerialization.data(withJSONObject:stats,options:[.prettyPrinted,.sortedKeys])

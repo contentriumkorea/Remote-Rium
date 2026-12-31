@@ -107,14 +107,44 @@ Assert(channel.Negotiate(VideoChannel.Option("both")!) && channel.Codec==4 &&
 var memory = System.Runtime.InteropServices.Marshal.AllocHGlobal(1600);
 try
 {
+    Core.VideoState packedState=default;
     byte[] source=new byte[1600], shadow=new byte[17*17*4];
     source[16*88+67]=127;
     System.Runtime.InteropServices.Marshal.Copy(source,0,memory,source.Length);
-    Assert(Core.rr_changed(memory,1600,88,17,17,shadow,(uint)shadow.Length)==0x0010001000010001UL &&
-           shadow[^1]==127 && Core.rr_changed(memory,1600,88,17,17,shadow,(uint)shadow.Length)==0,
+    Assert(Core.rr_regions(memory,1600,88,17,17,shadow,(uint)shadow.Length,ref packedState)==0x0010001000010001UL &&
+           shadow[^1]==127 && Core.rr_regions(memory,1600,88,17,17,shadow,(uint)shadow.Length,ref packedState)==0,
            "Padded Windows rows and final pixel update the packed shadow");
 }
 finally { System.Runtime.InteropServices.Marshal.FreeHGlobal(memory); }
+{
+    const int w=1025, h=513;
+    byte[] change=new byte[w*h*4], last=new byte[w*h*4];
+    var sparse=new Core.VideoState{Width=w,Height=h,Codec=3,NextRow=h};
+    var sparseMemory=System.Runtime.InteropServices.Marshal.AllocHGlobal(change.Length);
+    try
+    {
+        ulong Scan()
+        {
+            System.Runtime.InteropServices.Marshal.Copy(change,0,sparseMemory,change.Length);
+            return Core.rr_regions(sparseMemory,(uint)change.Length,w*4,w,h,last,(uint)last.Length,ref sparse);
+        }
+        change[0]=1;change[^1]=8;
+        ulong first=Scan();
+        Assert(first==0x0000000000100010UL && sparse.Pending==0x0400020000010001UL &&
+            Core.rr_video_step(ref sparse,w,h,first,20,0,out var p)==1 && p.Mode==2 && p.Width==16,
+            "Windows sends one small PNG for two far changes and holds the other coordinates");
+        change[0]=2;change[^1]=9;
+        ulong second=Scan();
+        Assert(second==0x0400020000010001UL && last[0]==2 && last[^1]==9 &&
+            Core.rr_video_step(ref sparse,w,h,second,40,0,out p)==1 && p.Mode==2 && p.X==1024 && p.Y==512,
+            "Windows uses new pixels for the waiting edge at an odd desktop size");
+        ulong third=Scan();
+        Assert(Core.rr_video_step(ref sparse,w,h,third,60,0,out p)==1 && p.Mode==2 && p.X==0 &&
+               sparse.Pending==0 && Scan()==0,
+            "Windows drains sparse changes after one unchanged capture");
+    }
+    finally {System.Runtime.InteropServices.Marshal.FreeHGlobal(sparseMemory);}
+}
 var vs=new Core.VideoState { Codec=3 };
 const ulong whole=0x000000000f000870UL;
 Assert(Core.rr_video_step(ref vs,3840,2160,whole,10,0,out var vp)==1 && vp.Mode==1 &&

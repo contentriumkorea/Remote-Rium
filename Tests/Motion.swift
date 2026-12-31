@@ -47,6 +47,12 @@ import WebKit
                   "4K still in the isolated viewer "+mode)
             check(try await run("const before=sample();return await present(raw)&&sample()!==before&&canvas.width===3840","pointer"),
                   "lossless pointer patch at host size "+mode)
+            check(try await run("""
+                const keep=sample();
+                if(!await present(raw)||sample()!==keep)return false;
+                const p=canvas.getContext("2d").getImageData(3798,2116,1,1).data;
+                return p[0]>225&&p[1]>165&&p[1]<205&&p[2]<25
+                ""","sparse-1"),"far PNG preserves the first 4K patch "+mode)
             for _ in 0..<35 {
                 if try await run("return requests.length>0") {break}
                 try await Task.sleep(nanoseconds:30_000_000)

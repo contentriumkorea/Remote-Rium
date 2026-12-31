@@ -27,47 +27,114 @@ fn rect(x:u32,y:u32,w:u32,h:u32)->u64 {
     ((x as u64)<<48) | ((y as u64)<<32) | ((w as u64)<<16) | h as u64
 }
 
-// Source is a read-only BGRA bitmap. Shadow is writable, tightly packed, and does
-// not alias it. Neither pointer is kept. A changed row is copied only once.
+// Two small, distant edits can enclose a whole desktop. Keep a tight bound
+// on the extra work, even for a fully changing 4K surface. We never allocate
+// tiles or keep pixel addresses between calls.
+#[derive(Default,Clone,Copy)]
+struct Region { left:u32, top:u32, right:u32, bottom:u32 }
+impl Region {
+    fn include(&mut self,x:u32,y:u32,end:u32) {
+        if self.right==0 { *self=Self{left:x,top:y,right:end,bottom:y+1};return; }
+        self.left=self.left.min(x);
+        self.top=self.top.min(y);
+        self.right=self.right.max(end);
+        self.bottom=self.bottom.max(y+1);
+    }
+    fn close(self,x:u32,y:u32)->bool {
+        self.right==0 || (x+48>=self.left && y+48>=self.top &&
+            x<=self.right+48 && y<=self.bottom+48)
+    }
+    fn aligned(self,w:u32,h:u32)->Self {
+        Self{left:self.left&!15,top:self.top&!15,
+            right:(self.right.div_ceil(16)*16).min(w),bottom:(self.bottom.div_ceil(16)*16).min(h)}
+    }
+    fn pack(self)->u64 {
+        rect(self.left,self.top,self.right-self.left,self.bottom-self.top)
+    }
+    fn area(self)->u32 { (self.right-self.left)*(self.bottom-self.top) }
+    fn unpack(value:u64,w:u32,h:u32)->Option<Self>{
+        if value==0 {return Some(Self::default());}
+        let left=(value>>48) as u32;
+        let top=(value>>32) as u16 as u32;
+        let right=left+(value>>16) as u16 as u32;
+        let bottom=top+value as u16 as u32;
+        (left<right&&top<bottom&&right<=w&&bottom<=h).then_some(Self{left,top,right,bottom})
+    }
+}
+struct Sparse {
+    a:Region,b:Region,remaining:u32,
+}
+impl Sparse {
+    fn add(&mut self,x:u32,y:u32,end:u32) {
+        self.remaining-=1;
+        if self.a.close(x,y) { self.a.include(x,y,end); }
+        else if self.b.close(x,y) { self.b.include(x,y,end); }
+        else { self.remaining=0; }
+    }
+    fn select(self,all:Region,w:u32,h:u32,pending:&mut u64)->u64 {
+        let full=all.aligned(w,h);
+        if self.remaining!=0 && self.b.right!=0 && full.area()>=8192 {
+            let (a,b)=(self.a.aligned(w,h),self.b.aligned(w,h));
+            let total=a.area()+b.area();
+            if total<=65_536 && total*4<=full.area() &&
+               (a.right<=b.left||b.right<=a.left||a.bottom<=b.top||b.bottom<=a.top){
+                // Send the old pending area first. Repeated changes in the
+                // opposite corner must not postpone it indefinitely.
+                *pending=b.pack();
+                return a.pack();
+            }
+        }
+        full.pack()
+    }
+}
+
+// Source is a read-only BGRA bitmap. Shadow is writable, tightly packed, and
+// distinct from the source and state. One scan updates shadow for both hosts.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rr_changed(source:*const u8, bytes:u32, pitch:u32, w:u32, h:u32,
-                                    shadow:*mut u8, capacity:u32) -> u64 {
+pub unsafe extern "C" fn rr_regions(source:*const u8, bytes:u32, pitch:u32, w:u32, h:u32,
+                                     shadow:*mut u8, capacity:u32,state:*mut VideoState) -> u64 {
     if !valid(w,h) || source.is_null() || shadow.is_null() || pitch < w*4 ||
-        pitch>65536 || bytes<pitch*(h-1)+w*4 || capacity<w*h*4 {
+        pitch>65536 || bytes<pitch*(h-1)+w*4 || capacity<w*h*4 || state.is_null() {
         return u64::MAX;
     }
+    let s=unsafe { &mut *state };
+    let split=s.width==w && s.height==h && s.preview==0;
+    let Some(carry)=Region::unpack(if split {s.pending}else{0},w,h) else {return u64::MAX;};
+    s.pending=0;
+    let mut sparse=Sparse{a:carry,b:Region::default(),remaining:if split{8193}else{0}};
     let current=unsafe{slice::from_raw_parts(source,(pitch*(h-1)+w*4) as usize)};
     let previous=unsafe{slice::from_raw_parts_mut(shadow,(w*h*4) as usize)};
     let row=(w*4) as usize;
-    let (mut left,mut top,mut right,mut bottom)=(row,h,0usize,0);
+    let mut all=carry;
     for y in 0..h {
         let a=(pitch*y) as usize;
         let b=row*y as usize;
         let src=&current[a..a+row];
         let dst=&mut previous[b..b+row];
-        // Fixed-width loads avoid a C runtime dependency in the freestanding Windows DLL.
-        let mut any=false;
+        // Fixed-width loads avoid a C runtime dependency in the Windows DLL.
+        let (mut start,mut end)=(w,0);
         let (pixels,tail)=src.as_chunks::<16>();
         let (old,old_tail)=dst.as_chunks_mut::<16>();
         for (i,(a,b)) in pixels.iter().zip(old.iter_mut()).enumerate() {
             if u128::from_ne_bytes(*a)!=u128::from_ne_bytes(*b) {
-                *b=*a; any=true; left=left.min(i*16); right=right.max(i*16+16);
+                *b=*a;
+                let x=(i*4) as u32;
+                start=start.min(x);end=x+4;
+                if sparse.remaining!=0 { sparse.add(x,y,end); }
             }
         }
+        let mut tail_dirty=false;
         for (v,t) in tail.iter().zip(old_tail.iter_mut()) {
-            if *v!=*t {
-                *t=*v; any=true; left=left.min(row-tail.len()); right=row;
-            }
+            if *v!=*t { *t=*v; tail_dirty=true; }
         }
-        if any {top=top.min(y); bottom=y+1;}
+        if tail_dirty {
+            let x=w&!3;
+            start=start.min(x);end=w;
+            if sparse.remaining!=0 { sparse.add(x,y,w); }
+        }
+        if end!=0 { all.include(start,y,end); }
     }
-    if top==h {return 0;}
-    // Align to JPEG MCU boundaries. This also leaves room around a moving cursor.
-    let x=(left as u32/4)&!15;
-    let y=top&!15;
-    let xmax=((right as u32).div_ceil(64)*16).min(w);
-    let ymax=(bottom.div_ceil(16)*16).min(h);
-    rect(x,y,xmax-x,ymax-y)
+    sparse.select(all,w,h,&mut s.pending)
 }
 
 #[repr(C)]
@@ -75,6 +142,7 @@ pub unsafe extern "C" fn rr_changed(source:*const u8, bytes:u32, pitch:u32, w:u3
 pub struct VideoState {
     width:u32, height:u32, movement:u32, refined_at:u32, next_row:u32,
     preview:u32, throttled:u32, slow_at:u32, codec:u32, burst:u32, part:u32,
+    pending:u64,
 }
 #[repr(C)]
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
@@ -98,6 +166,8 @@ fn schedule(s:&mut VideoState,w:u32,h:u32,dirty:u64,now:u32,delay:u32) -> Option
         *s=VideoState{width:w,height:h,movement:now,codec:s.codec,..VideoState::default()};
         return Some(VideoPlan{mode: if w*h<=MAX_PATCH {EXACT}else{JPEG},..full});
     }
+    // With no fresh capture, finish the existing pair on the last surface.
+    let dirty=if dirty==0 {core::mem::take(&mut s.pending)} else {dirty};
     if delay>=85 {s.throttled=1; s.slow_at=now;}
     if s.throttled!=0 && now.wrapping_sub(s.slow_at)>900 {s.throttled=0;}
     let age=now.wrapping_sub(s.movement);
@@ -295,7 +365,7 @@ mod tests {
         let mut src=[0u8; 96*17];
         let mut old=[0u8; 19*17*4];
         fn changed(src:&[u8],old:&mut [u8])->u64 {
-            unsafe{rr_changed(src.as_ptr(),src.len() as u32,96,19,17,old.as_mut_ptr(),old.len() as u32)}
+            unsafe{rr_regions(src.as_ptr(),src.len() as u32,96,19,17,old.as_mut_ptr(),old.len() as u32,&mut VideoState::default())}
         }
         src[88]=1;
         assert_eq!(changed(&src,&mut old),0);
@@ -307,7 +377,98 @@ mod tests {
         assert_eq!(changed(&src,&mut old),rect(0,0,19,17));
         assert_eq!(changed(&src[..96*16+75],&mut old),u64::MAX);
         assert_eq!(changed(&src,&mut old[..1100]),u64::MAX);
-        assert_eq!(unsafe{rr_changed(core::ptr::null(),0,96,19,17,old.as_mut_ptr(),1292)},u64::MAX);
+        assert_eq!(unsafe{rr_regions(core::ptr::null(),0,96,19,17,old.as_mut_ptr(),1292,&mut VideoState::default())},u64::MAX);
+    }
+
+    fn compare(s:&mut VideoState,src:&[u8],old:&mut [u8],w:u32,h:u32)->u64{
+        unsafe{rr_regions(src.as_ptr(),src.len() as u32,w*4,w,h,old.as_mut_ptr(),old.len() as u32,s)}
+    }
+    #[test]
+    fn sparse_pair_tracks_the_newest_frame_without_starvation() {
+        let (w,h)=(1025u32,513u32);
+        let mut src=vec![0u8;(w*h*4) as usize];
+        let mut old=src.clone();
+        let mut s=VideoState{width:w,height:h,next_row:h,codec:3,..VideoState::default()};
+        let last=src.len()-1;
+        for i in 1..=24 {
+            src[0]=i;src[last]=i;
+            let changed=compare(&mut s,&src,&mut old,w,h);
+            let a=rect(0,0,16,16);
+            let b=rect(1024,512,1,1);
+            assert_eq!((changed,s.pending),if i%2==1 {(a,b)}else{(b,a)});
+            let plan=schedule(&mut s,w,h,changed,i as u32*16,120).unwrap();
+            assert_eq!((plan.mode,s.preview,s.burst),(EXACT,0,0));
+        }
+        let final_plan=schedule(&mut s,w,h,0,407,0).unwrap();
+        assert_eq!((final_plan.mode,final_plan.x,s.pending),(EXACT,0,0));
+        assert_eq!(compare(&mut s,&src,&mut old,w,h),0);
+        assert_eq!(schedule(&mut s,w,h,0,430,0).unwrap().mode,0);
+    }
+    #[test]
+    fn sparse_pair_yields_to_recovery_resize_or_a_third_distant_edit(){
+        let (w,h)=(960u32,608u32);
+        let mut src=vec![0u8;(w*h*4) as usize];
+        let mut old=src.clone();
+        let mut s=VideoState{width:w,height:h,..VideoState::default()};
+        src[0]=1;src[4*959]=2;
+        assert_eq!(compare(&mut s,&src,&mut old,w,h),rect(0,0,16,16));
+        assert_eq!(s.pending,rect(944,0,16,16));
+        src[0]=3;src[(4*607*w+4*480) as usize]=4;
+        assert_eq!(compare(&mut s,&src,&mut old,w,h),rect(0,0,w,h));
+        assert_eq!(s.pending,0);
+        old.fill(0);src[(4*607*w+4*480) as usize]=0;
+        s.preview=2;
+        let next=compare(&mut s,&src,&mut old,w,h);
+        assert_eq!((next,s.pending),(rect(0,0,w,16),0));
+        let recovered=schedule(&mut s,w,h,next,260,0).unwrap();
+        assert_eq!((recovered.mode,recovered.width,recovered.height),(JPEG,w,h));
+        old.fill(0);
+        assert_eq!(compare(&mut s,&src,&mut old,w,h),rect(0,0,16,16));
+        assert_ne!(s.pending,0);
+        let resized=schedule(&mut s,h,w,0,310,0).unwrap();
+        assert_eq!((resized.width,resized.height,s.pending),(h,w,0));
+        s.pending=rect(999,5,7,9);
+        assert_eq!(compare(&mut s,&src,&mut old,h,w),u64::MAX);
+    }
+    #[test]
+    fn sparse_replay_covers_every_pixel_after_random_edits() {
+        let (w,h)=(517u32,263u32);
+        let mut src=vec![0u8;(w*h*4) as usize];
+        let mut old=src.clone();let mut painted=src.clone();
+        let mut s=VideoState{width:w,height:h,next_row:h,..VideoState::default()};
+        let mut seed=491u32;
+        for frame in 0..512u32 {
+            for _ in 0..(frame%5)+1 {
+                seed=seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                let i=seed as usize%src.len();
+                src[i]=src[i].wrapping_add(1);
+            }
+            let dirty=compare(&mut s,&src,&mut old,w,h);
+            let plan=schedule(&mut s,w,h,dirty,frame*16,0).unwrap();
+            assert_eq!(plan.mode,EXACT);
+            for y in plan.y..plan.y+plan.height {
+                let i=((y*w+plan.x)*4) as usize;
+                let j=i+(4*plan.width) as usize;
+                painted[i..j].copy_from_slice(&old[i..j]);
+            }
+            // The only unpainted bytes may be inside a single pending box.
+            let p=Region::unpack(s.pending,w,h).unwrap();
+            if s.pending!=0 {
+                for y in p.top..p.bottom {
+                    let i=((y*w+p.left)*4) as usize;
+                    let j=((y*w+p.right)*4) as usize;
+                    // All bytes in pending are permitted to differ. Do not
+                    // mark them as painted before the next real step.
+                    let row=(y*w*4) as usize;
+                    assert_eq!(&painted[row..i],&src[row..i]);
+                    assert_eq!(&painted[j..row+(4*w) as usize],&src[j..row+(4*w) as usize]);
+                }
+            }
+            let before=(p.top*w*4) as usize;
+            let after=(p.bottom*w*4) as usize;
+            assert_eq!(&painted[..before],&src[..before]);
+            assert_eq!(&painted[after..],&src[after..]);
+        }
     }
 
     #[test]

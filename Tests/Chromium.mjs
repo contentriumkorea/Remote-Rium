@@ -132,6 +132,11 @@ async function quality(){
     await hold(160);
     const choice=await js('queue.find(m=>m.videoMode)?.videoMode||""');
     check(await picture(rrd('pointer'))&&before!==await js(scan),'4K lossless tile affects the intended region '+mode);
+    const near=await js(scan);
+    check(await picture(rrd('sparse-1'))&&near===await js(scan)&&await js(`(()=>{
+      const p=document.getElementById("screen").getContext("2d").getImageData(3798,2116,1,1).data;
+      return p[0]>225&&p[1]>165&&p[1]<205&&p[2]<25
+    })()`),'Distant 4K change keeps the earlier patch '+mode);
     if(!existsSync(join(out,mode+'-0.rrd'))||!choice||(mode==='both'&&choice!=='both'))continue;
     for(let i=0;i<3;i++){
       const old=await js(scan);

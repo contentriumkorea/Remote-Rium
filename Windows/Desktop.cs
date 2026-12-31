@@ -132,8 +132,8 @@ internal sealed class WindowsDesktop(Client owner) : ISharedDesktop
         try
         {
             if (pixels.Stride<w*4) throw new InvalidDataException();
-            return Core.rr_changed(pixels.Scan0,checked((uint)(pixels.Stride*h)),(uint)pixels.Stride,
-                (uint)w,(uint)h,shadow,(uint)shadow.Length);
+            return Core.rr_regions(pixels.Scan0,checked((uint)(pixels.Stride*h)),(uint)pixels.Stride,
+                (uint)w,(uint)h,shadow,(uint)shadow.Length,ref state);
         }
         finally { source.UnlockBits(pixels); }
     }
