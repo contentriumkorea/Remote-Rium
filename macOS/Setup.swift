@@ -6,6 +6,9 @@ final class DistributionState {
     var setup = false, installing = false, didClose = false
     var directSetup = false, preserveSettings = false
     var automatic = true, checking = false
+    var progress = -1
+    var failures:UInt32 = 0
+    var checkedAt = ""
     var setupError = "", status = "", nextVersion = ""
     var due = Double.infinity, poll = 0.0
     var pending: StagedMac?
@@ -23,6 +26,8 @@ final class DistributionState {
         request?.cancel()
         request = nil
         checking = false
+        progress = -1
+        failures = 0
         nextVersion = ""
         pending?.discard()
         pending = nil
@@ -80,7 +85,8 @@ extension Client {
     func updateModel() -> [String:Any] {
         let s = distribution
         return ["automatic":s.automatic, "checking":s.checking, "ready":s.pending != nil,
-                "status":s.status, "next":s.nextVersion, "idle":canReplace]
+                "status":s.status, "next":s.nextVersion, "idle":canReplace,
+                "progress":s.progress, "checkedAt":s.checkedAt]
     }
     func tickDistribution(_ now:Double) {
         let s = distribution
@@ -159,6 +165,11 @@ extension Client {
         case "checkUpdate":
             guard !s.checking && s.pending == nil else { return true }
             checkRelease()
+        case "cancelUpdate":
+            guard s.checking, s.pending == nil, NSApp.isActive, window.isKeyWindow else { return true }
+            s.cancel()
+            s.status = "업데이트 확인을 취소했습니다."
+            s.due = ProcessInfo.processInfo.systemUptime + Double(rr_update_delay(0))
         case "applyUpdate":
             guard s.pending != nil, canReplace, NSApp.isActive && window.isKeyWindow else { return true }
             applyOnMac(restart:true)
@@ -200,7 +211,9 @@ extension Client {
         let s = distribution
         guard !testMode, !s.didClose, !s.checking && s.pending == nil else { return }
         s.checking = true
-        s.due = ProcessInfo.processInfo.systemUptime + 21600
+        s.due = ProcessInfo.processInfo.systemUptime + Double(rr_update_delay(0))
+        s.serial += 1
+        s.progress = -1
         s.nextVersion = ""
         s.status = "새 버전을 확인하고 있습니다."
         let generation = s.serial
@@ -210,6 +223,7 @@ extension Client {
             defer {
                 if generation == s.serial {
                     s.checking = false
+                    s.progress = -1
                     s.request = nil
                     self.renderHome()
                 }
@@ -217,7 +231,10 @@ extension Client {
             do {
                 let manifest = try await ReleaseTransport.get(MacRelease.latest,limit:4096)
                 guard generation == s.serial else { return }
-                guard let plan = try MacRelease.verify(manifest,current:MacDistribution.version) else {
+                let verified = try MacRelease.verify(manifest,current:MacDistribution.version)
+                s.checkedAt = DateFormatter.localizedString(from:Date(),dateStyle:.short,timeStyle:.short)
+                guard let plan = verified else {
+                    s.failures = 0
                     s.status = "최신 버전입니다."
                     return
                 }
@@ -227,24 +244,41 @@ extension Client {
                     return
                 }
                 s.status = "\(plan.version) 버전을 내려받고 있습니다."
+                s.progress = 0
                 self.renderHome()
-                let zip = try await ReleaseTransport.get(plan.asset,limit:plan.bytes)
+                let zip = try await ReleaseTransport.get(plan.asset,limit:plan.bytes) { [weak self] percent in
+                    guard let self, generation == s.serial, s.checking, !s.didClose else { return }
+                    s.progress = percent
+                    self.renderHome()
+                }
                 guard generation == s.serial else { return }
+                s.progress = -1
                 s.status = "파일과 Apple 개발자 서명을 확인하고 있습니다."
                 self.renderHome()
                 let candidate = try await Task.detached(priority:.utility) { try StagedMac.prepare(plan,data:zip) }.value
                 guard generation == s.serial && !s.didClose else { candidate.discard(); return }
+                s.failures = 0
                 s.pending = candidate
                 s.status = "\(plan.version) 준비 완료 · 원격 연결이 없을 때 앱을 종료하면 적용됩니다."
             } catch {
                 guard generation == s.serial else { return }
+                let retry: Bool
                 switch error {
-                case UpdateIssue.invalid, UpdateIssue.older:
-                    s.status = "버전 또는 서명을 확인하지 못해 업데이트를 중단했습니다."
+                case UpdateIssue.older:
+                    s.status = "배포 정보가 설치된 버전보다 이전입니다. 현재 버전을 유지합니다."
+                    retry = true
+                case UpdateIssue.invalid, UpdateIssue.changed, UpdateIssue.location, UpdateIssue.installation:
+                    s.status = "파일 또는 서명을 확인하지 못해 업데이트를 중단했습니다."
+                    retry = false
                 default:
-                    s.status = "업데이트를 확인하지 못했습니다. 연결을 확인하고 다시 시도하세요."
+                    s.status = "업데이트 서버에 연결하지 못했습니다."
+                    retry = true
                 }
-                s.due = ProcessInfo.processInfo.systemUptime + 3600
+                s.nextVersion = ""
+                s.failures = retry ? min(3,s.failures + 1) : 3
+                let delay = rr_update_delay(s.failures)
+                if s.automatic && retry { s.status += " \(delay / 60)분 뒤 연결이 없을 때 다시 확인합니다." }
+                s.due = ProcessInfo.processInfo.systemUptime + Double(delay)
             }
         }
     }

@@ -11,6 +11,8 @@ enum {
 };
 uint32_t rr_version(void);
 const char *rr_update_channel(void);
+uint32_t rr_update_delay(uint32_t consecutive_failures);
+uint32_t rr_update_percent(uint32_t received, uint32_t expected);
 uint32_t rr_update_decide(const uint8_t *payload, uint32_t size, const uint8_t *current, uint32_t length);
 uint32_t rr_address(const uint8_t *bytes, uint32_t length);
 /* flags = 1 for enabled on this node, 8 for a verified peer */

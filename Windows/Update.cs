@@ -10,11 +10,16 @@ using System.Threading.Tasks;
 
 namespace RemoteRium;
 
+internal sealed class EarlierReleaseException : IOException { }
+
 internal sealed record WinRelease(string Version, int Size, string Hash)
 {
     private static readonly string[] Channel = Core.UpdateChannel.Split('\n', StringSplitOptions.RemoveEmptyEntries);
     private static string Origin => $"https://github.com/{Channel[0]}/releases/";
-    internal static string Latest => Origin + "latest/download/RemoteRium-Update.json";
+    // Refresh only the shared manifest redirect. Keep binary downloads tied to a signed version.
+    internal static string Manifest(long seconds) => Origin + "latest/download/RemoteRium-Update.json?check=" +
+        seconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    internal static string Latest => Manifest(DateTimeOffset.UtcNow.ToUnixTimeSeconds());
     internal string Asset => Origin + $"download/v{Version}/RemoteRium-Windows-x64.exe";
 
     internal static WinRelease? Verify(byte[] data, string current) =>
@@ -34,6 +39,7 @@ internal sealed record WinRelease(string Version, int Size, string Hash)
         byte[] version = Encoding.UTF8.GetBytes(current);
         uint result = Core.rr_update_decide(payload, (uint)payload.Length, version, (uint)version.Length);
         if (result == 1) return null;
+        if (result == 3) throw new EarlierReleaseException();
         if (result != 2) throw new InvalidDataException();
         var lines = Encoding.ASCII.GetString(payload).Split('\n');
         return new(lines[2], int.Parse(lines[5], System.Globalization.CultureInfo.InvariantCulture), lines[6]);
@@ -55,8 +61,11 @@ internal sealed record WinRelease(string Version, int Size, string Hash)
             _ => false
         };
     }
-    internal static async Task<byte[]> Download(string address, int limit, CancellationToken token)
+    internal static async Task<byte[]> Download(string address, int limit, CancellationToken token,
+        IProgress<int>? progress = null)
     {
+        token.ThrowIfCancellationRequested();
+        if (limit is <= 0 or > 268435456) throw new InvalidDataException();
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(token);
         lifetime.CancelAfter(TimeSpan.FromMinutes(3));
         using var http = new HttpClient(new HttpClientHandler
@@ -65,6 +74,8 @@ internal sealed record WinRelease(string Version, int Size, string Hash)
         }) { Timeout = TimeSpan.FromSeconds(30) };
         http.DefaultRequestHeaders.UserAgent.ParseAdd("RemoteRium-Update");
         http.DefaultRequestHeaders.Accept.ParseAdd("application/octet-stream");
+        http.DefaultRequestHeaders.CacheControl = new System.Net.Http.Headers.CacheControlHeaderValue
+            { NoCache = true, NoStore = true };
         var uri = new Uri(address);
         for (int i = 0; i < 6 && Trusted(uri); ++i)
         {
@@ -81,12 +92,27 @@ internal sealed record WinRelease(string Version, int Size, string Hash)
             using var stream = await response.Content.ReadAsStreamAsync(lifetime.Token).ConfigureAwait(false);
             using var data = new MemoryStream(Math.Min(limit, 1024 * 1024));
             var buffer = new byte[65536];
+            uint shown = 0;
             for (;;)
             {
                 int got = await stream.ReadAsync(buffer, lifetime.Token).ConfigureAwait(false);
-                if (got == 0) return data.ToArray();
+                if (got == 0)
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (progress != null && data.Length != limit) throw new EndOfStreamException();
+                    return data.ToArray();
+                }
                 if (data.Length + got > limit) throw new InvalidDataException();
                 data.Write(buffer, 0, got);
+                if (progress != null)
+                {
+                    uint step = Core.rr_update_percent((uint)data.Length, (uint)limit);
+                    if (step > shown && step <= 100)
+                    {
+                        shown = step;
+                        progress.Report((int)step);
+                    }
+                }
             }
         }
         throw new InvalidDataException();

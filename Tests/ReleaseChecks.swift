@@ -40,7 +40,18 @@ struct UpdateChecks {
         reject("a foreign signing key") { _ = try MacRelease.verify(feed,current:"1.2.9") }
         reject("a signed wrong project") { _ = try MacRelease.verify(wrong,current:"1.0.0",der:der) }
         reject("a modified signature payload") { _ = try MacRelease.verify(manifest(payload,edited:true),current:"1.2.9",der:der) }
-        reject("a rollback") { _ = try MacRelease.verify(feed,current:"2.0.0",der:der) }
+        do {
+            _ = try MacRelease.verify(feed,current:"2.0.0",der:der)
+            fatalError("Rollback")
+        } catch UpdateIssue.older { print("PASS Mac reports an earlier signed release separately from a bad signature") }
+        let firstCheck = MacRelease.manifest(at:1_800_000_000), secondCheck = MacRelease.manifest(at:1_800_000_001)
+        precondition(firstCheck != secondCheck && firstCheck.hasSuffix("?check=1800000000") && URL(string:secondCheck)?.query=="check=1800000001")
+        precondition(URL(string:firstCheck)?.path.hasSuffix("/latest/download/RemoteRium-Update.json")==true &&
+            URL(string:release.asset)?.query==nil && !release.asset.contains("/latest/"))
+        print("PASS Mac refreshes the shared redirect without a device key and pins the reviewed version")
+        precondition(rr_update_delay(0)==21600 && rr_update_delay(1)==120 && rr_update_delay(2)==600 &&
+            rr_update_delay(3)==3600 && rr_update_percent(4,5)==80 && rr_update_percent(6,5)==101)
+        print("PASS Mac uses bounded idle retries and signed-size progress")
         reject("an oversized response") { _ = try MacRelease.verify(feed + Data(repeating:32,count:4097),current:"1.0.0",der:der) }
         reject("truncated ZIP") { try release.authenticate(mac.dropLast()) }
         reject("same-size changed ZIP") { try release.authenticate(Data(repeating:1,count:mac.count)) }

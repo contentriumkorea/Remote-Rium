@@ -179,6 +179,13 @@ kbd{display:inline-block;padding:1px 5px;background:var(--well);border:1px solid
 #inputActions{margin:8px 0}
 #version{font-size:12.5px;color:var(--dim)}
 #updates .notice{margin:5px 0 10px}
+#updateTransfer{display:flex;align-items:center;gap:12px;margin:12px 0 6px}
+#downloadProgress{flex:1;min-width:0;height:7px;accent-color:var(--action);appearance:none;-webkit-appearance:none;border:0;overflow:hidden;border-radius:5px;background:var(--well)}
+#downloadProgress::-webkit-progress-bar{background:var(--well)}
+#downloadProgress::-webkit-progress-value{background:var(--action);border-radius:5px}
+#downloadValue{font-variant-numeric:tabular-nums;color:var(--text);font-size:12px}
+#lastChecked{font-size:12px;color:var(--dim);margin:4px 0 8px}
+#lastChecked:empty{display:none}
 summary{cursor:pointer;color:var(--dim);font-size:12px}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px ui-monospace,monospace;user-select:text;-webkit-user-select:text}
 input[role=switch],.indicator{appearance:none;-webkit-appearance:none;position:relative;width:32px;height:19px;flex:none;border-radius:20px;background:var(--off);transition:background .14s}
@@ -453,7 +460,9 @@ input[role=switch]:disabled{opacity:.5}
   <div class="between notice"><h3>Remote Rium</h3><span id="version"></span></div>
   <label class="pair"><span>새 버전 자동 확인 및 설치</span><input type="checkbox" id="automaticUpdates" role="switch"></label>
   <p id="updateStatus" role="status"></p>
-  <div class="actions wrap"><button id="reopenSetup" class="secondary">권한 확인</button><button class="secondary" id="checkUpdate">업데이트 확인</button><button id="applyUpdate" class="primary" hidden>지금 재시작</button></div>
+  <div id="updateTransfer" hidden><progress id="downloadProgress" value="0" max="100" aria-label="업데이트 다운로드"></progress><span id="downloadValue" aria-hidden="true"></span></div>
+  <p id="lastChecked"></p>
+  <div class="actions wrap"><button id="reopenSetup" class="secondary">권한 확인</button><button class="secondary" id="cancelUpdate" hidden>취소</button><button class="secondary" id="checkUpdate">업데이트 확인</button><button id="applyUpdate" class="primary" hidden>지금 재시작</button></div>
   <details hidden id="licenses" class="divider"><summary>소프트웨어 고지</summary><pre id="licenseText"></pre></details>
  </section>
  <p id="prefError" role="alert"></p>
@@ -912,6 +921,7 @@ for(const id of ['setupScreen','setupControl'])$(id).onclick=()=>{
 $('initialReceive').onchange=()=>renderSetup();
 $('reopenSetup').onclick=()=>{$('tips').close();send('reopenSetup')};
 $('checkUpdate').onclick=()=>send('checkUpdate');
+$('cancelUpdate').onclick=()=>{if(model.update?.checking&&!model.update.ready)send('cancelUpdate')};
 $('applyUpdate').onclick=()=>send('applyUpdate');
 $('automaticUpdates').onchange=e=>toHome({op:'automaticUpdates',value:e.target.checked});
 function renderSetup(){
@@ -922,8 +932,14 @@ function renderSetup(){
  $('help').setAttribute('aria-label',$('help').title);
  $('automaticUpdates').checked=!!u.automatic;
  $('reopenSetup').hidden=onWindows||!a.installed;
- $('checkUpdate').disabled=!!u.checking||!!u.ready;
- $('checkUpdate').textContent=u.checking?'확인 중…':'업데이트 확인';
+ const checking=!!u.checking&&!u.ready,transferring=checking&&Number.isInteger(u.progress)&&u.progress>=0&&u.progress<=100;
+ $('updateTransfer').hidden=!transferring;
+ $('downloadProgress').value=transferring?u.progress:0;
+ $('downloadValue').textContent=transferring?u.progress+'%':'';
+ $('lastChecked').textContent=u.checkedAt?'마지막 버전 확인  '+u.checkedAt:'';
+ $('cancelUpdate').hidden=!checking;
+ $('checkUpdate').hidden=checking||!!u.ready;
+ $('checkUpdate').disabled=checking||!!u.ready;
  $('applyUpdate').hidden=!u.ready;
  $('applyUpdate').disabled=!u.idle;
  $('updateStatus').textContent=u.ready&&!u.idle?'원격 연결을 마치면 업데이트할 수 있습니다.':

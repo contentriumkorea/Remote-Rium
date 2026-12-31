@@ -18,6 +18,9 @@ internal sealed partial class Client
     private readonly long cleanupAfter = Environment.TickCount64 + 3500;
     private string setupError = "", updateStatus = "", nextVersion = "";
     private CancellationTokenSource? request;
+    private int updateProgress = -1;
+    private uint updateFailures;
+    private string checkedAt = "";
     private bool CanReplace => !Done && !installing && !asleep && !screenLocked && session == null &&
         opening == "" && host.Viewer == "" && !closing;
     private static string TrayPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Tailscale", "tailscale-ipn.exe");
@@ -38,7 +41,7 @@ internal sealed partial class Client
     private object UpdateModel() => new
     {
         automatic = automaticUpdates, checking = checkingUpdate, ready = updateReady, idle = CanReplace,
-        status = updateStatus, next = nextVersion
+        status = updateStatus, next = nextVersion, progress = updateProgress, checkedAt
     };
     private void SetupMessage(JsonElement e)
     {
@@ -75,7 +78,9 @@ internal sealed partial class Client
                     request?.Cancel();
                     updateReady = false;
                     nextVersion = "";
-                    if (Installation.Installed) Installation.ClearStage();
+                    updateFailures = 0;
+                    updateProgress = -1;
+                    if (Installation.Installed && !checkingUpdate) Installation.ClearStage();
                     updateStatus = "자동 업데이트가 꺼져 있습니다.";
                 }
                 else { updateStatus = ""; due = 0; }
@@ -83,6 +88,17 @@ internal sealed partial class Client
                 break;
             case "checkUpdate":
                 if (!checkingUpdate && !updateReady) _ = CheckRelease();
+                break;
+            case "cancelUpdate":
+                if (checkingUpdate && !updateReady && ContainsFocus)
+                {
+                    request?.Cancel();
+                    nextVersion = "";
+                    updateProgress = -1;
+                    updateFailures = 0;
+                    updateStatus = "업데이트 확인을 취소했습니다.";
+                    due = Environment.TickCount64 + Core.rr_update_delay(0) * 1000L;
+                }
                 break;
             case "applyUpdate":
                 if (!CanReplace || !updateReady || !ContainsFocus) break;
@@ -128,14 +144,16 @@ internal sealed partial class Client
         checkingUpdate = true;
         nextVersion = "";
         updateStatus = "새 버전을 확인하고 있습니다.";
-        due = Environment.TickCount64 + 21600000;
+        due = Environment.TickCount64 + Core.rr_update_delay(0) * 1000L;
+        updateProgress = -1;
         Render();
         try
         {
             byte[] manifest = await WinRelease.Download(WinRelease.Latest, 4096, cts.Token);
             cts.Token.ThrowIfCancellationRequested();
             var plan = WinRelease.Verify(manifest, Installation.Version);
-            if (plan == null) { updateStatus = "최신 버전입니다."; return; }
+            checkedAt = DateTime.Now.ToString("g");
+            if (plan == null) { updateFailures = 0; updateStatus = "최신 버전입니다."; return; }
             nextVersion = plan.Version;
             if (!Installation.Installed)
             {
@@ -143,13 +161,22 @@ internal sealed partial class Client
                 return;
             }
             updateStatus = $"{plan.Version} 버전을 내려받고 있습니다.";
+            updateProgress = 0;
             Render();
-            byte[] bytes = await WinRelease.Download(plan.Asset, plan.Size, cts.Token);
+            var progress = new Progress<int>(percent =>
+            {
+                if (request != cts || cts.IsCancellationRequested || updateProgress < 0 || Done) return;
+                updateProgress = percent;
+                Render();
+            });
+            byte[] bytes = await WinRelease.Download(plan.Asset, plan.Size, cts.Token, progress);
+            updateProgress = -1;
             cts.Token.ThrowIfCancellationRequested();
             updateStatus = "파일과 배포 서명을 확인하고 있습니다.";
             Render();
             await Task.Run(() => Installation.Stage(manifest, bytes), cts.Token);
             if (cts.IsCancellationRequested) { Installation.ClearStage(); return; }
+            updateFailures = 0;
             updateReady = true;
             updateStatus = $"{plan.Version} 준비 완료 · 원격 연결이 없을 때 앱을 종료하면 적용됩니다.";
         }
@@ -157,13 +184,26 @@ internal sealed partial class Client
         {
             if (!cts.IsCancellationRequested)
             {
-                updateStatus = ex is CryptographicException or InvalidDataException or JsonException or FormatException
-                    ? "버전 또는 서명을 확인하지 못해 업데이트를 중단했습니다."
-                    : "업데이트를 확인하지 못했습니다. 연결을 확인하고 다시 시도하세요.";
-                due = Environment.TickCount64 + 3600000;
+                bool retry = ex is EarlierReleaseException or System.Net.Http.HttpRequestException or
+                    OperationCanceledException or EndOfStreamException;
+                updateStatus = ex is EarlierReleaseException
+                    ? "배포 정보가 설치된 버전보다 이전입니다. 현재 버전을 유지합니다."
+                    : retry ? "업데이트 서버에 연결하지 못했습니다." : "파일 또는 서명을 확인하지 못해 업데이트를 중단했습니다.";
+                nextVersion = "";
+                updateFailures = retry ? Math.Min(3u, updateFailures + 1) : 3;
+                uint delay = Core.rr_update_delay(updateFailures);
+                if (automaticUpdates && retry) updateStatus += $" {delay / 60}분 뒤 연결이 없을 때 다시 확인합니다.";
+                due = Environment.TickCount64 + delay * 1000L;
             }
         }
-        finally { request = null; checkingUpdate = false; Render(); }
+        finally
+        {
+            if (cts.IsCancellationRequested && !updateReady && Installation.Installed) Installation.ClearStage();
+            request = null;
+            updateProgress = -1;
+            checkingUpdate = false;
+            if (!Done) Render();
+        }
     }
     private bool ApplyOnWindows(bool restart)
     {

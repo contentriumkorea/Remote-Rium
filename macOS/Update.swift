@@ -12,7 +12,12 @@ struct MacRelease {
     private struct Envelope: Decodable { let payload, signature: Data }
     static let channel = String(cString: rr_update_channel()).split(separator: "\n").map(String.init)
     static var base: String { "https://github.com/" + channel[0] + "/releases/" }
-    static var latest: String { base + "latest/download/RemoteRium-Update.json" }
+    // The shared redirect can outlive a new release. One UTC second is shared
+    // by all clients. Neither the installed version nor an identifier is sent.
+    static func manifest(at seconds: Int64) -> String {
+        base + "latest/download/RemoteRium-Update.json?check=" + String(seconds)
+    }
+    static var latest: String { manifest(at:Int64(Date().timeIntervalSince1970)) }
     let version: String
     let bytes: Int
     let hash: String
@@ -64,8 +69,10 @@ final class ReleaseTransport: NSObject, URLSessionTaskDelegate, @unchecked Senda
                     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
         completionHandler(Self.trusted(request.url) && request.httpMethod == "GET" ? request : nil)
     }
-    static func get(_ address: String, limit: Int) async throws -> Data {
-        guard let url = URL(string:address), trusted(url) else { throw UpdateIssue.invalid }
+    static func get(_ address: String, limit: Int,
+                    progress: (@MainActor @Sendable (Int) -> Void)? = nil) async throws -> Data {
+        try Task.checkCancellation()
+        guard limit>0, limit<=128*1024*1024, let url = URL(string:address), trusted(url) else { throw UpdateIssue.invalid }
         let cfg = URLSessionConfiguration.ephemeral
         cfg.httpCookieStorage = nil
         cfg.urlCredentialStorage = nil
@@ -78,16 +85,29 @@ final class ReleaseTransport: NSObject, URLSessionTaskDelegate, @unchecked Senda
         var request = URLRequest(url:url, cachePolicy:.reloadIgnoringLocalCacheData)
         request.setValue("application/octet-stream", forHTTPHeaderField:"Accept")
         request.setValue("RemoteRium-Update", forHTTPHeaderField:"User-Agent")
+        request.setValue("no-cache, no-store", forHTTPHeaderField:"Cache-Control")
         let (stream,response) = try await session.bytes(for:request)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200, trusted(http.url),
             response.expectedContentLength <= Int64(limit) else { throw UpdateIssue.unavailable }
         var result = Data()
+        var shown:UInt32 = 0
         result.reserveCapacity(min(limit, 2_000_000))
         for try await b in stream {
             if result.count >= limit { throw UpdateIssue.invalid }
-            if result.count & 0x3fff == 0 { try Task.checkCancellation() }
             result.append(b)
+            if result.count & 0x3fff == 0 || result.count == limit {
+                try Task.checkCancellation()
+                if let progress {
+                    let step=rr_update_percent(UInt32(result.count),UInt32(limit))
+                    if step>shown && step<=100 {
+                        shown=step
+                        await progress(Int(step))
+                    }
+                }
+            }
         }
+        try Task.checkCancellation()
+        if progress != nil && result.count != limit { throw UpdateIssue.unavailable }
         return result
     }
 }

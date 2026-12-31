@@ -55,9 +55,46 @@ pub unsafe extern "C" fn rr_update_decide(p: *const u8, len: u32, v: *const u8, 
         .unwrap_or(0)
 }
 
+/// Seconds to wait until the next idle automatic check. Retry short network
+/// outages with bounded backoff. Invalid signatures never take the fast path.
+#[unsafe(no_mangle)]
+pub extern "C" fn rr_update_delay(attempt: u32) -> u32 {
+    match attempt {
+        0 => 6 * 3600,
+        1 => 120,
+        2 => 600,
+        _ => 3600,
+    }
+}
+
+/// Report transfer progress in 5% increments. The signed size, never a remote
+/// Content-Length alone, is the reference. 101 signals inconsistent bounds.
+#[unsafe(no_mangle)]
+pub extern "C" fn rr_update_percent(done: u32, expected: u32) -> u32 {
+    if expected == 0 || expected > 256 * 1024 * 1024 || done > expected {
+        return 101;
+    }
+    ((done as u64 * 20 / expected as u64) * 5) as u32
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn idle_checks_back_off_after_transient_failures() {
+        assert_eq!([0, 1, 2, 3, 4, u32::MAX].map(rr_wait), [21600, 120, 600, 3600, 3600, 3600]);
+        fn rr_wait(n: u32) -> u32 { rr_update_delay(n) }
+    }
+    #[test] fn progress_uses_signed_size_and_never_finishes_early() {
+        for size in [1, 3, 19, 20, 101, 268435456] {
+            assert_eq!(rr_update_percent(0, size), 0);
+            assert_eq!(rr_update_percent(size, size), 100);
+            assert!(rr_update_percent(size - 1, size) < 100);
+            assert_eq!(rr_update_percent(size + 1, size), 101);
+        }
+        assert_eq!(rr_update_percent(0, 0), 101);
+        assert_eq!(rr_update_percent(50, 100), 50);
+        assert_eq!(rr_update_percent(268435456, 268435457), 101);
+    }
     fn feed(v:&str)->String {
         format!("RemoteRium-stable-1\n{}\n{}\n1500000\n{}\n51000000\n{}\n",
             CHANNEL.lines().next().unwrap(),v,"a".repeat(64),"0".repeat(64))

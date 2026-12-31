@@ -43,7 +43,7 @@ const DOWN: u32 = 4;
 
 #[unsafe(no_mangle)]
 pub extern "C" fn rr_version() -> u32 {
-    7
+    8
 }
 
 // Family codes describe individual device addresses, never advertised subnet routes.

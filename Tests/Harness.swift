@@ -347,6 +347,24 @@ final class Harness {
         c.inventory = Inventory(running:true, state:"Running", dns:true, me:host, peers:peers)
         c.rename(["id":"studio","value":"","pinned":false])
         expect(!c.isFavorite(peers[1]), "Unpin restores normal ordering")
+        let transfer = try await c.home.evaluateJavaScript("""
+            $('query').value='';
+            render({...demo,setup:{...demo.setup,installed:true,show:false},update:{automatic:true,checking:true,
+                progress:65,status:'새 버전을 내려받고 있습니다.',checkedAt:'오늘 오후 3:10'}});
+            showPreferences('updates');
+            !$('updateTransfer').hidden && $('downloadProgress').value===65 && $('downloadValue').textContent==='65%' &&
+              !$('cancelUpdate').hidden && $('checkUpdate').disabled && $('applyUpdate').hidden &&
+              $('lastChecked').textContent.includes('오후 3:10')
+            """)
+        expect(transfer as? Bool == true,"Update progress matches the signed length and exposes only a cancel action")
+        try await wait(400)
+        try await snap(c.home,"updates")
+        let noTransfer = try await c.home.evaluateJavaScript("""
+            render({...demo,update:{automatic:true,checking:false,progress:65}});
+            $('updateTransfer').hidden && $('cancelUpdate').hidden && !$('checkUpdate').disabled &&
+              !$('checkUpdate').hidden && $('downloadProgress').value===0
+            """)
+        expect(noTransfer as? Bool == true,"Cancelling or finishing a check clears visual progress before rechecking")
         let update = try await c.home.evaluateJavaScript("""
             $('query').value='';render({...demo,update:{automatic:true,ready:true,idle:false}});showPreferences('updates');
             !$('applyUpdate').hidden&&$('applyUpdate').disabled&&$('automaticUpdates').checked

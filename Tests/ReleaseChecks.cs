@@ -30,7 +30,20 @@ internal static class UpdateChecks
         Reject("a foreign signing key", () => WinRelease.Verify(feed, "1.0.0"));
         Reject("a signed wrong project", () => WinRelease.Verify(Read("wrong.json"), "1.0.0", der));
         Reject("a modified payload", () => WinRelease.Verify(Read("edited.json"), "1.0.0", der));
-        Reject("a rollback", () => WinRelease.Verify(feed, "1.2.11", der));
+        try
+        {
+            WinRelease.Verify(feed, "1.2.11", der);
+            throw new InvalidDataException("Rollback");
+        }
+        catch (EarlierReleaseException) { Console.WriteLine("PASS Windows distinguishes a stale signed release from a bad signature"); }
+        var fresh = new Uri(WinRelease.Manifest(1800000000));
+        Expect(fresh.Query=="?check=1800000000" && fresh.OriginalString!=WinRelease.Manifest(1800000001) &&
+               fresh.AbsolutePath.EndsWith("/latest/download/RemoteRium-Update.json",StringComparison.Ordinal) &&
+               new Uri(plan.Asset).Query=="" && !plan.Asset.Contains("/latest/"));
+        Console.WriteLine("PASS Windows refreshes only the shared redirect without sending a device key");
+        Expect(Core.rr_update_delay(0)==21600 && Core.rr_update_delay(1)==120 && Core.rr_update_delay(2)==600 &&
+               Core.rr_update_delay(9)==3600 && Core.rr_update_percent(4,5)==80 && Core.rr_update_percent(6,5)==101);
+        Console.WriteLine("PASS Windows uses bounded idle retries and signed-size progress");
         Reject("an oversized response", () => WinRelease.Verify(new byte[4097], "1.0.0", der));
         Reject("truncated EXE", () => plan.Authenticate(new MemoryStream(file[..^1])));
         Reject("same-size changed EXE", () => plan.Authenticate(new MemoryStream(new byte[file.Length])));

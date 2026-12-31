@@ -16,6 +16,8 @@ internal static class Core
     public const uint Show = 1, Computer = 2, Online = 4, Probe = 8, Open = 16, Mouse = 200, None = 255;
     public const uint Repeat = 2, Down = 4;
     [DllImport(Lib)] internal static extern uint rr_version();
+    [DllImport(Lib)] internal static extern uint rr_update_delay(uint consecutiveFailures);
+    [DllImport(Lib)] internal static extern uint rr_update_percent(uint received, uint expected);
     [DllImport(Lib)] private static extern IntPtr rr_update_channel();
     internal static string UpdateChannel => Marshal.PtrToStringUTF8(rr_update_channel()) ?? "";
     [DllImport(Lib)] internal static extern uint rr_update_decide(byte[] payload, uint size, byte[] current, uint length);
@@ -87,7 +89,7 @@ internal static class Core
     internal static readonly Dictionary<string, uint> Ids = new(StringComparer.Ordinal);
     static Core()
     {
-        if (rr_version() != 7 || rr_words() > 4096 || rr_words() < 2) throw new InvalidOperationException("Rust 구성 요소 버전을 확인하세요.");
+        if (rr_version() != 8 || rr_words() > 4096 || rr_words() < 2) throw new InvalidOperationException("Rust 구성 요소 버전을 확인하세요.");
         for (uint id = 0; id < Mouse; id++)
         {
             string? name = Marshal.PtrToStringUTF8(rr_code(id));

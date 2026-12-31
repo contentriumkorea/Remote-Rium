@@ -215,6 +215,15 @@ try {
   check(homeSent.at(-1)?.op==='host'&&homeSent.at(-1)?.value===false,'Cancel a pending connection before login');
   await js("fixture.setup.installed=true;fixture.sharing={...fixture.sharing,enabled:true,ready:true};render(fixture);true");
   check(await js("!$('setup').open && !$('tips').open && $('count').innerText==='91' && $('receiveState').innerText.includes('접속 대기 중')"),'Installed Windows app opens the list with an accurate online count');
+  await js("render({...model,update:{checking:true,progress:35,checkedAt:'오늘'}});showPreferences('updates');true");
+  check(await js("!$('updateTransfer').hidden&&$('downloadProgress').value===35&&$('downloadValue').textContent==='35%'&&!$('cancelUpdate').hidden&&$('checkUpdate').disabled&&!$('lastChecked').hidden"),
+    'Transfer progress and cancel action reflect the current download');
+  await js("$('cancelUpdate').click();true");await pump();
+  check(homeSent.at(-1)?.op==='cancelUpdate','Cancel sends one request without applying an update');
+  await js("render({...model,update:{checking:false,progress:35}});true");
+  check(await js("$('updateTransfer').hidden&&$('cancelUpdate').hidden&&!$('checkUpdate').disabled"),
+    'Cancelled downloads do not leave old progress or a disabled retry');
+  await js("$('shareClose').click();render(fixture);true");
   const requestsBeforeMenu=homeSent.filter(m=>m.op==='checkUpdate').length;
   await js("homeShortcut('updates');true");await pump();
   check(await js("$('tips').open&&!$('updates').hidden")&&homeSent.filter(m=>m.op==='checkUpdate').length===requestsBeforeMenu+1,
