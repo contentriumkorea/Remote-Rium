@@ -18,6 +18,7 @@ internal sealed class Fixture(byte[] jpeg) : ISharedDesktop
     internal readonly List<string> History = new();
     internal readonly StringBuilder SyntheticText = new();
     internal readonly List<string> TestMouse = new();
+    internal readonly List<(double,double,bool)> TestWheels = new();
     internal bool Stopped;
     internal bool StreamSound;
     private long nextAudio;
@@ -50,6 +51,7 @@ internal sealed class Fixture(byte[] jpeg) : ISharedDesktop
             label += " " + e.Number("button");
         }
         if (label == "text") SyntheticText.Append(e.Text("text"));
+        if (label=="wheel") TestWheels.Add((e.Number("dx"),e.Number("dy"),e.Flag("lines")));
         History.Add(label);
     }
     public void Dispose() => Stopped = true;

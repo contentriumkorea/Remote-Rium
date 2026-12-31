@@ -58,6 +58,10 @@ internal static class HostEnvironment
                                  "Home","End","PageUp","PageDown","ArrowRight","ArrowRight"];
             var expected = new System.Collections.Generic.List<string>();
             foreach (var key in editKeys) { expected.Add("keydown "+key); expected.Add("keyup "+key); }
+            if (!desktop.TestWheels.Contains((-.25,.5,false)) || !desktop.TestWheels.Contains((-32,64,true)) ||
+                !(desktop.TestWheels.Contains((-390,219,false)) || desktop.TestWheels.Contains((-693,390,false))))
+                throw new IOException("Unexpected wheel travel");
+            Console.WriteLine("PASS .NET host receives pixel, line and page wheel travel without losing either axis");
             var edits = desktop.History.FindAll(item=>item.StartsWith("keydown ")||item.StartsWith("keyup "));
             if (!System.Linq.Enumerable.SequenceEqual(expected,edits)) throw new IOException("Unexpected editing keys");
             Console.WriteLine("PASS .NET host receives only the intended editing pulses from the mobile composer");

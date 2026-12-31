@@ -88,6 +88,22 @@ enum PhoneWebKit {
             follow({x:.5,y:.5});recovered && inside && !begun && scale===1
             ""","return to cursor mode and final-pixel visibility need no remote action")
         try await verify("""
+            window.wheelAt=(mode,x,y)=>{
+                const box=stage.getBoundingClientRect(),e=new WheelEvent('wheel',{bubbles:true,cancelable:true,
+                        deltaMode:mode,deltaX:x,deltaY:y,clientX:box.left+box.width/2,clientY:box.top+box.height/2});
+                stage.dispatchEvent(e);return e.defaultPrevented
+            };
+            wheelAt(0,-.25,.5) && wheelAt(1,-1,2) && wheelAt(2,-1,1) && begun
+            ""","portrait pixel, two-axis discrete and single page wheel over the live test socket")
+        try await verify("""
+            const geometry=()=>{throw Error('unnecessary geometry read')};
+            const pixel=rrWheel({deltaMode:0,deltaX:-.25,deltaY:.5},geometry);
+            const line=rrWheel({deltaMode:1,deltaX:-1,deltaY:2},geometry);
+            const page=rrWheel({deltaMode:2,deltaX:-1,deltaY:1},()=>({width:shown.w,height:shown.h}));
+            pixel.dx===-.25 && pixel.dy===.5 && line.lines && line.dx===-32 && line.dy===64 &&
+              page.dx===-390 && page.dy===219 && !page.lines
+            ""","different units never share a scale or consume letterboxed space")
+        try await verify("""
             window.testPointer=(name,mask,type='mouse',id=73,offset=0)=>{
               const box=canvas.getBoundingClientRect();
               stage.dispatchEvent(new PointerEvent(name,{pointerId:id,pointerType:type,buttons:mask,

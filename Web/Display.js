@@ -1,6 +1,26 @@
 // One compositor for WKWebView, WebView2 and the private mobile page.
 // The backing store always has host pixel dimensions. A transient, scaled
 // motion frame never changes the mouse or touch coordinate system.
+// WheelEvent deltas belong to the displayed surface. Read the mode before
+// either delta. A native discrete line is 32 wire units (InputState.scroll);
+// page units follow the visible image, excluding letterboxing and hidden pixels.
+// A geometry read is only needed for pages, never for a high-rate trackpad.
+function rrWheel(event,visibleSize){
+  const mode=event.deltaMode,dx=event.deltaX,dy=event.deltaY;
+  if((mode!==0&&mode!==1&&mode!==2)||!Number.isFinite(dx)||!Number.isFinite(dy)||(!dx&&!dy))return null;
+  let w=1,h=1;
+  if(mode===1)w=h=32;
+  if(mode===2){
+    const size=visibleSize();
+    if(!Number.isFinite(size.width)||!Number.isFinite(size.height)||size.width<=0||size.height<=0)return null;
+    w=Math.max(1,Math.round(size.width));h=Math.max(1,Math.round(size.height))
+  }
+  // Keep the same small-event limit; admit a full page on a 4K display.
+  const limit=mode===2?4096:2000;
+  const scaled=(delta,unit)=>Math.min(limit,Math.max(-limit,delta*unit));
+  return {dx:scaled(dx,w),dy:scaled(dy,h),lines:mode===1}
+}
+
 function rrBox(bytes) {
   if(bytes[0]===255&&bytes[1]===216)return null;
   if(bytes.length<18||bytes[0]!==82||bytes[1]!==82||bytes[2]!==68||bytes[3]!==1)throw Error('frame');

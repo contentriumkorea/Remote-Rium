@@ -404,7 +404,10 @@
     }
     return sending;
   };
-  if(win)win.bind(accept);else window.rrSession=accept;
+  if(win)win.bind(accept,e=>rrWheel(e,()=>{
+    const image=display(),stage=$('stage');
+    return {width:Math.min(stage.clientWidth,image.width),height:Math.min(stage.clientHeight,image.height)}
+  }));else window.rrSession=accept;
   if(lab)$('backToList')?.addEventListener('click',()=>{
     if(!sending)status.postMessage({labDone:true})
   });

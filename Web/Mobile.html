@@ -597,11 +597,12 @@ stage.onlostpointercapture=stage.onpointercancel=e=>{
 };
 stage.addEventListener('wheel',e=>{
   e.preventDefault();const p=at(e.clientX,e.clientY);
-  if(p){
-    stopGlide();previousClick=previousTap=null;
-    if(devicePointer)devicePointer.clean=false;
-    events({kind:'wheel',...p,dx:clamp(e.deltaX,-2000,2000),dy:clamp(e.deltaY,-2000,2000),lines:e.deltaMode===1})
-  }
+  if(!ready||!p)return;
+  const delta=rrWheel(e,()=>({width:Math.min(areaWidth,shown.w),height:Math.min(areaHeight,shown.h)}));
+  if(!delta)return;
+  stopGlide();previousClick=previousTap=null;
+  if(devicePointer)devicePointer.clean=false;
+  events({kind:'wheel',...p,...delta})
 },{passive:false});
 function key(code){return events({kind:'keydown',code},{kind:'keyup',code})}
 const textField=$('text'),draftLimit=1024,unitLimit=128;

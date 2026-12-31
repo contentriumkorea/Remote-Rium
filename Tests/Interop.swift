@@ -15,6 +15,7 @@ final class TestDesktop: SharedDesktop {
     // The only sender is the isolated mobile fixture. Keep synthetic input in memory.
     var syntheticText = ""
     var testMouse: [String] = []
+    var testWheels: [[Double]] = []
     var streamSound = false
     private var nextAudio:Double = 0
     private var soundReady = true
@@ -47,6 +48,9 @@ final class TestDesktop: SharedDesktop {
             testMouse.append("\(sign)\(b)x\(e["clicks"] as? Int ?? 0)")
         }
         if name == "text", let value = e["text"] as? String { syntheticText += value }
+        if name == "wheel", let dx=e["dx"] as? Double, let dy=e["dy"] as? Double {
+            testWheels.append([dx,dy,(e["lines"] as? Bool)==true ? 1 : 0])
+        }
         history.append(name)
     }
     func stop() { stopped = true }
@@ -98,6 +102,29 @@ enum Interop {
              ["kind":"wheel","pinch":true,"dx":0,"dy":-6,"x":0.4,"y":0.5]])
         check(output.count==1 && output[0].type == .scrollWheel,
               "Mac ordinary horizontal wheel separates two small touchpad zoom events")
+        receiver.reset()
+        output.removeAll()
+        var client=InputState()
+        client.begin(capsLock:false)
+        let impulse=client.scroll(dx:1,dy:-2,precise:false)
+        check(impulse.first?["lines"] as? Bool == true && impulse.first?["dx"] as? Double == -32 &&
+              impulse.first?["dy"] as? Double == 64,"Mac discrete wheel uses 32 units per line in both directions")
+        try accept([["kind":"begin"]]+impulse)
+        func deltas(_ v:Int64,_ h:Int64)->Bool {
+            output.count==1 && output[0].type == .scrollWheel &&
+            output[0].getIntegerValueField(.scrollWheelEventPointDeltaAxis1)==v &&
+            output[0].getIntegerValueField(.scrollWheelEventPointDeltaAxis2)==h
+        }
+        check(deltas(-64,32),"Mac receives a two-axis line wheel at the intended size and sign")
+        output.removeAll()
+        try accept([["kind":"wheel","dx":-693,"dy":390,"x":0.5,"y":0.5,"lines":false]])
+        check(deltas(-390,693),"Mac page travel preserves width and height independently")
+        output.removeAll()
+        let precise=client.scroll(dx:0.25,dy:-0.5,precise:true)
+        try accept(precise+precise+precise+precise)
+        check(output.count==2 && output[0].getIntegerValueField(.scrollWheelEventPointDeltaAxis1) == -1 &&
+              output[1].getIntegerValueField(.scrollWheelEventPointDeltaAxis2) == 1,
+              "Mac fractional movement accumulates per axis without dropping the remainder")
         receiver.reset()
     }
     static func fixture() throws -> Data {

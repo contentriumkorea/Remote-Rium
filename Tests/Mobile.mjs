@@ -240,6 +240,24 @@ async function mobile(label,exe,args){
       check(result.count===2250&&result.preserved>0&&result.returned>0&&!result.failed&&!result.actions,
             label+' visible pointer and local repositioning over 2250 zoom, pan and edge positions '+report);
     }
+    // DOM wheel modes are independent of resolution and the device name.
+    const wheelAt=async(mode,x,y,atCenter=true)=>js(`(()=>{
+      const box=stage.getBoundingClientRect(),ev=new WheelEvent("wheel",{cancelable:true,bubbles:true,
+        clientX:box.left+${atCenter?'box.width/2':'1'},clientY:box.top+box.height/2,
+        deltaX:${x},deltaY:${y},deltaMode:${mode}});
+      stage.dispatchEvent(ev);return ev.defaultPrevented
+    })()`);
+    await wheelAt(0,-.25,.5);await wheelAt(1,-1,2);await wheelAt(2,-1,1);
+    check(await js('ops.length===3&&ops.every(o=>o.kind==="wheel")&&!ops[0].lines&&ops[0].dx===-.25&&ops[0].dy===.5'),
+          label+' pixel wheel keeps fractional horizontal and vertical deltas');
+    check(await js('ops[1].lines&&ops[1].dx===-32&&ops[1].dy===64'),label+' line wheel matches Mac discrete scrolling');
+    check(await js('!ops[2].lines&&ops[2].dx===-693&&ops[2].dy===390'),label+' page wheel omits side bars and respects independent axes');
+    await clear();
+    await wheelAt(0,13,7,false);await wheelAt(1,0,0);await wheelAt(3,1,1);
+    check(await js('!ops.length'),label+' unused wheel mode, letterbox and empty input are ignored');
+    await click('#fit');await waitFor('scale===2');await wheelAt(2,-1,1);
+    check(await js('ops.length===1&&ops[0].dx===-760&&ops[0].dy===390'),label+' magnified page wheel uses visible image only');
+    await click('#fit');await waitFor('scale===1');await clear();
     await touch('touchStart',[-110,0]);await touch('touchMove',[-86,8]);await touch('touchEnd');
     check(await js('ops.length>0 && ops.every(o=>o.kind==="mousemove") && lastPoint.x>.5 && lastPoint.y>.5'),label+' one finger moves the cursor without dragging');
     await clear();

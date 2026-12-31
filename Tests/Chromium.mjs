@@ -517,6 +517,26 @@ try {
     basic[3].buttons===1&&basic.at(-1).code==='KeyA'&&basic[5].dy===15&&
     await js('!document.querySelector("[role=status]")?.textContent?.includes("커맨드 모드")&&!document.pointerLockElement'),
     'Hover, drag, scroll and typing before the first toggle, without a toast or lock');
+  {
+    // Chromium emits pixels for DevTools wheels. Supply the other browser
+    // unit tags on this isolated test document, leaving the native path intact.
+    await js('window.wheelDescriptor=Object.getOwnPropertyDescriptor(WheelEvent.prototype,"deltaMode");true');
+    const mode=async n=>js('Object.defineProperty(WheelEvent.prototype,"deltaMode",{configurable:true,get:()=>'+n+'});true');
+    const delta=async(n,x,y)=>{
+      const start=sent.length;
+      await mode(n);await mouse('mouseWheel',{x:460,y:327,deltaX:x,deltaY:y});
+      return sent.slice(start).flatMap(m=>m.wire||[]).filter(e=>e.kind==="wheel")
+    };
+    try{
+      const px=await delta(0,-.25,.5),line=await delta(1,-1,2),page=await delta(2,-1,1);
+      const size=await js('[Math.round(Math.min(innerWidth,innerHeight*16/9)),Math.round(Math.min(innerHeight,innerWidth*9/16))]');
+      check(px.length===1&&!px[0].lines&&px[0].dx===-.25&&px[0].dy===.5,'Fractional wheel pixels survive WebView and .NET without rounding');
+      check(line.length===1&&line[0].lines&&line[0].dx===-32&&line[0].dy===64,'Discrete Windows scroll matches the Mac line unit on both axes');
+      check(page.length===1&&!page[0].lines&&page[0].dx===-size[0]&&page[0].dy===size[1],'Page wheel width and height exclude desktop margins')
+    }finally{
+      await js('Object.defineProperty(WheelEvent.prototype,"deltaMode",wheelDescriptor);delete window.wheelDescriptor;true')
+    }
+  }
   const borderStart=sent.length;
   await mouse('mouseMoved',{x:300,y:12});
   await mouse('mousePressed',{x:300,y:12,button:'left',buttons:1,clickCount:1});

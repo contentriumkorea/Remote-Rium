@@ -48,6 +48,9 @@ extension Interop {
               "Mobile Swift host receives both button transitions and double-click counts")
         check(Array(desktop.history.suffix(5)) == ["mousedown 0","mousedown 4","mouseup 4","mouseup 0","end"],
               "Mobile Swift host releases the side and main buttons when the browser closes")
+        check(desktop.testWheels.contains([-0.25,0.5,0]) && desktop.testWheels.contains([-32,64,1]) &&
+              (desktop.testWheels.contains([-390,219,0]) || desktop.testWheels.contains([-693,390,0])),
+              "Swift host receives pixel, line and page wheel travel without losing either axis")
         let editKeys = ["Enter","Backspace","Delete","ArrowLeft","ArrowRight","ArrowUp","ArrowDown",
                         "Home","End","PageUp","PageDown","ArrowRight","ArrowRight"]
         let edits = desktop.history.filter { $0.hasPrefix("keydown ") || $0.hasPrefix("keyup ") }

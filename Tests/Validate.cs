@@ -328,6 +328,22 @@ Assert(Enumerable.Range(1, 24).All(n => WindowsPointer.KeyCode("F" + n) == 111 +
     Assert(trace.Count(e=>e.Type==1)==0 && trace.Count(e=>e.MouseFlags==0x800)==1 && trace.Count(e=>e.MouseFlags==0x1000)==1,
         "Windows wheel and side scroll keep their own units between zoom packets");
     instance.Reset();
+    trace.Clear();
+    Emit(new {kind="begin"},new {kind="wheel",x=.5,y=.5,lines=true,dx=-32,dy=64});
+    bool Wheel(int v,int h) => trace.Count==3 && trace[1].MouseFlags==0x800 && trace[2].MouseFlags==0x1000 &&
+        unchecked((int)trace[1].Data)==v && unchecked((int)trace[2].Data)==h;
+    Assert(Wheel(-240,-120),"Windows line wheel preserves one horizontal and two vertical notches");
+    trace.Clear();
+    Emit(new {kind="wheel",x=.5,y=.5,lines=false,dx=-693,dy=390});
+    Assert(Wheel(-468,-831),"Windows page travel preserves width and height independently");
+    instance.Reset();
+    trace.Clear();
+    var micro=new {kind="wheel",x=.5,y=.5,lines=false,dx=-.25,dy=.5};
+    Emit(new {kind="begin"},micro,micro,micro,micro);
+    Assert(trace.Where(e=>e.MouseFlags==0x800).Select(e=>unchecked((int)e.Data)).Sum()==-2 &&
+           trace.Where(e=>e.MouseFlags==0x1000).Select(e=>unchecked((int)e.Data)).Sum()==-1,
+           "Windows accumulates fractional touchpad motion on both axes");
+    instance.Reset();
 }
 var keys = new CommandKeys();
 bool Route(uint vk, bool down, out KeyEdge edge, bool extended = false, uint sc = 0) =>

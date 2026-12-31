@@ -4,7 +4,7 @@
   if (window !== window.top || !window.chrome?.webview) return;
   const view=window.chrome.webview, notify=view.postMessage.bind(view);
   const send=event=>notify({...event,tag:'##RIUM_TOKEN##'});
-  let accepting=false, command=false, toggling=false, ready=false, haveLock=false, deliver, display, audio, setView, message, timer;
+  let accepting=false, command=false, toggling=false, ready=false, haveLock=false, deliver, wheelDelta, display, audio, setView, message, timer;
   const preferLock=!!##RIUM_LOCK##;
   const rrWindowsClient={
     status:{postMessage(m){
@@ -12,7 +12,7 @@
       if(m.detached||m.ready===false)disarm();
       send({op:'state',...m})
     }},
-    bind(f){deliver=f},display(f,sound,zoom){display=f;audio=sound;setView=zoom}
+    bind(f,delta){deliver=f;wheelDelta=delta},display(f,sound,zoom){display=f;audio=sound;setView=zoom}
   };
   const stop=e=>{e.preventDefault();e.stopImmediatePropagation()};
   const awake=()=>document.hasFocus()&&!document.hidden;
@@ -109,9 +109,10 @@
       if(!e.isTrusted||!directsInput())return;
       stop(e);
       const w=Math.max(innerWidth-1,1),h=Math.max(innerHeight-1,1);
-      const unit=e.deltaMode===1?16:e.deltaMode===2?h:1;
+      const delta=type==='wheel'?wheelDelta?.(e):{dx:0,dy:0};
+      if(!delta)return;
       send({op:'input',basic:!command,kind:type,x:e.clientX/w,y:e.clientY/h,rx:e.movementX/w,ry:e.movementY/h,
-            button:e.button,clicks:e.detail,dx:(e.deltaX||0)*unit,dy:(e.deltaY||0)*unit,
+            button:e.button,clicks:e.detail,...delta,
             pinch:type==='wheel'&&e.ctrlKey})
     },{capture:true,passive:false})
   }
