@@ -129,6 +129,14 @@ internal sealed partial class Client
         menu.Items.Add(shareStatus);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Remote Rium 열기", null, (_, _) => OpenWindow());
+        var scale = new ToolStripMenuItem("원격 화면 배율") { Visible = false };
+        string[] labels = ["창에 맞춤", "1.5배", "2배", "원본 크기"];
+        for (int index = 0; index < labels.Length; index++)
+        {
+            int level = index;
+            scale.DropDownItems.Add(labels[index], null, (_, _) => SetViewScale(level));
+        }
+        menu.Items.Add(scale);
         quickConnect = new ToolStripMenuItem("컴퓨터에 연결");
         menu.Items.Add(quickConnect);
         pauseItem = new ToolStripMenuItem("수신 일시 중지", null, (_, _) =>
@@ -166,6 +174,10 @@ internal sealed partial class Client
             string name = host.Viewer;
             bool receiving = access.Enabled(inventory?.Self) || access.WaitingForNetwork(inventory?.Self) || name != "";
             shareStatus.Text = (name != "" ? name + " 접속 중" : TrayState()).Replace("&", "&&");
+            scale.Visible = peer != null && session != null;
+            scale.Enabled = CanScale;
+            for (int i = 0; i < scale.DropDownItems.Count; i++)
+                if (scale.DropDownItems[i] is ToolStripMenuItem option) option.Checked = viewScale == i;
             updates.Enabled = loaded && !installing && !showSetup && session == null && opening == "" && !screenLocked && !asleep;
             updates.Text = updateReady ? "새 버전 준비 완료…" : "업데이트 확인…";
             pauseItem.Text = receiving ? "수신 일시 중지" : "수신 시작";

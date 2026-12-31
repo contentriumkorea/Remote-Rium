@@ -21,6 +21,28 @@ final class Notice: NSTextField {
 }
 
 extension Client {
+    func scaleMenu() -> NSMenu {
+        let menu = NSMenu(title: "원격 화면 배율")
+        for (index, title) in ["창에 맞춤", "1.5배", "2배", "원본 크기"].enumerated() {
+            let option = menu.addItem(withTitle: title, action: #selector(selectScale(_:)), keyEquivalent: "")
+            option.target = self
+            option.tag = index
+            option.state = index == viewScale ? .on : .off
+        }
+        return menu
+    }
+    @objc func selectScale(_ sender: NSMenuItem) {
+        let level = sender.tag
+        guard (0...3).contains(level), validateMenuItem(sender), let w = web else { return }
+        let generation = epoch
+        w.callAsyncJavaScript(
+            "return window.rrSetView?.(level)", arguments: ["level": level], in: nil, in: .defaultClient
+        ) { [weak self, weak w] result in
+            guard let self, let w, self.epoch == generation, self.web === w, !self.closing,
+                  (try? result.get() as? Bool) == true else { return }
+            self.viewScale = level
+        }
+    }
     func startSession(_ dest: Destination) {
         guard destination == nil, !closing, let bridge = resource("Bridge", "js"),
             let displayCode = resource("Display","js"),
@@ -28,6 +50,7 @@ extension Client {
         else { return }
         let code=bridge.replacingOccurrences(of:"/* ##RIUM_DISPLAY## */",with:displayCode)
         destination = dest
+        viewScale = 0
         reconcileHost()
         viewerStarted = false
         probeTask?.cancel()
@@ -195,6 +218,7 @@ extension Client {
         opening = nil
         closing = false
         initialCommand = false
+        viewScale = 0
         window.title = "Remote Rium"
         if let frame = listFrame, !window.styleMask.contains(.fullScreen) {
             window.setFrame(window.constrainFrameRect(frame, to: window.screen), display: true)

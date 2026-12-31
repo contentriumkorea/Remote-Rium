@@ -638,6 +638,50 @@ final class Harness {
             tap(code)
             c.send(c.input.key(modifier, down: false))
         }
+        let scaleChoices = c.scaleMenu().items
+        let viewMark = wireEvents.count
+        expect(scaleChoices.count == 4 && scaleChoices.allSatisfy { c.validateMenuItem($0) && $0.keyEquivalent.isEmpty }
+               && scaleChoices[0].state == .on, "Mac view scale menu defaults to fit without a hotkey")
+        c.selectScale(scaleChoices[3])
+        try await wait(140)
+        let originalSize = try await remote.callAsyncJavaScript(
+            """
+            const v=document.getElementById("screen"),b=v.getBoundingClientRect();
+            return b.width===320&&b.height===180&&v.width===320&&v.height===180&&
+              Math.abs(b.left+160-innerWidth/2)<1&&Math.abs(b.top+90-innerHeight/2)<1
+            """, arguments: [:], in: nil, contentWorld: .defaultClient)
+        expect(c.viewScale == 3 && originalSize as? Bool == true && wireEvents.count == viewMark,
+               "Original size centers the received pixels without remote input")
+        c.selectScale(scaleChoices[2])
+        try await wait(140)
+        let zoomed = try await remote.callAsyncJavaScript(
+            """
+            const v=document.getElementById('screen'),b=v.getBoundingClientRect();
+            return Math.abs(b.width-2*Math.min(innerWidth,innerHeight*320/180))<=1&&
+              v.width===320&&v.height===180&&!window.rrSetView(-1)
+            """, arguments: [:], in: nil, contentWorld: .defaultClient)
+        expect(c.viewScale == 2 && zoomed as? Bool == true && wireEvents.count == viewMark,
+               "Local double scale preserves the canvas and ignores an invalid choice")
+        expect(pointer(.mouseMoved,x:0.25) && pointer(.leftMouseDown,x:0.25),
+               "Ordinary input stays active at double scale")
+        try await wait(180)
+        c.selectScale(scaleChoices[0])
+        try await wait(140)
+        let scaledMove = wireEvents.last { $0["kind"] as? String == "mousedown" }
+        let ratio = min(remote.bounds.width,remote.bounds.height*320/180)*2
+        let wanted = 0.5 - 0.25*remote.bounds.width/ratio
+        expect(c.viewScale == 2 && abs((scaledMove?["x"] as? Double ?? 0) - wanted) < 0.01 &&
+               pointer(.leftMouseUp,x:0.25),"Click maps to the enlarged image and scale is held during drag")
+        try await wait(180)
+        c.detach()
+        try await wait(140)
+        c.selectScale(scaleChoices[0])
+        try await wait(140)
+        let restoredFit = try await remote.callAsyncJavaScript(
+            "return document.getElementById('screen').style.width==='' && !document.hidden",
+            arguments: [:], in:nil, contentWorld:.defaultClient)
+        expect(c.viewScale == 0 && restoredFit as? Bool == true && !c.input.active,
+               "Fit removes zoom without starting remote control")
         let firstLock = wireEvents.count
         expect(key(57,.flagsChanged,[.capsLock]) && key(57,.flagsChanged,[]), "First ordinary Caps Lock edge captured")
         try await wait()

@@ -1,7 +1,7 @@
 // Standalone, headless test process with a fresh disposable profile. It opens only
 // about:blank and intercepted app documents, without user cookies, devices, clipboard or a live tailnet.
 import {spawn} from 'node:child_process';
-import {readFileSync, mkdtempSync,existsSync} from 'node:fs';
+import {readFileSync, mkdtempSync,existsSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {createInterface} from 'node:readline';
 import assert from 'node:assert/strict';
@@ -131,6 +131,62 @@ async function quality(){
     const before=await js(scan);
     await hold(160);
     const choice=await js('queue.find(m=>m.videoMode)?.videoMode||""');
+    if(mode==='avc'){
+      const msg=obj=>js('window.chrome.webview.dispatchEvent(new MessageEvent("message",{data:'+JSON.stringify(obj)+'}));true');
+      const box=()=>js(`(()=>{const c=document.getElementById("screen"),r=c.getBoundingClientRect();
+        return {w:r.width,h:r.height,x:r.left,y:r.top,source:c.width,style:c.style.width,screen:innerWidth}})()`);
+      const set=viewScale=>msg({viewScale});
+      const edges=(...frames)=>msg({frames});
+      const move=(x,y)=>({kind:'mousemove',x,y,buttons:0,mods:0});
+      const payload=()=>js('queue.flatMap(m=>m.wire||[])');
+      const viewExample=async name=>{
+        await js('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true))))');
+        const {data}=await send('Page.captureScreenshot',{format:'png'});
+        writeFileSync(join(out,'view-'+name+'.png'),Buffer.from(data,'base64'))
+      };
+      const fitBox=await box();
+      await viewExample('fit');
+      await set(1);
+      let current=await box();
+      check(current.w===fitBox.screen*1.5&&current.source===3840&&current.x<0,'Viewer menu enlarges the displayed rectangle only');
+      await set(2);await set(17);current=await box();
+      check(current.w===fitBox.screen*2&&!(await payload()).length,'Scale choices preserve 4K pixels and generate no remote input');
+      await set(3);current=await box();
+      check(current.w===3840&&current.h===2160&&current.x===Math.round((fitBox.screen-3840)/2),'Original size renders the entire source at 1 to 1 CSS scale');
+      await viewExample('original');
+      await send('Emulation.setDeviceMetricsOverride',{width:731,height:469,deviceScaleFactor:1.5,mobile:false});
+      await waitFor('innerWidth===731&&Math.abs(document.getElementById("screen").getBoundingClientRect().x+1920-innerWidth/2)<=1');
+      const resized=await box();
+      check(resized.w===3840&&resized.h===2160&&Math.abs(resized.y+1080-469/2)<=1,'Original size keeps its center after a display scale change');
+      await send('Emulation.setDeviceMetricsOverride',{width:920,height:654,deviceScaleFactor:1,mobile:false});
+      await waitFor('innerWidth===920&&Math.abs(document.getElementById("screen").getBoundingClientRect().x+1920-innerWidth/2)<=1');
+      current=await box();
+      await edges({kind:'begin',commandID:992,basic:true,lock:false},move(.25,.5),
+          {kind:'mousedown',x:.25,y:.5,button:0,buttons:1},{kind:'wheel',x:.25,y:.5,dx:10,dy:-6});
+      const mapped=await payload(),targetX=(.25*(current.screen-1)-current.x)/(current.w-1);
+      check(mapped.length===4&&mapped.slice(1).every(o=>Math.abs(o.x-targetX)<.00001&&Math.abs(o.y-.5)<.001),
+        'Mouse, drag start and scroll target the same pixel at original size');
+      await set(0);
+      check((await box()).w===3840,'A menu selection cannot change the origin during a drag');
+      await edges({kind:'mouseup',x:.25,y:.5,button:0,buttons:0},move(.998,.5));
+      await waitFor('document.getElementById("screen").getBoundingClientRect().left<'+(current.x-4));
+      await edges(move(.52,.5));
+      const stopped=await box();await hold(70);
+      check(stopped.x<current.x&&(await box()).x===stopped.x&&(await payload()).at(-1).x>.5,
+        'Edge hover pans without a click and stops in the interior');
+      await edges(move(.001,.5));await edges({kind:'end'});
+      const detached=await box(),count=(await payload()).length;await hold(70);
+      check((await box()).x===detached.x&&(await payload()).length===count,'Detaching cancels edge motion and further input');
+      await edges({kind:'begin',commandID:993,basic:false,lock:true},move(1,1));
+      current=await box();
+      check(current.x===current.screen-3840&&(await payload()).at(-1).x===1&&(await payload()).at(-1).y===1,
+        'Locked cursor reaches and reveals the last desktop pixel');
+      await edges(move(0,0));current=await box();
+      check(current.x===0&&current.y===0&&(await payload()).at(-1).x===0,'Locked cursor reaches the first desktop pixel');
+      await edges({kind:'end'});await set(0);
+      check((await box()).style===''&&await js('queue.some(m=>m.op==="viewScale"&&m.value===0)&&!errors.length'),
+        'Fit request acknowledged and local layout fully restored');
+    }
     check(await picture(rrd('pointer'))&&before!==await js(scan),'4K lossless tile affects the intended region '+mode);
     const near=await js(scan);
     check(await picture(rrd('sparse-1'))&&near===await js(scan)&&await js(`(()=>{

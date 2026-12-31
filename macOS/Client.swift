@@ -47,6 +47,7 @@ final class Client: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     var ready = false
     var initialCommand = false
     var commandMode = false
+    var viewScale = 0
     var listFrame: NSRect?
     var input = InputState()
     let capture = LocalCapture()
@@ -201,6 +202,9 @@ final class Client: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         side.keyEquivalentModifierMask = [.command, .option]
         side.representedObject = "sidebar"
         side.target = self
+        view.addItem(.separator())
+        let scale = view.addItem(withTitle: "원격 화면 배율", action: nil, keyEquivalent: "")
+        scale.submenu = scaleMenu()
         viewRoot.submenu = view
         menu.addItem(viewRoot)
         let wr = NSMenuItem()
@@ -562,6 +566,10 @@ final class Client: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
 // Keep list key equivalents inactive during remote control and first-run setup.
 extension Client: NSMenuItemValidation {
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if item.action == #selector(selectScale(_:)) {
+            item.state = item.tag == viewScale ? .on : .off
+            return destination?.peer != nil && web != nil && ready && !closing && !sleeping && !screenLocked
+        }
         guard item.action == #selector(homeAction(_:)) else { return true }
         guard loaded, destination == nil, !distribution.setup, !distribution.installing, window.isKeyWindow,
               !sleeping, !screenLocked else { return false }

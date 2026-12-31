@@ -4,7 +4,7 @@
   if (window !== window.top || !window.chrome?.webview) return;
   const view=window.chrome.webview, notify=view.postMessage.bind(view);
   const send=event=>notify({...event,tag:'##RIUM_TOKEN##'});
-  let accepting=false, command=false, toggling=false, ready=false, haveLock=false, deliver, display, audio, message, timer;
+  let accepting=false, command=false, toggling=false, ready=false, haveLock=false, deliver, display, audio, setView, message, timer;
   const preferLock=!!##RIUM_LOCK##;
   const rrWindowsClient={
     status:{postMessage(m){
@@ -12,7 +12,7 @@
       if(m.detached||m.ready===false)disarm();
       send({op:'state',...m})
     }},
-    bind(f){deliver=f},display(f,sound){display=f;audio=sound}
+    bind(f){deliver=f},display(f,sound,zoom){display=f;audio=sound;setView=zoom}
   };
   const stop=e=>{e.preventDefault();e.stopImmediatePropagation()};
   const awake=()=>document.hasFocus()&&!document.hidden;
@@ -38,6 +38,10 @@
     timer=setTimeout(()=>message.remove(),1350)
   }
   view.addEventListener('message',e=>{
+    if(setView && Number.isInteger(e.data?.viewScale)){
+      if(setView(e.data.viewScale))send({op:'viewScale',value:e.data.viewScale});
+      return
+    }
     if(audio && typeof e.data?.audio==='string'){audio(e.data.audio);return}
     if(display && typeof e.data?.jpeg==='string'){
       display(e.data.jpeg).then(ok=>send({op:'displayed',ok}));return

@@ -14,6 +14,18 @@ internal sealed partial class Client
     private string closeReason = "";
     private readonly ActiveKeyboard keyboard = new();
     private int commandGeneration;
+    private int viewScale;
+    private bool CanScale => !Done && !closing && !asleep && !screenLocked && ready &&
+        peer != null && session?.CoreWebView2 != null;
+    private void SetViewScale(int level)
+    {
+        if (!CanScale || level is < 0 or > 3) return;
+        try
+        {
+            session!.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { viewScale = level }));
+        }
+        catch (InvalidOperationException) { /* The session was closed while the tray menu was open. */ }
+    }
     private bool shortcutFallback, commandMode;
     private System.Drawing.Rectangle? listBounds;
     private int LanguageKeys => (rightLang ? 1 : 0) | (f18Lang ? 2 : 0) | (capsLang ? 4 : 0) | (shiftLang ? 8 : 0);
@@ -103,6 +115,7 @@ internal sealed partial class Client
             }
         }
         initialCommand = selected != null && Foreground && autoCommand;
+        viewScale = 0;
         ready = false; locked = false; start = heartbeat = Environment.TickCount64;
         Text = "Remote Rium   ·   " + (peer == null ? "입력 테스트" : DisplayNameFor(peer));
         tag = Guid.NewGuid().ToString("N");
@@ -159,6 +172,10 @@ internal sealed partial class Client
             if (closing) { if (op == "released") RemoveSession(); return; }
             switch (op)
             {
+                case "viewScale":
+                    if (CanScale && e.Item("value").ValueKind == JsonValueKind.Number &&
+                        e.Item("value").TryGetInt32(out int level) && level is >= 0 and <= 3) viewScale = level;
+                    break;
                 case "displayed":
                     frameResult?.TrySetResult(e.Flag("ok"));
                     break;
@@ -244,6 +261,7 @@ internal sealed partial class Client
         StopKeyboard();
         var old = session;
         frameResult?.TrySetResult(false); frameResult = null; link?.Dispose(); link = null;
+        viewScale = 0;
         session = null; peer = null; closing = false; ready = false; initialCommand = false; tag = ""; opening = "";
         Controls.Remove(old); old.Dispose();
         if (listBounds is { } original && WindowState == FormWindowState.Normal &&

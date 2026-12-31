@@ -142,6 +142,11 @@ extension Client {
         add(summary)
         menu.addItem(.separator())
         add("Remote Rium 열기", #selector(openWindow))
+        if destination?.peer != nil {
+            let scale = add("원격 화면 배율")
+            scale.isEnabled = true
+            scale.submenu = scaleMenu()
+        }
         let targets = (inventory?.peers ?? []).filter { inventory?.me?.route(to:$0) != nil }
             .sorted { isFavorite($0) && !isFavorite($1) }
         if !targets.isEmpty && destination == nil && opening == nil && viewer == nil {

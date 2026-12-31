@@ -23,6 +23,7 @@
         const first=firstSound;firstSound=null;
         if(first)audio(first)
       }
+      layoutView();
       return true
     } catch {return false}
   }
@@ -70,7 +71,7 @@
       const context=soundContext;soundContext=null;
       if(context)context.close().catch(()=>{})
     },{once:true});
-    if(win)win.display(displayPicture,audio);
+    if(win)win.display(displayPicture,audio,setView);
     else {window.rrDisplay=displayPicture;window.rrAudio=audio}
     status.postMessage({viewer:true})
   }
@@ -96,6 +97,91 @@
     const h = fit==='contain' ? Math.min(p.height,p.width/aspect) : p.height;
     return {left:p.left+(p.width-w)/2,top:p.top+(p.height-h)/2,width:w,height:h};
   };
+  // Zoom is presentation-only. Keep the canvas backing pixels, video size and
+  // input protocol untouched. Modes 0..3 are fit, 1.5x fit, 2x fit and 1:1 CSS.
+  let zoom=0, viewWidth=0, viewHeight=0, sourceWidth=0, sourceHeight=0;
+  let panFrame=0, edgeAt=0, focusX=.5, focusY=.5;
+  const bound=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
+  function stopPan(){if(panFrame)cancelAnimationFrame(panFrame);panFrame=0}
+  function placeView(x,y,w,h,remember=true){
+    const v=$('screen');
+    const offset=(pos,size,span)=>size<=span?(span-size)/2:bound(pos,span-size,0);
+    const left=offset(x,w,viewWidth),top=offset(y,h,viewHeight);
+    if(remember){
+      focusX=(viewWidth/2-left)/w;focusY=(viewHeight/2-top)/h
+    }
+    v.style.left=Math.round(left)+'px';
+    v.style.top=Math.round(top)+'px';
+  }
+  function layoutView(force=false){
+    if(!native||!painted||disposed)return;
+    const v=$('screen'), stage=$('stage');
+    if(!force&&v.width===sourceWidth&&v.height===sourceHeight)return;
+    const w=stage.clientWidth,h=stage.clientHeight;
+    if(w<1||h<1)return;
+    stopPan();
+    // Keep the unrounded focus across changes. Reconstructing it from the
+    // last rounded CSS rectangle would drift when switching scale or display.
+    viewWidth=w;viewHeight=h;sourceWidth=v.width;sourceHeight=v.height;
+    if(zoom===0){
+      focusX=focusY=.5;
+      for(const key of ['width','height','left','top','objectFit','position'])v.style[key]='';
+    }else{
+      const ratio=zoom===3?1:Math.min(w/v.width,h/v.height)*(zoom===1?1.5:2);
+      const dw=Math.max(1,Math.round(v.width*ratio)),dh=Math.max(1,Math.round(v.height*ratio));
+      Object.assign(v.style,{position:'absolute',objectFit:'fill',width:dw+'px',height:dh+'px'});
+      placeView(w/2-focusX*dw,h/2-focusY*dh,dw,dh,false)
+    }
+    if(pointer&&locked)coords(lastLocked)
+  }
+  function setView(value){
+    if(!native||!painted||disposed||!Number.isInteger(value)||value<0||value>3||pressedButtons.size)return false;
+    zoom=value;layoutView(true);return true
+  }
+  if(native){
+    window.addEventListener('resize',()=>layoutView(true));
+    window.addEventListener('pagehide',stopPan);
+    document.documentElement.addEventListener('mouseleave',stopPan);
+    if(!win)window.rrSetView=setView
+  }
+  // Move only within the image. Keep the fixed pointer visible, including
+  // when the user resizes a magnified window while pointer lock is active.
+  let lastLocked={x:.5,y:.5};
+  function revealPoint(f,r){
+    const shift=(q,start,span,room)=>{
+      if(span<=room)return start;
+      const at=start+q*(span-1),pad=Math.min(28,room/4);
+      return start+bound(at,pad,room-1-pad)-at
+    };
+    placeView(shift(f.x,r.left,r.width,viewWidth),shift(f.y,r.top,r.height,viewHeight),r.width,r.height);
+    return display()
+  }
+  // Panning follows the active foreground viewer's own pointer. A mode
+  // change, focus loss or leaving the stage cancels movement immediately.
+  function followEdge(f){
+    if(!native||!zoom||locked)return;
+    if(f.kind!=='mousemove'){stopPan();return}
+    if(panFrame)return;
+    const speed=(p,span)=>bound((26-p)/26,0,1)-bound((p-span+27)/26,0,1);
+    edgeAt=performance.now();
+    const tick=now=>{
+      panFrame=0;
+      if(!sending||!zoom||locked||disposed||!isReady()||!document.hasFocus())return;
+      const {clientX:x,clientY:y}=lastXY;
+      const r=display(),vx=speed(x,viewWidth),vy=speed(y,viewHeight);
+      if((!vx&&!vy)||x<r.left||x>=r.left+r.width||y<r.top||y>=r.top+r.height)return;
+      const dt=bound(now-edgeAt,4,36);edgeAt=now;
+      const distance=dt*1.3;
+      placeView(r.left+vx*distance,r.top+vy*distance,r.width,r.height);
+      const a=display();
+      if(r.left===a.left&&r.top===a.top)return;
+      status.postMessage({commandID,wire:[{kind:'mousemove',
+        x:bound((x-a.left)/Math.max(1,a.width-1),0,1),
+        y:bound((y-a.top)/Math.max(1,a.height-1),0,1)}]});
+      panFrame=requestAnimationFrame(tick)
+    };
+    panFrame=requestAnimationFrame(tick)
+  }
   function report(force=false) {
     const ready = isReady(), now = performance.now();
     if (!ready && sending) release();
@@ -129,7 +215,11 @@
   }
   function coords(f) {
     if (!Number.isFinite(f.x)||!Number.isFinite(f.y)) return lastXY;
-    const r=locked?display():{left:0,top:0,width:innerWidth,height:innerHeight};
+    let r=locked?display():{left:0,top:0,width:innerWidth,height:innerHeight};
+    if(native&&locked){
+      lastLocked={x:f.x,y:f.y};
+      if(zoom)r=revealPoint(f,r)
+    }
     lastXY = {clientX:Math.max(0,Math.min(innerWidth-1,r.left+f.x*Math.max(0,r.width-1))),
               clientY:Math.max(0,Math.min(innerHeight-1,r.top+f.y*Math.max(0,r.height-1)))};
     if (pointer) pointer.style.transform='translate3d('+lastXY.clientX+'px,'+lastXY.clientY+'px,0)';
@@ -234,7 +324,7 @@
     out.push(f)
   }
   function release() {
-    clearKeyboard();
+    stopPan();clearKeyboard();
     if(!sending)return;
     sending=false;
     if(native)status.postMessage({commandID,wire:[{kind:'end'}]});
@@ -273,7 +363,7 @@
     }
     const pending=[];
     function flush(){while(pending.length)status.postMessage({commandID,wire:pending.splice(0,128)})}
-    const area=display();
+    let area=display();
     const clamp=n=>Math.min(1,Math.max(0,n));
     for(const f of frames) {
       if(f.kind==='end'){flush();release();continue}
@@ -286,6 +376,9 @@
       if(!sending||!isReady()){flush();release();break}
       if(Number.isFinite(f.x)&&Number.isFinite(f.y)){
         const {clientX,clientY}=coords(f);
+        if(zoom){
+          if(locked)area=display();else followEdge(f)
+        }
         const x=(clientX-area.left)/Math.max(1,area.width-1),y=(clientY-area.top)/Math.max(1,area.height-1);
         // Test the painted rectangle before normalizing to the last addressable
         // pixel. At fractional scales a valid last row can normalize past 1.
