@@ -67,6 +67,24 @@ enum PhoneWebKit {
             $("keyboard").click(); $("text").value='한글'; $("commit").click();
             document.querySelector('[data-key="Enter"]').click(); begun && $("text").value===""
             ""","tap, secondary click, scroll and Korean composition")
+        try await verify("""
+            $('app').style.cssText='width:568px;height:145px';
+            placeControls();layout();
+            const touchable=id=>{
+              const node=$(id),r=node.getBoundingClientRect();
+              return r.left>=0 && r.right<=568 && r.top>=0 && r.bottom<=145 && r.height>=38 &&
+                node.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))
+            };
+            stage.clientWidth>300 && stage.clientHeight>60 && touchable('text') && touchable('keyboard')
+            ""","compact controls leave room for remote screen and keyboard")
+        try await verify("""
+            $('app').style.cssText='width:390px;height:230px';
+            placeControls();layout();
+            ['keyboard','leave','text','commit'].every(id=>{
+              const node=$(id),r=node.getBoundingClientRect();
+              return r.bottom<=230 && node.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))
+            })
+            ""","all primary buttons can be pressed above the software keyboard")
         try await Task.sleep(nanoseconds:180_000_000)
         try await verify("""
           $("leave").click(); !socket && !context && !ready && canvas.width===1 && $("remote").hidden

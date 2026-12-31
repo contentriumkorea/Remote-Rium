@@ -63,15 +63,39 @@ h1{font-size:clamp(22px,6.6vw,31px);line-height:1.26;letter-spacing:-.04em;margi
  header{padding:9px 19px}#landing{display:grid;grid-template-columns:135px 1fr;gap:8px 12px;max-width:590px;width:100%;text-align:left;padding:10px 20px}
  #emblem{grid-area:1/1/6/2;margin:0}#message,h1,#tip{margin:0}h1{font-size:22px}#privacy{margin:8px 15px;font-size:11px}
  #connect{height:44px}#tip{font-size:12px}#message{font-size:13px;max-width:none}
- #remote{display:grid;grid-template-rows:minmax(0,1fr) auto auto;grid-template-columns:minmax(0,1fr) 82px}
- #stage{grid-column:1;grid-row:1}#topbar{grid-column:2;grid-row:1;align-self:start;padding:5px}
- #topbar span{display:none}#topbar{flex-direction:column;gap:4px}#leave,#pointMode{width:100%;margin:0;padding:4px;min-height:32px}
- #tools{flex-direction:column;grid-column:2;grid-row:1;gap:6px;align-self:end;padding:6px}
- #tools button{flex:auto;width:70px;min-height:42px;font-size:12px;padding:0 4px}#tools svg{display:none}
- #keys{grid-row:2;grid-column:1/-1;padding:4px 8px 0}#keys button{min-height:35px}
- #composer{grid-row:3;grid-column:1/-1;padding:4px 8px}
 }
-@media(max-height:260px){#keys{display:none}#tools{flex-direction:row;flex-wrap:wrap}#tools button{min-height:30px}#right,#fit{display:none}}
+/* The software keyboard can shrink the visible area without changing media
+   queries. Use the available app area after safe insets for the live controls.
+   No two buttons share a grid cell, including during a change of orientation. */
+#app{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+#remote.rail{display:grid;grid-template-columns:minmax(0,1fr) 84px;grid-template-rows:auto minmax(0,1fr) auto auto}
+.rail #stage{grid-row:1/3;grid-column:1}
+.rail #topbar,.rail #tools{min-height:0;flex-direction:column;gap:6px;align-items:center;justify-content:flex-start;padding:6px}
+.rail #topbar{grid-row:1;grid-column:2}
+.rail #topbar span,.rail #tools svg{display:none}
+.rail #tools{grid-row:2;grid-column:2;align-self:end;max-height:100%;overflow:auto}
+.rail #leave,.rail #pointMode,.rail #tools button{flex:none;width:100%;margin:0;padding:0 2px;min-height:42px;border-radius:12px;font-size:12px}
+.rail #keys,.rail #composer{grid-column:1/-1;padding:4px 8px}
+.rail #text:focus-visible{outline-offset:-2px;outline-width:2px}
+.rail #keys{grid-row:3;padding-bottom:0}
+.rail #keys button{min-height:40px}
+.rail #composer{grid-row:4}
+.rail #composer input{height:44px}
+#remote.rail.split{grid-template-columns:80px minmax(0,1fr) 80px;grid-template-rows:minmax(0,1fr) auto auto}
+.rail.split #stage{grid-column:2;grid-row:1}
+.rail.split #topbar,.rail.split #tools{grid-row:1;align-self:center;gap:4px;padding:4px}
+.rail.split #topbar{grid-column:3}
+.rail.split #tools{grid-column:1}
+.rail.split #keys{grid-row:2}
+.rail.split #composer{grid-row:3}
+.rail.split #pointMode,.rail.split #leave,.rail.split #tools button{min-height:40px}
+#remote.compact #keys,.rail.limited #right,.rail.limited #fit,.rail.tiny #full,.rail.tiny #pointMode{display:none}
+.rail.compact #hint{bottom:4px;font-size:11px;padding:4px 9px}
+.rail.tiny #hint{display:none}
+#remote.compact #composer{gap:5px;padding:5px 7px 7px}
+#remote.compact #composer button{padding:0 9px}
+#remote.compact #composer input{min-width:0;height:44px}
+#keys,#tools,#composer,#topbar{flex-shrink:0}
 </style>
 </head>
 <body data-entry="##ENTRY##">
@@ -122,6 +146,7 @@ h1{font-size:clamp(22px,6.6vw,31px);line-height:1.26;letter-spacing:-.04em;margi
 const $=id=>document.getElementById(id),stage=$('stage'),canvas=$('screen'),paint=canvas.getContext('2d',{alpha:false});
 const encoder=new TextEncoder(), clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
 let socket=null,ready=false,active=false,begun=false,watchdog,hintTimer,context=null,nextSound=0,early=null;
+let areaWidth=0,areaHeight=0,focusZoom=false;
 let scale=1,panX=0,panY=0,shown={x:0,y:0,w:1,h:1},lastPoint={x:.5,y:.5},immersive=false;
 const kind={denied:4,busy:5,unavailable:6,accepted:7,picture:8,input:9,ack:10,idle:11,close:12,audio:13};
 function send(code,data){
@@ -157,6 +182,7 @@ function end(reason){
   if(context){try{context.close().catch(()=>{})}catch{} context=null}
   nextSound=0;early=null;
   $('text').value='';$('text').blur();showKeys(false);
+  areaWidth=areaHeight=0;focusZoom=false;
   rrStop(canvas);negotiated=false;canvas.width=canvas.height=1;previousTap=null;showCursor=false;cursor();
   $('home').hidden=false;$('remote').hidden=true;$('connect').disabled=false;
   standby(reason);
@@ -214,8 +240,23 @@ function audio(bytes){
 function layout(){
   if(!ready)return;
   const w=stage.clientWidth,h=stage.clientHeight;if(!w||!h)return;
+  const resized=w!==areaWidth||h!==areaHeight;
+  if(resized&&areaWidth){
+    // A finger in the old coordinate system must not finish a new click.
+    cancelTouch();previousTap=null
+  }
   const fit=Math.min(w/canvas.width,h/canvas.height)*scale;
   const dw=canvas.width*fit,dh=canvas.height*fit;
+  if(scale>1&&(resized||focusZoom)){
+    // Retain the same part of the display. In cursor mode keep the hot spot
+    // visible even when the keyboard covers the previous edge of the screen.
+    if(pad&&showCursor){
+      panX=(.5-lastPoint.x)*dw;panY=(.5-lastPoint.y)*dh
+    }else if(resized&&shown.w>1&&shown.h>1){
+      panX*=dw/shown.w;panY*=dh/shown.h
+    }
+  }
+  areaWidth=w;areaHeight=h;focusZoom=false;
   const maxX=Math.max(0,(dw-w)/2),maxY=Math.max(0,(dh-h)/2);
   panX=clamp(panX,-maxX,maxX);panY=clamp(panY,-maxY,maxY);
   shown={x:(w-dw)/2+panX,y:(h-dh)/2+panY,w:dw,h:dh};
@@ -232,7 +273,7 @@ async function draw(ws,bytes){
   }
   if(!ready){
     ready=true;scale=1;panX=panY=0;lastPoint={x:.5,y:.5};showCursor=pad;
-    $('home').hidden=true;$('remote').hidden=false;
+    $('home').hidden=true;$('remote').hidden=false;placeControls();
     hint(pad?'한 손가락으로 이동 · 두 손가락 탭으로 우클릭':'누른 곳을 클릭 · 길게 눌러 드래그');
     if(early&&context?.state==='running'){const latest=early;early=null;audio(latest.bytes)}
   }
@@ -480,6 +521,7 @@ function key(code){events({kind:'keydown',code},{kind:'keyup',code})}
 function showKeys(open){
   $('keyboard').setAttribute('aria-pressed',String(open));
   $('composer').hidden=$('keys').hidden=!open;
+  placeControls();
   if(open)$('text').focus({preventScroll:true});else $('text').blur();
   layout()
 }
@@ -501,7 +543,7 @@ $('commit').onpointerdown=e=>e.preventDefault();
 $('commit').onclick=commit;
 $('keyboard').onclick=()=>showKeys($('composer').hidden);
 $('right').onclick=()=>{stopGlide();tap(lastPoint,2)};
-$('fit').onclick=()=>{stopGlide();scale=scale>1?1:2;panX=panY=0;layout()};
+$('fit').onclick=()=>{cancelTouch();scale=scale>1?1:2;panX=panY=0;focusZoom=true;layout()};
 $('connect').onclick=()=>socket||pendingEntry?end('연결을 취소했습니다.'):connect();
 $('leave').onclick=()=>end('연결을 종료했습니다.');
 $('full').onclick=async()=>{
@@ -545,16 +587,32 @@ document.addEventListener('visibilitychange',()=>{
   else if(!document.hidden)enter()
 });
 window.addEventListener('pagehide',()=>{if(socket||pendingEntry)end('연결을 종료했습니다.')});
+function placeControls(){
+  const remote=$('remote'),app=$('app'),s=getComputedStyle(app);
+  const width=app.clientWidth-parseFloat(s.paddingLeft)-parseFloat(s.paddingRight);
+  const height=app.clientHeight-parseFloat(s.paddingTop)-parseFloat(s.paddingBottom);
+  const typing=!$('composer').hidden;
+  const rail=height<620&&((width>=440&&width>height)||height<230);
+  const compact=typing&&height<(rail?285:340);
+  const available=height-(typing?(compact?56:96):0);
+  const pick=(name,set)=>remote.classList.toggle(name,set);
+  pick('rail',rail);pick('split',rail&&available<310);
+  pick('compact',compact);pick('limited',rail&&available<188);
+  pick('tiny',rail&&available<96)
+}
 const viewport=()=>{
   // Track the visible area when the iOS keyboard covers the layout viewport.
   const view=window.visualViewport;
   if(view&&Math.abs(view.scale-1)<.01){$('app').style.height=view.height+'px';$('app').style.top=view.offsetTop+'px'}
-  layout()
+  placeControls();layout()
 };
 window.visualViewport?.addEventListener('resize',viewport);
 window.visualViewport?.addEventListener('scroll',viewport);
 window.addEventListener('resize',viewport);
-if(window.ResizeObserver)new ResizeObserver(layout).observe(stage);
+if(window.ResizeObserver){
+  new ResizeObserver(layout).observe(stage);
+  new ResizeObserver(placeControls).observe($('app'))
+}
 viewport();
 </script>
 </body>

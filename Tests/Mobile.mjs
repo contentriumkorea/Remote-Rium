@@ -166,14 +166,52 @@ async function mobile(label,exe,args){
     await click('#fit');await waitFor('scale>1');
     check(await js('scale===2 && $("fit").textContent==="맞춤"'),label+' local zoom without a host command');
     await click('#fit');
-    await screen(390,844);
+    await clear();
+    // Changing viewport size while holding must end a drag only once.
+    await touch('touchStart',[0,0]);await hold(540);
+    await waitFor('single?.down');
+    await screen(390,844);await touch('touchEnd');
+    check(await js('ops.filter(o=>o.kind==="mouseup").length===1&&!single&&!touches.size&&!edgeMotion'),label+' rotation safely ends an active drag');
+    await clear();
+    await js('follow({x:.9375,y:.16});true');
+    await click('#fit');await waitFor('scale===2');
+    const inView='(()=>{const r=stage.getBoundingClientRect(),p=$("pointer").getBoundingClientRect();return p.width>0&&p.left>=r.left-1&&p.left<r.right&&p.top>=r.top-1&&p.top<r.bottom&&lastPoint.x===.9375&&lastPoint.y===.16})()';
+    check(await js(inView+'&&!ops.length'),label+' zoom button keeps off-center cursor and sends no input');
     await click('#keyboard');
     await waitFor('!$("composer").hidden');
     await send('Input.insertText',{text:'안녕 Remote Rium'});
     await click('#commit');await click('[data-key="Enter"]');
     await waitFor('$("text").value===""');
     check(await js('begun && !$("keys").hidden && $("composer").getBoundingClientRect().right<=innerWidth'),label+' committed Korean text and editing keys');
+    const controls=`(()=>{
+      const rect=stage.getBoundingClientRect(),limit=$('app').getBoundingClientRect();
+      const targets=[...document.querySelectorAll('#remote button,#remote input')].filter(b=>b.getClientRects().length);
+      const good=targets.every(b=>{
+        const r=b.getBoundingClientRect(),hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+        const overlap=t=>r.left<t.right-.5&&t.left<r.right-.5&&r.top<t.bottom-.5&&t.top<r.bottom-.5;
+        return b.contains(hit)&&r.height>=34&&r.width>=32&&r.left>=limit.left-1&&r.right<=limit.right+1&&
+          r.top>=limit.top-1&&r.bottom<=limit.bottom+1&&!overlap(rect)&&
+          targets.every(t=>t===b||!overlap(t.getBoundingClientRect()))
+      });
+      return good&&rect.width>=Math.min(260,limit.width*.48)&&rect.height>=55&&
+        ['leave','keyboard','text','commit'].every(id=>targets.includes($(id)))
+    })()`;
+    await clear();await send('Input.insertText',{text:'가로로 돌리기'});
+    for(const [width,height] of [[320,568],[390,290],[844,430],[844,340],[740,290],[640,245],[760,182],[568,145]]){
+      await screen(width,height);
+      check(await js(controls+'&&'+inView+'&&$("text").value==="가로로 돌리기"&&!ops.length'),
+        label+' keyboard, exit, draft and zoomed pointer stay reachable '+width+'x'+height)
+    }
+    await screen(844,390);
+    // In Safari the visual viewport can shrink while the CSS viewport stays unchanged.
+    await js('$("app").style.height="164px";$("app").style.padding="0 28px 14px";placeControls();layout();true');
+    check(await js(controls+'&&'+inView+'&&!ops.length'),label+' live controls respect a shorter viewport and safe insets');
+    await js('$("app").style.padding="";$("text").value="";viewport();true');
+    await screen(390,844);await click('#fit');await waitFor('scale===1');
+    await js('$("text").focus();true');
     if(label==='Mac')await snapshot('mobile-keyboard');
+    await screen(740,290);
+    if(label==='Mac')await snapshot('mobile-landscape');
     await click('#leave');
     await waitFor('!socket&&!ready&&$("remote").hidden');
     check(await js('!context && canvas.width===1 && $("text").value==="" && errors.length===0'),label+' mobile disconnect releases canvas, audio and typed text');
