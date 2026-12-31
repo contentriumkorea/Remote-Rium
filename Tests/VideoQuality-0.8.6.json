@@ -4,6 +4,16 @@
   "firstNativeBytes": 2746987,
   "height": 2160,
   "losslessRefreshBytes": 583048,
+  "mixed": {
+    "finalRGBError": 0,
+    "initialRGBError": 2.30445556640625,
+    "largestBytes": 28492,
+    "leftPaneExact": true,
+    "refreshBytes": 748792,
+    "source": "4K typography with deterministic noise on the right half",
+    "textPixels": 4147200,
+    "tiles": 32
+  },
   "motion": [
     {
       "bytes": 1629700,
@@ -12,7 +22,7 @@
       "firstBytes": 696452,
       "frames": 32,
       "mode": "avc",
-      "seconds": 0.9817232916830108,
+      "seconds": 0.9742261666688137,
       "source": "synthetic 4K typography translated 8 pixels per step"
     },
     {
@@ -22,7 +32,7 @@
       "firstBytes": 771516,
       "frames": 32,
       "mode": "both",
-      "seconds": 0.5584599583235104,
+      "seconds": 0.5558383333263919,
       "source": "synthetic 4K typography translated 8 pixels per step"
     }
   ],

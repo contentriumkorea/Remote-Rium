@@ -122,6 +122,14 @@ Assert(Core.rr_video_step(ref vs,3840,2160,whole,10,0,out var vp)==1 && vp.Mode=
        Core.rr_video_step(ref vs,3840,2160,whole,70,0,out vp)==1 && vp.Mode==5 &&
        Core.rr_video_step(ref vs,3840,2160,0,300,0,out vp)==1 && vp.Mode==1 && vp.Width==3840,
        "Windows uses video only during sustained motion and refreshes on idle");
+Assert(Core.rr_video_step(ref vs,3840,2160,0,410,0,out vp)==1 && vp.Mode==3 &&
+       Core.rr_video_polish(ref vs,in vp,262145)==0 && vs.Part==1 &&
+       Core.rr_video_step(ref vs,3840,2160,0,455,0,out vp)==1 && vp.Mode==3 && vp.X==0 && vp.Width==960 &&
+       Core.rr_video_polish(ref vs,in vp,65536)==1 &&
+       Core.rr_video_step(ref vs,3840,2160,0,500,0,out vp)==1 && vp.X==960 &&
+       Core.rr_video_polish(ref vs,in vp,65537)==0 &&
+       Core.rr_video_step(ref vs,3840,2160,whole,520,0,out vp)==1 && vs.Part==0,
+       "Windows shares the bounded split plan with Rust and drops queued tiles on motion");
 var defaults = new InstallPreferences(true,true);
 foreach (var receive in new[] { false, true })
 foreach (var login in new[] { false, true })

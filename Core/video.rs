@@ -74,7 +74,7 @@ pub unsafe extern "C" fn rr_changed(source:*const u8, bytes:u32, pitch:u32, w:u3
 #[derive(Default)]
 pub struct VideoState {
     width:u32, height:u32, movement:u32, refined_at:u32, next_row:u32,
-    preview:u32, throttled:u32, slow_at:u32, codec:u32, burst:u32,
+    preview:u32, throttled:u32, slow_at:u32, codec:u32, burst:u32, part:u32,
 }
 #[repr(C)]
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
@@ -107,7 +107,7 @@ fn schedule(s:&mut VideoState,w:u32,h:u32,dirty:u64,now:u32,delay:u32) -> Option
         if dx==0 || dy==0 || x+dx>w || y+dy>h {return None;}
         let area=dx*dy;
         if s.preview!=0 && age>=210 && area<=MAX_PATCH {
-            s.preview=0; s.next_row=0; s.refined_at=now;
+            s.preview=0; s.next_row=0; s.part=0; s.refined_at=now;
             return Some(full);
         }
         let moving=area>196_608 || (s.preview==2 && area>65_536 && age<210);
@@ -118,14 +118,14 @@ fn schedule(s:&mut VideoState,w:u32,h:u32,dirty:u64,now:u32,delay:u32) -> Option
                 s.burst!=0 && age<260;
             s.burst=1;
             if video {
-                s.movement=now; s.next_row=0; s.preview=2;
+                s.movement=now; s.next_row=0; s.part=0; s.preview=2;
                 return Some(VideoPlan{mode:MOTION,..full});
             }
         }
         if area<=196_608 {
             return Some(VideoPlan{x,y,width:dx,height:dy,mode:EXACT});
         }
-        s.movement=now; s.next_row=0;
+        s.movement=now; s.next_row=0; s.part=0;
         if area*4>=w*h*3 && s.throttled!=0 && age<1300 && rr_capture_size(w,h)!=((w<<16)|h) {
             s.preview=1;
             return Some(VideoPlan{mode:PREVIEW,..full});
@@ -137,15 +137,30 @@ fn schedule(s:&mut VideoState,w:u32,h:u32,dirty:u64,now:u32,delay:u32) -> Option
         return Some(VideoPlan{x,y,width:dx,height:dy,mode:JPEG});
     }
     if age>=210 && s.preview!=0 {
-        s.preview=0; s.next_row=0; s.refined_at=now;
+        s.preview=0; s.next_row=0; s.part=0; s.refined_at=now;
         return Some(full);
     }
-    if age>=280 && s.next_row<h && now.wrapping_sub(s.refined_at)>=if s.throttled!=0 {130} else {40} {
-        // Stable text and thin coloured lines regain exact pixels a band at a time.
-        let top=s.next_row;
-        let rows=(MAX_PATCH/w).min(h-top);
-        s.next_row+=rows; s.refined_at=now;
-        return Some(VideoPlan{x:0,y:top,width:w,height:rows,mode:POLISH});
+    let interval=match (s.throttled!=0,s.part!=0) {
+        (false,false)=>40, (true,false)=>130,
+        (false,true)=>14, (true,true)=>44,
+    };
+    if age>=280 && s.next_row<h && now.wrapping_sub(s.refined_at)>=interval {
+        // Always recrop the latest surface. Motion or a resize clears pending
+        // work, and a small cursor update can take priority without losing it.
+        let y=s.next_row;
+        let height=(MAX_PATCH/w).min(h-y);
+        let (x,width)=if (1..=PARTS).contains(&s.part) {
+            let left=w*(s.part-1)/PARTS;
+            let right=w*s.part/PARTS;
+            s.part=if s.part==PARTS {0} else {s.part+1};
+            (left,right-left)
+        } else {
+            s.part=0;
+            (0,w)
+        };
+        if s.part==0 { s.next_row+=height; }
+        s.refined_at=now;
+        return Some(VideoPlan{x,y,width,height,mode:POLISH});
     }
     Some(VideoPlan::default())
 }
@@ -157,6 +172,34 @@ pub unsafe extern "C" fn rr_video_step(state:*mut VideoState,w:u32,h:u32,dirty:u
     let Some(next)=schedule(unsafe{&mut *state},w,h,dirty,now,delay) else {return 0;};
     unsafe {plan.write(next)};
     1
+}
+
+const BAND_BYTES:u32=256*1024;
+const PARTS:u32=4;
+
+// A dense photo or video beside an editor can make a whole PNG band too
+// large. Give each quarter one chance using a share of the original budget.
+// The caller reports synchronously on the single capture worker. Neither
+// platform holds a stale tile or submits an unbounded retry queue.
+fn polish(s:&mut VideoState,p:VideoPlan,size:u32) -> bool {
+    if p.mode!=POLISH || !valid(s.width,s.height) || p.width==0 || p.height==0 ||
+       p.x.saturating_add(p.width)>s.width || p.y.saturating_add(p.height)>s.height ||
+       p.width*p.height>MAX_PATCH {return false;}
+    if p.width<s.width {return (1..=BAND_BYTES/PARTS).contains(&size);}
+    if s.part!=0 || p.y+p.height!=s.next_row {return false;}
+    if (1..=BAND_BYTES).contains(&size) {return true;}
+    if s.width>=PARTS*64 {
+        s.next_row=p.y;
+        s.part=1;
+    }
+    false
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rr_video_polish(state:*mut VideoState,plan:*const VideoPlan,size:u32)->u32 {
+    if state.is_null() || plan.is_null() {return 0;}
+    let p=unsafe{plan.read()};
+    polish(unsafe{&mut *state},p,size) as u32
 }
 
 // Check the bounded true-colour PNG subset emitted by Core Image and GDI+.
@@ -307,6 +350,78 @@ mod tests {
             assert_eq!(y,h);
             assert_eq!(schedule(&mut s,w,h,0,t,0).unwrap().mode,0);
         }
+    }
+
+    #[test]
+    fn oversize_strips_split_once_and_preserve_odd_edges() {
+        for (w,h) in [(3840,2160),(4095,2159),(1199,2501),(320,180)] {
+            let mut s=VideoState::default();
+            let mut t=u32::MAX-300;
+            schedule(&mut s,w,h,0,t,0).unwrap();
+            let mut top=0;
+            while top<h {
+                t=t.wrapping_add(300);
+                let whole=schedule(&mut s,w,h,0,t,0).unwrap();
+                assert_eq!((whole.x,whole.y,whole.width,whole.mode),(0,top,w,POLISH));
+                assert!(!polish(&mut s,whole,BAND_BYTES+1));
+                let mut left=0;
+                let mut sum=0;
+                for column in 0..PARTS {
+                    t=t.wrapping_add(14);
+                    let p=schedule(&mut s,w,h,0,t,0).unwrap();
+                    assert_eq!((p.x,p.y,p.height,p.mode),(left,top,whole.height,POLISH));
+                    assert!(p.width>0);
+                    left+=p.width;
+                    let bytes=BAND_BYTES/PARTS+column%2;
+                    if polish(&mut s,p,bytes) {sum+=bytes;}
+                }
+                assert_eq!(left,w);
+                assert_eq!(sum,BAND_BYTES/2);
+                assert_eq!(s.part,0);
+                top+=whole.height;
+            }
+            assert_eq!(top,h);
+            assert_eq!(schedule(&mut s,w,h,0,t.wrapping_add(600),0).unwrap().mode,0);
+        }
+    }
+
+    #[test]
+    fn mixed_refresh_yields_to_pointer_motion_and_resize() {
+        let mut s=VideoState::default();
+        let step=|s:&mut VideoState,d,t,l| schedule(s,3840,2160,d,t,l).unwrap();
+        assert_eq!(step(&mut s,0,1,0).mode,JPEG);
+        let p=step(&mut s,0,350,100);
+        assert!(!polish(&mut s,p,0));
+        assert_eq!(step(&mut s,0,393,0).mode,0);
+        let cursor=step(&mut s,rect(21,18,32,32),394,0);
+        assert_eq!(cursor.mode,EXACT);
+        assert_eq!(s.part,1);
+        let part=step(&mut s,0,395,0);
+        assert!(polish(&mut s,part,100));
+        assert_eq!(s.part,2);
+        assert!(step(&mut s,rect(0,0,3840,2160),401,0).mode!=POLISH);
+        assert_eq!(s.part,0);
+        assert_eq!(step(&mut s,0,620,0).mode,JPEG);
+        let stripe=step(&mut s,0,760,0);
+        assert!(!polish(&mut s,stripe,800000));
+        assert_eq!(s.part,1);
+        assert_eq!(schedule(&mut s,1200,2000,0,761,0).unwrap().mode,JPEG);
+        assert_eq!((s.next_row,s.part),(0,0));
+        assert!(!polish(&mut s,stripe,800000));
+        assert_eq!(s.part,0);
+        assert_eq!(unsafe{rr_video_polish(&mut s,core::ptr::null(),1)},0);
+    }
+
+    #[test]
+    fn whole_strip_that_fits_is_never_duplicated() {
+        let mut s=VideoState::default();
+        schedule(&mut s,3840,2160,0,0,0).unwrap();
+        let p=schedule(&mut s,3840,2160,0,289,0).unwrap();
+        assert!(polish(&mut s,p,BAND_BYTES));
+        let q=schedule(&mut s,3840,2160,0,340,0).unwrap();
+        assert_eq!((q.y,q.width),(p.height,p.width));
+        assert!(!polish(&mut s,p,BAND_BYTES+1));
+        assert_eq!(s.part,0);
     }
 
     #[test]

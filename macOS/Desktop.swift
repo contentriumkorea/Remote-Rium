@@ -263,9 +263,10 @@ final class MacDesktop: NSObject, SharedDesktop, SCStreamOutput, SCStreamDelegat
             segment=image.cropped(to:rect).transformed(by:CGAffineTransform(translationX:-rect.minX,y:-rect.minY))
         }
         if plan.mode==2 || plan.mode==3 {
-            let limit=plan.mode==2 ? 512*1024 : 256*1024
-            if let png=context.pngRepresentation(of:segment,format:.RGBA8,colorSpace:color),
-               png.count<=limit,
+            let png=context.pngRepresentation(of:segment,format:.RGBA8,colorSpace:color)
+            let bytes=UInt32(clamping:png?.count ?? 0)
+            let send = plan.mode == 3 ? rr_video_polish(&state,&plan,bytes) == 1 : bytes <= 512*1024
+            if send, let png,
                let frame=Self.packet(png,canvas:(w,h),part:plan,codec:2,preview:false) { return frame }
             if plan.mode==3 { return nil }
         }

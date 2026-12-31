@@ -90,6 +90,55 @@ extension Interop {
         let native=CIImage(data:full.dropFirst(18))!
         let firstError=meanError(expected,pixels(native,sample))
         check(firstError<before,"Native-resolution moving image preserves more fine text and colour detail than the QHD baseline")
+        // The left half retains the reference text. The right half simulates a
+        // high-entropy image editor pane. No user screen or external photos.
+        let mixed=try scene(0)
+        guard CVPixelBufferLockBaseAddress(mixed,[])==kCVReturnSuccess,
+              let base=CVPixelBufferGetBaseAddress(mixed) else { throw WireFailure.transport }
+        var seed:UInt32=315
+        for y in 0..<ch {
+            let row=base.advanced(by:y*CVPixelBufferGetBytesPerRow(mixed)).assumingMemoryBound(to:UInt32.self)
+            for x in cw/2..<cw {
+                seed=seed &* 1664525 &+ 1013904223
+                row[x]=0xff000000 | (seed >> 8)
+            }
+        }
+        CVPixelBufferUnlockBaseAddress(mixed,[])
+        let mixedHost=MacDesktop()
+        mixedHost.video?.enable()
+        guard let startMixed=try mixedHost.nextFrame(mixed,now:1050),valid(startMixed),
+              var composite=CIImage(data:startMixed.dropFirst(18)) else {throw WireFailure.transport}
+        let mixedInitial=meanError(expected,pixels(composite,sample))
+        let firstMixed=composite
+        var mixedBytes=0,mixedTiles=0,mixedPixels=0,largest=0
+        for n in 0..<100 {
+            if let packet=try mixedHost.nextFrame(nil,now:UInt32(1400+50*n)){
+                guard valid(packet),packet[16]==2,let patch=CIImage(data:packet.dropFirst(18)) else {throw WireFailure.transport}
+                let x=word(packet,8),y=word(packet,10),w=word(packet,12),h=word(packet,14)
+                mixedPixels+=max(0,min(x+w,cw/2)-x)*h
+                mixedTiles+=1;mixedBytes+=packet.count;largest=max(largest,packet.count)
+                let pos=CGAffineTransform(translationX:CGFloat(x),y:CGFloat(ch-y-h))
+                composite=patch.transformed(by:pos).composited(over:composite)
+            }
+        }
+        let mixedFinal=meanError(expected,pixels(composite,sample))
+        check(mixedPixels==cw/2*ch && mixedFinal<0.01 && mixedInitial>mixedFinal,
+              "Mixed 4K desktop restores all text-side pixels beside a high-entropy image")
+        check(mixedBytes>0 && mixedBytes<=16*256*1024+mixedTiles*18 && largest<=256*1024+18 &&
+              mixedTiles<=64,"Idle mixed tiles stay within the original byte budget")
+        let finished=try mixedHost.nextFrame(nil,now:6700)
+        check(finished==nil,"Mixed idle tiles stop without a later capture")
+        let leftSide=CGRect(x:0,y:0,width:cw/2,height:ch)
+        let mixedMatch=pixels(composite,leftSide)==pixels(raw,leftSide)
+        check(mixedMatch,"Every RGBA byte in the restored 1920 by 2160 left pane matches the source")
+        for (name,image) in [("mixed-first",firstMixed),("mixed-restored",composite)] {
+            try context.writePNGRepresentation(of:image.cropped(to:sample),to:dir.appendingPathComponent(name+".png"),
+                                               format:.RGBA8,colorSpace:rgb)
+        }
+        let mixedStats:[String:Any]=["initialRGBError":mixedInitial,"finalRGBError":mixedFinal,"leftPaneExact":mixedMatch,
+            "textPixels":mixedPixels,"refreshBytes":mixedBytes,"tiles":mixedTiles,"largestBytes":largest,
+            "source":"4K typography with deterministic noise on the right half"]
+
         var output=native
         var rows=0,polishBytes=0
         for n in 0..<22 {
@@ -167,7 +216,7 @@ extension Interop {
             check(fallback[16]==1 && fallback[17]==0 && demo.video?.negotiate(option)==false,
                   "Viewer decoder fallback repaints even if capture is idle "+mode)
         }
-        let stats:[String:Any]=["motion":videoResults,"baselineRGBError":before,"nativeRGBError":firstError,"settledRGBError":after,
+        let stats:[String:Any]=["mixed":mixedStats,"motion":videoResults,"baselineRGBError":before,"nativeRGBError":firstError,"settledRGBError":after,
             "baselineBytes":old.count,"firstNativeBytes":full.count,"losslessRefreshBytes":polishBytes,
             "pointerBytes":patch.count,"refinedRows":rows,"width":cw,"height":ch,"samplePixels":Int(sample.width*sample.height)]
         try JSONSerialization.data(withJSONObject:stats,options:[.prettyPrinted,.sortedKeys])

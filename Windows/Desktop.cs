@@ -143,7 +143,9 @@ internal sealed class WindowsDesktop(Client owner) : ISharedDesktop
         {
             jpg.SetLength(0);
             source.Save(jpg,ImageFormat.Png);
-            if (jpg.Length <= (plan.Mode==2 ? 512*1024 : 256*1024))
+            bool send = plan.Mode==3 ? Core.rr_video_polish(ref state,in plan,checked((uint)jpg.Length))==1
+                                     : jpg.Length<=512*1024;
+            if (send)
             {
                 var png=Core.VideoPacket(jpg.GetBuffer().AsSpan(0,(int)jpg.Length),width,height,plan,2);
                 if (png!=null) return png;

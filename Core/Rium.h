@@ -37,12 +37,15 @@ uint64_t rr_changed(const uint8_t *source, uint32_t bytes, uint32_t pitch, uint3
 typedef struct {
     uint32_t width, height, movement, refined_at, next_row, preview, throttled, slow_at;
     uint32_t codec, burst; /* codec 3 AVC, 4 HEVC. Set by the negotiated capture adapter. */
+    uint32_t part; /* zero or the next subdivision of an oversized idle band */
 } RRVideoState;
 typedef struct {
     /* mode = 0 idle, 1 JPEG, 2 prefer PNG, 3 idle PNG, 4 preview, 5 full video */
     uint32_t x, y, width, height, mode;
 } RRVideoPlan;
 uint32_t rr_video_step(RRVideoState *state, uint32_t w, uint32_t h, uint64_t dirty, uint32_t now, uint32_t delay, RRVideoPlan *plan);
+/* Report the encoded length of mode 3 immediately after encoding. Return 1 to send. */
+uint32_t rr_video_polish(RRVideoState *state, const RRVideoPlan *plan, uint32_t size);
 uint32_t rr_hostname(const char *bytes, uint32_t length);
 uint32_t rr_device(const char *os, uint32_t length, uint32_t flags);
 uint32_t rr_win_key(uint32_t vk, uint32_t scan, uint32_t extended);
