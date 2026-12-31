@@ -23,7 +23,8 @@ internal sealed class WindowsPointer(Action<NativeInput> post, Func<ushort, usho
     int left, int top, int width, int height, int virtualWidth, int virtualHeight,
     Func<bool>? prepareKorean = null)
 {
-    private double wheelX, wheelY, pinch;
+    private double wheelX, wheelY;
+    private Core.Pinch pinch;
     private bool function;
     // Fn has no VK of its own in Windows. Resolve standard Mac Fn navigation
     // on the initial press and use the same destination for repeat and release.
@@ -138,7 +139,8 @@ internal sealed class WindowsPointer(Action<NativeInput> post, Func<ushort, usho
     internal void Perform(JsonElement e)
     {
         string kind = e.Text("kind");
-        if (kind == "end") { function = false; heldKeys.Clear(); wheelX = wheelY = pinch = 0; return; }
+        if (kind == "end") { function = false; heldKeys.Clear(); wheelX = wheelY = 0; pinch = default; return; }
+        if (kind is "gesturestart" or "gestureend") { pinch = default; return; }
         if (kind == "text")
         {
             // KEYEVENTF_UNICODE takes one UTF-16 code unit per event, including surrogates.
@@ -178,6 +180,15 @@ internal sealed class WindowsPointer(Action<NativeInput> post, Func<ushort, usho
             if (down || !heldKeys.ContainsValue(dest)) Keyboard(dest, down);
             return;
         }
+        int steps = 0;
+        if (kind == "gesturechange" || e.Flag("pinch"))
+        {
+            double delta = kind == "gesturechange" ? e.Number("amount") : -e.Number("dy") / 120.0;
+            if (!double.IsFinite(delta) || Math.Abs(delta)>=140) return;
+            steps = Core.rr_pinch_step(ref pinch,kind=="gesturechange"?1u:2u,
+                (int)Math.Round(delta*1_000_000,MidpointRounding.AwayFromZero),unchecked((uint)Environment.TickCount64));
+            if (steps==0) return;
+        }
         int x = (int)Math.Round(65535.0 * (left + e.Number("x") * (width - 1)) / Math.Max(1, virtualWidth - 1));
         int y = (int)Math.Round(65535.0 * (top + e.Number("y") * (height - 1)) / Math.Max(1, virtualHeight - 1));
         Mouse(0xc001, 0, x, y); // absolute virtual desktop, including displays with negative origins
@@ -189,18 +200,16 @@ internal sealed class WindowsPointer(Action<NativeInput> post, Func<ushort, usho
             if (flags != 0) Mouse(flags, b >= 3 ? b - 2 : 0);
             return;
         }
-        if (kind == "gesturechange" || e.Flag("pinch"))
+        if (steps!=0)
         {
-            pinch += kind == "gesturechange" ? e.Number("amount") : -e.Number("dy") / 120.0;
-            if (Math.Abs(pinch) < .08) return;
-            bool ctrl = kind == "gesturechange" && ((int)e.Number("mods") & 2) != 0;
+            bool ctrl = heldKeys.ContainsKey("ControlLeft") || heldKeys.ContainsKey("ControlRight");
             if (!ctrl) Keyboard("ControlLeft", true);
-            Mouse(0x800, pinch > 0 ? 120 : -120);
+            for(int i=0;i<Math.Abs(steps);i++) Mouse(0x800,steps>0 ? 120 : -120);
             if (!ctrl) Keyboard("ControlLeft", false);
-            pinch = 0;
         }
         else if (kind == "wheel")
         {
+            pinch = default;
             double scale = e.Flag("lines") ? 120d / 32d : 1.2;
             wheelX += e.Number("dx") * scale;
             wheelY -= e.Number("dy") * scale;

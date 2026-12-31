@@ -16,6 +16,13 @@ internal static class Core
     public const uint Show = 1, Computer = 2, Online = 4, Probe = 8, Open = 16, Mouse = 200, None = 255;
     public const uint Repeat = 2, Down = 4;
     [DllImport(Lib)] internal static extern uint rr_version();
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct Pinch
+    {
+        public int Remaining;
+        public uint Source, LastTime;
+    }
+    [DllImport(Lib)] internal static extern int rr_pinch_step(ref Pinch pinch, uint source, int delta, uint now);
     [DllImport(Lib)] internal static extern uint rr_update_delay(uint consecutiveFailures);
     [DllImport(Lib)] internal static extern uint rr_update_percent(uint received, uint expected);
     [DllImport(Lib)] private static extern IntPtr rr_update_channel();
@@ -90,7 +97,7 @@ internal static class Core
     internal static readonly Dictionary<string, uint> Ids = new(StringComparer.Ordinal);
     static Core()
     {
-        if (rr_version() != 9 || rr_words() > 4096 || rr_words() < 2) throw new InvalidOperationException("Rust 구성 요소 버전을 확인하세요.");
+        if (rr_version() != 10 || rr_words() > 4096 || rr_words() < 2) throw new InvalidOperationException("Rust 구성 요소 버전을 확인하세요.");
         for (uint id = 0; id < Mouse; id++)
         {
             string? name = Marshal.PtrToStringUTF8(rr_code(id));

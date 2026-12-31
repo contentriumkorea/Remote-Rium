@@ -321,7 +321,9 @@ final class MacPointer {
     private let language: () -> Void
     // Device bits distinguish a held right modifier from its left counterpart.
     private var sideFlags = UInt(0)
-    private var wheelX = 0.0, wheelY = 0.0, pinch = 0.0
+    private var wheelX = 0.0, wheelY = 0.0
+    private var pinch = RRPinch()
+    private var heldZoomKeys = Set<CGKeyCode>()
     init(bounds: CGRect, language: @escaping () -> Void = {}, post: @escaping (CGEvent) -> Void = { $0.post(tap: .cghidEventTap) }) {
         self.bounds = bounds
         self.language = language
@@ -347,9 +349,11 @@ final class MacPointer {
             sideFlags = 0
             wheelX = 0
             wheelY = 0
-            pinch = 0
+            pinch = RRPinch()
+            heldZoomKeys.removeAll()
             return
         }
+        if kind == "gesturestart" || kind == "gestureend" { pinch = RRPinch(); return }
         let mods = f["mods"] as? Int ?? 0
         var flags = CGEventFlags()
         if mods & 1 != 0 { flags.insert(.maskShift) }
@@ -381,6 +385,9 @@ final class MacPointer {
             }
             guard n < 127 else { return }
             let key = CGKeyCode(n)
+            if key == 24 || key == 27 {
+                if down { heldZoomKeys.insert(key) } else { heldZoomKeys.remove(key) }
+            }
             let e = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: down)
             if Physical.sides[key] != nil || key == 57 { e?.type = .flagsChanged }
             if f["repeat"] as? Bool == true { e?.setIntegerValueField(.keyboardEventAutorepeat, value: 1) }
@@ -390,17 +397,23 @@ final class MacPointer {
         guard let x = f["x"] as? Double, let y = f["y"] as? Double else { return }
         let point = CGPoint(x: bounds.minX + x * (bounds.width - 1), y: bounds.minY + y * (bounds.height - 1))
         if kind == "gesturechange" || f["pinch"] as? Bool == true {
-            pinch += (f["amount"] as? Double) ?? -(f["dy"] as? Double ?? 0) / 120.0
-            if abs(pinch) >= 0.08 {
-                flags.insert(.maskCommand)
-                let key: CGKeyCode = pinch > 0 ? 24 : 27
+            let amount = (f["amount"] as? Double) ?? -(f["dy"] as? Double ?? 0) / 120.0
+            guard amount.isFinite, abs(amount) < 140 else { return }
+            let delta = Int32((amount * 1_000_000).rounded())
+            let now = UInt32(truncatingIfNeeded:UInt64(Wire.now * 1000))
+            let steps = rr_pinch_step(&pinch,kind == "gesturechange" ? 1 : 2,delta,now)
+            let key: CGKeyCode = steps > 0 ? 24 : 27
+            // A synthesized key-up must never release an actual held = or -.
+            guard steps != 0, !heldZoomKeys.contains(key) else { return }
+            flags.insert(.maskCommand)
+            for _ in 0..<Int(abs(steps)) {
                 send(CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: true))
                 send(CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: false))
-                pinch = 0
             }
             return
         }
         if kind == "wheel" {
+            pinch = RRPinch()
             wheelX -= f["dx"] as? Double ?? 0
             wheelY -= f["dy"] as? Double ?? 0
             let h = Int32(wheelX)

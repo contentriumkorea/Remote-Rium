@@ -43,7 +43,39 @@ const DOWN: u32 = 4;
 
 #[unsafe(no_mangle)]
 pub extern "C" fn rr_version() -> u32 {
-    9
+    10
+}
+
+// Pinch magnification, in millionths. Each session owns its own remainder.
+// A physical gesture provides start/end markers. Synthesized wheel pinches
+// have no such phases and go idle after a short gap. No timer sends input.
+#[repr(C)]
+#[derive(Default)]
+pub struct Pinch {
+    remaining: i32,
+    source: u32,
+    last_time: u32,
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rr_pinch_step(p: *mut Pinch, source: u32, delta: i32, now: u32) -> i32 {
+    const STEP: i32 = 80_000;
+    let Some(state) = (unsafe {p.as_mut()}) else { return 0; };
+    if !matches!(source, 1 | 2) {
+        *state = Pinch::default();
+        return 0;
+    }
+    if state.source != source || (source == 2 && now.wrapping_sub(state.last_time) > 220) ||
+       (delta != 0 && state.remaining.signum() != delta.signum()) {
+        state.remaining = 0;
+    }
+    if delta == 0 { return 0; }
+    let bound = if source == 1 {3 * STEP} else {STEP};
+    let total = state.remaining.saturating_add(delta.clamp(-bound, bound));
+    state.source = source;
+    state.last_time = now;
+    state.remaining = total % STEP;
+    (total / STEP).clamp(-3, 3)
 }
 
 // Family codes describe individual device addresses, never advertised subnet routes.

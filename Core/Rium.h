@@ -10,6 +10,9 @@ enum {
   RR_SENT=1, RR_REPEAT=2, RR_DOWN=4
 };
 uint32_t rr_version(void);
+typedef struct { int32_t remaining; uint32_t source, last_time; } RRPinch;
+/* source 0 resets, 1 native pinch, 2 wheel pinch. Delta is a fraction times 1,000,000. */
+int32_t rr_pinch_step(RRPinch *pinch, uint32_t source, int32_t delta, uint32_t now_ms);
 const char *rr_update_channel(void);
 uint32_t rr_update_delay(uint32_t consecutive_failures);
 uint32_t rr_update_percent(uint32_t received, uint32_t expected);

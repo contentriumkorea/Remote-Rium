@@ -267,6 +267,38 @@ Assert(!receiver.Active && native[^1].Key == 91 && native[^1].KeyFlags == 3 && n
 Assert(Enumerable.Range(1, 24).All(n => WindowsPointer.KeyCode("F" + n) == 111 + n) &&
     WindowsPointer.KeyCode("AltRight") == 165 && WindowsPointer.KeyCode("Lang1") == 21 &&
     WindowsPointer.KeyCode("ControlRight") == 163, "Windows F1 to F24, Korean IME and right-side modifiers");
+{
+    var trace = new System.Collections.Generic.List<NativeInput>();
+    var sink = new WindowsPointer(trace.Add,k=>k,0,0,161,100,161,100);
+    var instance = new InputReceiver(sink.Perform);
+    void Emit(params object[] items) => instance.Accept(JsonSerializer.SerializeToUtf8Bytes(items));
+    void Pinch(params double[] values) {
+        Emit(new {kind="gesturestart",x=.3,y=.7});
+        foreach(double amount in values) Emit(new {kind="gesturechange",x=.3,y=.7,amount});
+        Emit(new {kind="gestureend",x=.3,y=.7});
+    }
+    Emit(new {kind="begin"});
+    Pinch(.05); Pinch(.05);
+    Assert(trace.Count==0,"Windows separate sub-threshold pinches produce no cursor or keyboard events");
+    Pinch(.05,.03,.17,-.08);
+    Assert(trace.Where(e=>e.MouseFlags==0x800).Select(e=>unchecked((int)e.Data)).SequenceEqual(new[]{120,120,120,-120}) &&
+        trace.Count(e=>e.Key==162 && e.KeyFlags==0)==3 && trace.Count(e=>e.Key==162 && e.KeyFlags==2)==3,
+        "Windows pinch steps preserve the remainder with one Ctrl pair per change");
+    trace.Clear();
+    Emit(new {kind="keydown",code="ControlRight"},new{kind="mousedown",x=.3,y=.7,button=4});
+    Pinch(.23);
+    Assert(trace.Count(e=>e.Type==1)==1 && trace[0].Key==163 && trace.Count(e=>e.MouseFlags==0x800)==2,
+        "Windows held right Ctrl is not reissued or released by pinch");
+    instance.Reset();
+    Assert(trace.Count(e=>e.Key==163&&e.KeyFlags==3)==1 && trace.Count(e=>e.MouseFlags==256&&e.Data==2)==1,
+        "Windows mixed input releases right Ctrl and XBUTTON2 exactly once");
+    trace.Clear();
+    var small=new {kind="wheel",x=.4,y=.5,dx=0,dy=-6,pinch=true};
+    Emit(new {kind="begin"},small,new {kind="wheel",x=.4,y=.5,dx=15,dy=4},small);
+    Assert(trace.Count(e=>e.Type==1)==0 && trace.Count(e=>e.MouseFlags==0x800)==1 && trace.Count(e=>e.MouseFlags==0x1000)==1,
+        "Windows wheel and side scroll keep their own units between zoom packets");
+    instance.Reset();
+}
 var keys = new CommandKeys();
 bool Route(uint vk, bool down, out KeyEdge edge, bool extended = false, uint sc = 0) =>
     keys.Route(vk, sc, extended, down, out edge);

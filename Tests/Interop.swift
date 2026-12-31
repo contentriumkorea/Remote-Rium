@@ -57,6 +57,44 @@ enum Interop {
         print("PASS", name)
         fflush(stdout)
     }
+    static func trackpad() throws {
+        var output=[CGEvent]()
+        let target=MacPointer(bounds:.init(x:0,y:0,width:161,height:100),post:{output.append($0)})
+        let receiver=InputReceiver(target.accept)
+        func accept(_ events:[Frame]) throws { try receiver.accept(JSONSerialization.data(withJSONObject:events)) }
+        func pinch(_ values:[Double]) throws {
+            let start:Frame=["kind":"gesturestart","x":0.3,"y":0.7]
+            let end:Frame=["kind":"gestureend","x":0.3,"y":0.7]
+            try accept([start]+values.map { ["kind":"gesturechange","amount":$0,"x":0.3,"y":0.7] as Frame }+[end])
+        }
+        try accept([["kind":"begin"]])
+        try pinch([0.05]); try pinch([0.05])
+        check(output.isEmpty, "Mac separate sub-threshold pinches produce no input")
+        try pinch([0.05,0.03,0.17,-0.08])
+        let presses=output.filter{$0.type == .keyDown}
+        check(presses.map{$0.getIntegerValueField(.keyboardEventKeycode)} == [24,24,24,27] &&
+            output.count==8 && output.allSatisfy{$0.flags.contains(.maskCommand)},
+            "Mac pinch steps keep the remainder and switch direction without drift")
+        output.removeAll()
+        try accept([["kind":"keydown","code":"MetaRight"],["kind":"keydown","code":"Equal"],
+                    ["kind":"mousedown","button":3,"x":0.3,"y":0.7]])
+        let held=output.count
+        try pinch([0.2])
+        try accept([["kind":"mousemove","x":0.6,"y":0.6]])
+        check(held==3 && output.count==held+1 && output.last?.type == .otherMouseDragged &&
+              output.last?.flags.contains(.maskCommand)==true,
+              "Pinching never releases a held zoom key or the simultaneous mouse button")
+        receiver.reset()
+        check(output.filter{$0.type == .keyUp}.count==1 && output.filter{$0.type == .otherMouseUp}.count==1,
+              "Mac mixed input releases physical owners once")
+        output.removeAll()
+        try accept([["kind":"begin"],["kind":"wheel","pinch":true,"dx":0,"dy":-6,"x":0.4,"y":0.5],
+             ["kind":"wheel","dx":15,"dy":4,"x":0.4,"y":0.5],
+             ["kind":"wheel","pinch":true,"dx":0,"dy":-6,"x":0.4,"y":0.5]])
+        check(output.count==1 && output[0].type == .scrollWheel,
+              "Mac ordinary horizontal wheel separates two small touchpad zoom events")
+        receiver.reset()
+    }
     static func fixture() throws -> Data {
         let image = NSBitmapImageRep(
             bitmapDataPlanes: nil, pixelsWide: 320, pixelsHigh: 180, bitsPerSample: 8, samplesPerPixel: 3,
@@ -130,6 +168,7 @@ enum Interop {
             let config = MacDesktop.streamConfiguration()
             check(config.capturesAudio && config.excludesCurrentProcessAudio && config.sampleRate == 48000
                 && config.channelCount == 2, "Mac captures stereo output for the accepted desktop only, excluding this process")
+            try trackpad()
             var phoneEvents = [CGEvent]()
             let phonePointer = MacPointer(bounds:.init(x:0,y:0,width:1,height:1),post:{phoneEvents.append($0)})
             let phone = InputReceiver(phonePointer.accept, browser:true)

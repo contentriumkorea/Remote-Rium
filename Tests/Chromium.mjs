@@ -382,6 +382,14 @@ try {
   await key('ControlRight',17,false);await key('KeyC',67,false);
   check(!frames.find(e=>e.code==='KeyI'),'Mode toggle never delivered to the viewer');
   await toggle();
+  await mouse('mouseWheel',{deltaX:0,deltaY:-24,modifiers:2});
+  check(frames.at(-1)?.pinch===true&&await js(text('pinch')+'==="핀치 확대"'),'Windows lab labels touchpad zoom in');
+  await mouse('mouseWheel',{deltaX:0,deltaY:12,modifiers:2});
+  check(frames.at(-1)?.pinch===true&&await js(text('pinch')+'==="핀치 축소"'),'Windows lab labels touchpad zoom out');
+  await key('ControlLeft',17,true,2);
+  await mouse('mouseWheel',{deltaX:0,deltaY:-48,modifiers:2});
+  check(frames.at(-1)?.pinch===false&&await js(text('scroll')+'.includes("-48.0")'),'Physical Ctrl plus wheel remains a wheel');
+  await key('ControlLeft',17,false);
   await mouse('mousePressed',{button:'back',buttons:8,clickCount:1});
   await mouse('mousePressed',{button:'forward',buttons:24,clickCount:1});
   check(frames.at(-1)?.buttons===24,'Side buttons preserve both bits');

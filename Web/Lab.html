@@ -80,10 +80,16 @@ for(const t of ['mousedown','mouseup'])stage.addEventListener(t,e=>{
 });
 stage.addEventListener('mousemove',e=>{$('spot').style.left=e.clientX/innerWidth*100+'%';$('spot').style.top=e.clientY/innerHeight*100+'%'});
 let st,pt;
+function showPinch(value){
+ $('pinch').textContent='핀치 '+value;
+ clearTimeout(pt);pt=setTimeout(()=>$('pinch').textContent='핀치 —',800);
+}
 stage.addEventListener('wheel',e=>{
- e.preventDefault();$('scroll').textContent='가로 '+e.deltaX.toFixed(1)+' · 세로 '+e.deltaY.toFixed(1);
+ e.preventDefault();
+ if(e.rrPinch){if(e.deltaY)showPinch(e.deltaY<0?'확대':'축소');return}
+ $('scroll').textContent='가로 '+e.deltaX.toFixed(1)+' · 세로 '+e.deltaY.toFixed(1);
  clearTimeout(st);st=setTimeout(()=>$('scroll').textContent='가로 0 · 세로 0',750);
 },{passive:false});
-stage.addEventListener('gesturechange',e=>{$('pinch').textContent='핀치 ×'+e.scale.toFixed(2);clearTimeout(pt);pt=setTimeout(()=>$('pinch').textContent='핀치 —',800)});
+stage.addEventListener('gesturechange',e=>showPinch('×'+e.scale.toFixed(2)));
 window.addEventListener('blur',()=>{keys.clear();buttons.clear();draw()});
 </script></body></html>

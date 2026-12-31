@@ -140,8 +140,12 @@
     if (f.kind==='mouseup') buttons.delete(f.button);
     const o={...opts(f.mods),...coords(f),buttons:f.buttons||0,button:f.button||0,detail:f.clicks||0};
     let e;
-    if(f.kind==='wheel') e=new WheelEvent('wheel',{...o,deltaMode:0,deltaX:f.dx,deltaY:f.dy});
-    else if(f.kind.startsWith('gesture')) {
+    if(f.kind==='wheel') {
+      e=new WheelEvent('wheel',{...o,deltaMode:0,deltaX:f.dx,deltaY:f.dy});
+      // Only the Windows input lab needs the native distinction between a
+      // touchpad's synthetic Ctrl+wheel and a physically held Control key.
+      if(win&&lab&&f.pinch)Object.defineProperty(e,'rrPinch',{value:true});
+    } else if(f.kind.startsWith('gesture')) {
       pinching=f.kind!=='gestureend';
       cumulativeScale=f.kind==='gesturestart'?1:Math.min(1000,Math.max(.01,cumulativeScale*(1+(f.amount||0))));
       e=new MouseEvent(f.kind,{...o,detail:Math.round(cumulativeScale*1000000)});

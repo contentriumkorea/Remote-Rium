@@ -362,3 +362,34 @@ fn native_keyboard_sides_korean_and_system_shortcuts() {
         assert_eq!(unsafe {CStr::from_ptr(value)}.to_str().unwrap(),name);
     }
 }
+
+#[test]
+fn pinch_threshold_is_local_to_one_contact_sequence() {
+    let mut state=Pinch::default();
+    let mut feed=|source,delta,time| unsafe {rr_pinch_step(&mut state,source,delta,time)};
+    assert_eq!(feed(1,50_000,0),0);
+    assert_eq!(feed(0,0,50),0);
+    assert_eq!(feed(1,50_000,60),0);
+    assert_eq!(feed(1,30_000,70),1);
+    assert_eq!(feed(1,175_000,80),2);
+    assert_eq!(feed(1,65_000,90),1);
+    assert_eq!(feed(1,79_000,91),0);
+    assert_eq!(feed(1,-80_000,93),-1);
+    assert_eq!(feed(1,i32::MAX,100),3);
+    assert_eq!(feed(1,i32::MIN,110),-3);
+    assert_eq!(feed(255,90_000,120),0);
+}
+
+#[test]
+fn wheel_pinches_expire_and_do_not_merge_with_trackpad_samples() {
+    let mut state=Pinch::default();
+    let mut feed=|source,delta,time| unsafe {rr_pinch_step(&mut state,source,delta,time)};
+    assert_eq!(feed(1,60_000,0),0);
+    assert_eq!(feed(2,60_000,100),0);
+    assert_eq!(feed(2,60_000,321),0);
+    assert_eq!(feed(2,20_000,350),1);
+    assert_eq!(feed(2,60_000,u32::MAX-12),0);
+    assert_eq!(feed(2,20_000,15),1);
+    assert_eq!(feed(2,i32::MIN,125),-1);
+    assert_eq!(unsafe{rr_pinch_step(core::ptr::null_mut(),1,100_000,0)},0);
+}

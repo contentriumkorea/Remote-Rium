@@ -89,7 +89,7 @@ final class InputReceiver {
                 var event = input.point("gesturechange")
                 event["amount"] = try number("amount", -10...10)
                 emit(event)
-            case "gesturestart", "gestureend": break
+            case "gesturestart", "gestureend": emit(input.point(kind))
             default: throw WireFailure.protocolError
             }
         }

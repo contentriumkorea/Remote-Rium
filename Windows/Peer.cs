@@ -72,7 +72,11 @@ internal sealed class InputReceiver(Action<JsonElement> apply, bool browser = fa
                     apply(JsonSerializer.SerializeToElement(new { kind, amount, x = e.Number("x"), y = e.Number("y"), mods = state.Mods }));
                     continue;
                 }
-                else if (kind is "gesturestart" or "gestureend") continue;
+                else if (kind is "gesturestart" or "gestureend")
+                {
+                    apply(JsonSerializer.SerializeToElement(new { kind }));
+                    continue;
+                }
                 else if (kind != "mousemove") throw new InvalidDataException();
             }
             if (state.Apply(e, false, false) is object valid) apply(JsonSerializer.SerializeToElement(valid));
