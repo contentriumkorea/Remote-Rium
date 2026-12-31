@@ -20,7 +20,7 @@
 | [macOS 13 이상](https://github.com/contentriumkorea/Remote-Rium/releases/latest/download/RemoteRium-macOS.dmg) | DMG 창에서 왼쪽 앱을 오른쪽 **응용 프로그램**으로 드래그하세요. 복사 후 응용 프로그램의 **Remote Rium**을 엽니다. 기본 경로는 `/Applications/Remote Rium.app`이며 사용자 응용 프로그램 폴더도 지원합니다. |
 | [Windows 11 x64](https://github.com/contentriumkorea/Remote-Rium/releases/latest/download/RemoteRium-Windows-x64.exe) | EXE에서 **설치하고 시작**을 누르세요. `%LOCALAPPDATA%\Programs\Remote Rium`에 설치하고 바탕 화면과 시작 메뉴에 바로가기를 만듭니다. .NET을 포함하며 [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/#download)이 필요합니다. |
 
-![Mac 첫 실행 권한 확인과 수신 설정](Tests/install-0.8.11.png)
+![Mac 첫 실행 권한 확인과 수신 설정](Tests/install-0.8.12.png)
 
 DMG 안의 Mac 앱은 Developer ID 서명과 공증을 거쳤습니다. Windows 배포본은 자체 서명된 테스트 빌드이므로 게시자 경고가 나타날 수 있습니다. 보안 기능을 끄거나 신뢰할 수 있는 루트에 인증서를 추가할 필요가 없습니다. 파일이 예상과 다르면 실행하지 마세요.
 
@@ -70,7 +70,7 @@ Get-AuthenticodeSignature .\RemoteRium-Windows-x64.exe
 
 각 항목의 **허용하기**를 누르고 시스템 설정에서 Remote Rium을 켜세요. 앱으로 돌아오면 자동으로 다시 확인합니다. macOS가 재실행을 요구하면 **허용 후 앱 다시 열기**를 누르세요. 연결이 준비되면 **접속 대기 중**으로 바뀝니다.
 
-![Mac 수신 설정의 화면 및 입력 권한](Tests/permission-0.8.11.png)
+![Mac 수신 설정의 화면 및 입력 권한](Tests/permission-0.8.12.png)
 
 ### Windows에서 제어받기
 
@@ -89,11 +89,11 @@ Get-AuthenticodeSignature .\RemoteRium-Windows-x64.exe
 
 기기 옆 **ⓘ**에서 별칭을 지정할 수 있습니다. 이름을 비우고 저장하면 원래 표시로 돌아갑니다. Tailscale에서 실제 이름을 숨긴 경우에는 공유받은 사용자 표시 이름과 주소 일부를 사용하고, 사용자 이름도 없으면 **공유 기기**로 표시합니다. 자주 쓰는 컴퓨터는 **목록 상단에 고정**을 켜고 **저장**하세요. 메뉴 막대와 작업 표시줄의 연결 목록에도 고정 순서가 적용됩니다. 별칭과 고정은 지금 사용하는 컴퓨터에만 저장되며 상대 기기의 접속 권한은 바뀌지 않습니다.
 
-[기기 정보 열기](Tests/device-details-0.8.11.png) · [목록에 고정한 모습](Tests/pinned-0.8.11.png)
+[기기 정보 열기](Tests/device-details-0.8.12.png) · [목록에 고정한 모습](Tests/pinned-0.8.12.png)
 
-![기기 이름과 연결 상태](Tests/devices-0.8.11.png)
+![기기 이름과 연결 상태](Tests/devices-0.8.12.png)
 
-[다크 모드](Tests/devices-dark-0.8.11.png) · [수신 전용 목록](Tests/incoming-0.8.11.png)
+[다크 모드](Tests/devices-dark-0.8.12.png) · [수신 전용 목록](Tests/incoming-0.8.12.png)
 
 ### 수신 전용 기기만 보일 때
 
@@ -103,7 +103,7 @@ Get-AuthenticodeSignature .\RemoteRium-Windows-x64.exe
 2. 서로 다른 네트워크라면 상대 컴퓨터의 관리자가 [Tailscale 공유 안내](https://tailscale.com/docs/features/sharing)에 따라 해당 컴퓨터를 이쪽 계정에 공유해야 합니다. 이쪽에서 초대를 수락하세요.
 3. 상대 컴퓨터에서 Remote Rium이 **접속 대기 중**이면 **다시 확인**을 누르세요. **연결 가능한 컴퓨터 보기**를 눌러 원하는 기기를 선택합니다. 앱이 공유 설정을 변경하거나 대신 초대하지 않습니다.
 
-[두 방향이 섞인 목록](Tests/mixed-devices-0.8.11.png) · [연결 방법과 현재 상태](Tests/connection-help-0.8.11.png)
+[두 방향이 섞인 목록](Tests/mixed-devices-0.8.12.png) · [연결 방법과 현재 상태](Tests/connection-help-0.8.12.png)
 
 ## 화질과 연결 속도
 
@@ -129,7 +129,7 @@ Get-AuthenticodeSignature .\RemoteRium-Windows-x64.exe
 
 | 창에 맞춤 | 원본 크기 |
 | --- | --- |
-| [![4K 전체 표시](Tests/view-fit-0.8.11.png)](Tests/view-fit-0.8.11.png) | [![같은 4K 화면의 가운데](Tests/view-original-0.8.11.png)](Tests/view-original-0.8.11.png) |
+| [![4K 전체 표시](Tests/view-fit-0.8.12.png)](Tests/view-fit-0.8.12.png) | [![같은 4K 화면의 가운데](Tests/view-original-0.8.12.png)](Tests/view-original-0.8.12.png) |
 
 같은 4K 합성 화면을 920×654 창에서 열었습니다. 이미지를 누르면 더 크게 볼 수 있습니다. 이 메뉴는 보는 쪽에만 적용됩니다. 트랙패드 핀치는 계속 원격 앱에 전달됩니다.
 
@@ -153,19 +153,19 @@ Get-AuthenticodeSignature .\RemoteRium-Windows-x64.exe
 
 다른 서비스가 443을 사용하면 기본 링크를 유지합니다. 80만 사용 중이면 HTTPS 주소는 사용할 수 있습니다. 다른 서비스를 변경하거나 인터넷에 포트를 열 필요가 없습니다.
 
-![모바일 연결과 예시 QR 코드](Tests/link-0.8.11.png)
+![모바일 연결과 예시 QR 코드](Tests/link-0.8.12.png)
 
 <p align="center">
-  <img src="Tests/mobile-0.8.11.png" width="30%" alt="연결할 컴퓨터 확인">
-  <img src="Tests/mobile-session-0.8.11.png" width="30%" alt="테스트 화면과 터치 도구">
-  <img src="Tests/mobile-keyboard-0.8.11.png" width="30%" alt="문자 입력과 편집 키">
+  <img src="Tests/mobile-0.8.12.png" width="30%" alt="연결할 컴퓨터 확인">
+  <img src="Tests/mobile-session-0.8.12.png" width="30%" alt="테스트 화면과 터치 도구">
+  <img src="Tests/mobile-keyboard-0.8.12.png" width="30%" alt="문자 입력과 편집 키">
 </p>
 
 가로로 돌려도 입력하던 내용은 유지됩니다. 아래처럼 화면 높이가 줄면 **키보드**와 **연결 종료**가 양쪽에 나뉩니다. 아주 낮은 화면에서는 **키보드**를 다시 눌러 닫으면 숨은 도구가 돌아옵니다. 커서 모드에서 **확대**를 누르면 가리키는 위치를 따라갑니다.
 
 마우스의 가운데·뒤로·앞으로 버튼은 브라우저가 원격 화면에 전달한 경우에만 쓸 수 있습니다. 운영체제나 브라우저가 먼저 처리하는 기능은 기기마다 다릅니다.
 
-![가로 화면에서 키보드를 펼친 상태](Tests/mobile-landscape-0.8.11.png)
+![가로 화면에서 키보드를 펼친 상태](Tests/mobile-landscape-0.8.12.png)
 
 | 원하는 동작 | 휴대폰에서 |
 | --- | --- |
@@ -175,6 +175,7 @@ Get-AuthenticodeSignature .\RemoteRium-Windows-x64.exe
 | 직접 터치 | **커서 모드**를 눌러 전환합니다. 누른 위치를 클릭하고, 확대 상태에서 한 손가락으로 화면을 옮깁니다. 길게 눌러 드래그하면서 가장자리에 닿으면 화면이 따라옵니다. |
 | 외부 마우스 | 누른 위치를 바로 클릭합니다. 왼쪽과 오른쪽을 함께 누른 상태에서 각각 놓을 수 있습니다. 같은 위치에서 빠르게 두 번 누르면 더블 클릭합니다. 원격 화면 밖의 여백에서 시작한 드래그는 전달되지 않습니다. |
 | 펜 | 펜 끝으로 누르고 드래그합니다. 사용 중 손가락이 추가로 닿아도 드래그를 유지합니다. 펜의 압력과 기울기는 보내지 않습니다. |
+| 외부 키보드 | **키보드**에서 빈 글자 입력칸을 선택하면 방향키, Backspace, Delete, Home, End, Page Up, Page Down이 원격으로 전달됩니다. 초안이 있으면 그 안에서 편집합니다. 초안을 다 지우고 원격 글자도 지우려면 키를 놓고 다시 누르세요. |
 | 글자 입력 | **키보드**를 열어 글자를 입력하세요. **완성**은 조합 중인 글자만 확정합니다. **보내기**를 누르면 글자가 원격 컴퓨터로 전달됩니다. 원격 Enter는 옆의 **Enter** 버튼을 누르세요. |
 | 연결 종료 | **연결 종료**를 누릅니다. 다른 탭으로 이동하거나 페이지가 숨겨져도 연결이 종료됩니다. |
 
@@ -204,11 +205,11 @@ Get-AuthenticodeSignature .\RemoteRium-Windows-x64.exe
 
 짧게 누르기는 0.28초 안에 단독으로 눌렀다 떼는 동작입니다. 오른쪽 Option·Alt나 F18을 길게 누르거나 해당 옵션을 끄면 원래 키를 보냅니다. 예를 들어 Windows에서 Alt + Tab을 누르면 원격 앱 전환을 요청합니다. 키보드가 오른쪽 Alt 자체를 한영 키로 보고하는 경우에는 전용 한영 키 규칙을 따릅니다.
 
-![원격 한영 전환의 기본 설정](Tests/keyboard-0.8.11.png)
+![원격 한영 전환의 기본 설정](Tests/keyboard-0.8.12.png)
 
 ## 시스템 단축키
 
-[키별 대응표](Tests/KeyboardMatrix-0.8.11.md)에서 접속하는 컴퓨터가 보낼 수 있는 키와 제어받는 컴퓨터가 처리할 수 있는 키를 확인할 수 있습니다. Windows의 Help와 숫자 패드 Clear도 원격 Mac으로 보냅니다. 반대로 Mac의 Fn과 방향키는 원격 Windows의 Home·End·Page Up·Page Down으로 변환합니다. Fn 단독, 원격 Mac의 F21–F24와 Print Screen 등에는 대응 키가 없습니다.
+[키별 대응표](Tests/KeyboardMatrix-0.8.12.md)에서 접속하는 컴퓨터가 보낼 수 있는 키와 제어받는 컴퓨터가 처리할 수 있는 키를 확인할 수 있습니다. Windows의 Help와 숫자 패드 Clear도 원격 Mac으로 보냅니다. 반대로 Mac의 Fn과 방향키는 원격 Windows의 Home·End·Page Up·Page Down으로 변환합니다. Fn 단독, 원격 Mac의 F21–F24와 Print Screen 등에는 대응 키가 없습니다.
 
 **Ctrl + Shift + I**는 양쪽 운영체제에서 커맨드 모드 전환에만 씁니다. Ctrl과 Shift를 누른 채 I만 다시 눌러도 꺼집니다. 창을 벗어나면 눌린 키를 해제합니다. 돌아온 뒤 커맨드 모드가 필요하면 다시 켜세요.
 
@@ -240,7 +241,7 @@ Command와 Windows 키, Option과 Alt가 서로 대응합니다. Control은 양�
 
 원격 앱에서는 한 동작 안에서 변화량이 약 8% 쌓일 때마다 한 단계씩 조절합니다. 손을 떼거나 방향을 바꾸면 남은 움직임을 지웁니다. 시작과 끝이 없는 휠 형식의 핀치는 220밀리초를 넘겨 멈춘 뒤에 새 동작으로 처리합니다. 휴대폰에서 두 손가락으로 화면을 확대해도 상대 컴퓨터의 확대율은 바뀌지 않습니다.
 
-![동시 키와 마우스 조합을 확인하는 입력 테스트](Tests/input-0.8.11.png)
+![동시 키와 마우스 조합을 확인하는 입력 테스트](Tests/input-0.8.12.png)
 
 ## 연결 상태별 확인 방법
 
@@ -264,7 +265,7 @@ Command와 Windows 키, Option과 Alt가 서로 대응합니다. Control은 양�
 
 ## 자동 업데이트
 
-![새 버전의 다운로드 진행률과 취소 버튼](Tests/updates-0.8.11.png)
+![새 버전의 다운로드 진행률과 취소 버튼](Tests/updates-0.8.12.png)
 
 - **마지막 버전 확인**은 서명된 버전 정보를 마지막으로 확인한 시각입니다. 내려받는 중 **취소**를 누르면 현재 버전을 유지합니다. 자동 업데이트 설정은 바뀌지 않습니다.
 - 인터넷 연결이 끊기거나 배포 정보가 설치본보다 이전이면 현재 앱을 유지합니다. 자동 확인이 켜져 있으면 첫 실패 후 2분, 두 번째 실패 후 10분, 이후 60분 간격으로 원격 연결이 없을 때 다시 확인합니다. 직접 확인할 수도 있습니다.

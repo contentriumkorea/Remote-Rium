@@ -48,6 +48,11 @@ extension Interop {
               "Mobile Swift host receives both button transitions and double-click counts")
         check(Array(desktop.history.suffix(5)) == ["mousedown 0","mousedown 4","mouseup 4","mouseup 0","end"],
               "Mobile Swift host releases the side and main buttons when the browser closes")
+        let editKeys = ["Enter","Backspace","Delete","ArrowLeft","ArrowRight","ArrowUp","ArrowDown",
+                        "Home","End","PageUp","PageDown","ArrowRight","ArrowRight"]
+        let edits = desktop.history.filter { $0.hasPrefix("keydown ") || $0.hasPrefix("keyup ") }
+        check(edits == editKeys.flatMap { ["keydown " + $0,"keyup " + $0] },
+              "Swift host receives only the intended editing pulses from the mobile composer")
         check(desktop.syntheticText.utf16.elementsEqual(whole.utf16)
               && desktop.history.filter { $0 == "keydown Enter" }.count == 1,
               "Swift host receives the complete mobile IME sequence and exactly one intentional Enter")

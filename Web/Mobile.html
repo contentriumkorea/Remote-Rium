@@ -166,7 +166,7 @@ function events(...items){
   return send(kind.input,items)
 }
 function resetInput(){
-  cancelTouch();
+  editOwners.clear();cancelTouch();
   if(begun&&socket?.readyState===WebSocket.OPEN&&socket.bufferedAmount<512*1024){
     begun=false;send(kind.input,[{kind:'end'}])
   }
@@ -582,12 +582,19 @@ stage.addEventListener('wheel',e=>{
     events({kind:'wheel',...p,dx:clamp(e.deltaX,-2000,2000),dy:clamp(e.deltaY,-2000,2000),lines:e.deltaMode===1})
   }
 },{passive:false});
-function key(code){events({kind:'keydown',code},{kind:'keyup',code})}
+function key(code){return events({kind:'keydown',code},{kind:'keyup',code})}
 const textField=$('text'),draftLimit=1024,unitLimit=128;
 let composing=false,settledAt=-Infinity;
 const invalidText=/[\u0000-\u001f\u007f-\u009f\ud800-\udfff\u2028\u2029]/u;
 const segmenter=typeof Intl.Segmenter==='function'?new Intl.Segmenter('ko',{granularity:'grapheme'}):null;
+// Only the editing controls in the visible composer can repeat remotely.
+// A press that began in a draft must never become a remote deletion.
+const editKeys=new Set(['Backspace','Delete','ArrowLeft','ArrowRight','ArrowUp','ArrowDown',
+  'Home','End','PageUp','PageDown']);
+const editOwners=new Map();
+function keepEditsLocal(){for(const code of editOwners.keys())editOwners.set(code,false)}
 function showKeys(open){
+  editOwners.clear();
   $('keyboard').setAttribute('aria-pressed',String(open));
   $('composer').hidden=$('keys').hidden=!open;
   if(open){clearTimeout(hintTimer);$('hint').hidden=true}
@@ -641,11 +648,13 @@ function commit(){
   for(const text of packets){
     if(!events({kind:'text',text}))return
   }
-  textField.value='';draftStatus()
+  keepEditsLocal();textField.value='';draftStatus()
 }
-textField.addEventListener('compositionstart',()=>{composing=true;draftStatus()});
-textField.addEventListener('compositionend',()=>{composing=false;settledAt=performance.now();draftStatus()});
-textField.oninput=()=>draftStatus();
+textField.addEventListener('compositionstart',()=>{keepEditsLocal();composing=true;draftStatus()});
+textField.addEventListener('compositionend',()=>{keepEditsLocal();composing=false;settledAt=performance.now();draftStatus()});
+textField.oninput=()=>{keepEditsLocal();draftStatus()};
+textField.onblur=()=>editOwners.clear();
+textField.onkeyup=e=>editOwners.delete(e.key);
 textField.onpaste=e=>{
   // Inspect only the paste operation initiated here. Do not access the system
   // clipboard on connection or turn pasted newlines into remote keystrokes.
@@ -662,12 +671,23 @@ for(const b of document.querySelectorAll('[data-key]')){
   }
 }
 textField.onkeydown=e=>{
-  if(imeBusy(e))return;
-  if(e.key==='Enter'){
+  const modified=e.altKey||e.ctrlKey||e.metaKey||e.shiftKey;
+  const blocked=imeBusy(e)||modified||performance.now()-settledAt<=60;
+  if(blocked)keepEditsLocal();
+  if(editKeys.has(e.key)){
+    const eligible=!blocked&&!textField.value&&textField===document.activeElement&&
+      ready&&active&&!document.hidden&&!$('composer').hidden;
+    // A repeat arriving after blur or reconnection cannot start a remote press.
+    if(!editOwners.has(e.key))editOwners.set(e.key,eligible&&!e.repeat);
+    if(!eligible)editOwners.set(e.key,false);
+    if(!editOwners.get(e.key))return;
     e.preventDefault();
-    if(!e.repeat&&performance.now()-settledAt>60)commit()
-  }else if(e.key==='Backspace'&&!textField.value&&performance.now()-settledAt>60){
-    e.preventDefault();key('Backspace')
+    if(!key(e.key))editOwners.set(e.key,false);
+    return
+  }
+  if(e.key==='Enter'&&!imeBusy(e)){
+    e.preventDefault();
+    if(!e.repeat&&!blocked)commit()
   }
 };
 textField.onbeforeinput=e=>{

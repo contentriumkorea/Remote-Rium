@@ -94,6 +94,34 @@ enum PhoneWebKit {
             document.querySelector('[data-key="Enter"]').click(); begun && $("text").value===""
             ""","tap, secondary click, scroll and Korean composition")
         try await verify("""
+            window.testEdit=(key,action='down',mods={})=>{
+              const e=new KeyboardEvent(action==='up'?'keyup':'keydown',
+                {key,code:key,cancelable:true,repeat:action==='repeat',...mods});
+              $('text').dispatchEvent(e);return e.defaultPrevented
+            };
+            $('text').focus();$('text').value='가';testEdit('Backspace');
+            $('text').value='';$('text').dispatchEvent(new Event('input'));
+            const ignored=!testEdit('Backspace','repeat');
+            testEdit('Backspace','up');ignored && editOwners.size===0
+            ""","draft deletion stays local when a repeat arrives after clearing")
+        try await verify("""
+            const orphan=!testEdit('Delete','repeat');testEdit('Delete','up');
+            const chord=!testEdit('ArrowDown','down',{shiftKey:true});testEdit('ArrowDown','up');
+            orphan && chord && editOwners.size===0
+            ""","orphan repeat and Shift selection do not issue editing keys")
+        try await verify("""
+            ["Backspace","Delete","ArrowLeft","ArrowRight","ArrowUp","ArrowDown","Home","End","PageUp","PageDown"].every(code=>{
+               const handled=testEdit(code);testEdit(code,'up');return handled
+            }) && editOwners.size===0
+            ""","ten fresh editing keys work with an empty focused composer")
+        try await verify("""
+            const sent=testEdit('ArrowRight')&&testEdit('ArrowRight','repeat');
+            // This offscreen view never owns system focus. Deliver the element's blur explicitly.
+            $('text').blur();$('text').dispatchEvent(new FocusEvent('blur'));$('text').focus();
+            const paused=!testEdit('ArrowRight','repeat');
+            testEdit('ArrowRight','up');sent && paused && editOwners.size===0
+            ""","composer blur rejects old repeat input")
+        try await verify("""
             $('commit').click(); $('text').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'}));
             $('text').dispatchEvent(new CompositionEvent('compositionstart'));
             $('text').value='ㅎ'; $('text').dispatchEvent(new Event('input')); $('commit').click();

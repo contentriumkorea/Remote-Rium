@@ -233,6 +233,41 @@ async function mobile(label,exe,args){
     await clear();await click('#commit');
     await js('$("text").dispatchEvent(new KeyboardEvent("keydown",{key:"Enter"}));true');
     check(await js('!ops.length&&$("commit").disabled'),label+' empty send and soft return never insert remote Enter');
+    const editKeys=["Backspace","Delete","ArrowLeft","ArrowRight","ArrowUp","ArrowDown","Home","End","PageUp","PageDown"];
+    const specials=[8,46,37,39,38,40,36,35,33,34];
+    const editing=(key,action='down',modifiers=0)=>send('Input.dispatchKeyEvent',
+      {type:action==='up'?'keyUp':'rawKeyDown',key,code:key,windowsVirtualKeyCode:specials[editKeys.indexOf(key)],
+       autoRepeat:action==='repeat',modifiers});
+    await js('$("text").focus();true');
+    await send('Input.insertText',{text:'한'});
+    await editing('Backspace');await hold(90);
+    await editing('Backspace','repeat');await editing('Backspace','repeat');await editing('Backspace','up');
+    check(await js('!ops.length&&!$("text").value&&!editOwners.size'),label+' holding Backspace after clearing a local draft never deletes remotely');
+    await send('Input.insertText',{text:'가나'});
+    await editing('ArrowLeft');await editing('ArrowLeft','up');
+    check(await js('!ops.length&&$("text").selectionStart===1'),label+' arrows stay inside a draft');
+    await js('$("text").setSelectionRange(0,2);true');
+    await editing('Delete');await editing('Delete','repeat');await editing('Delete','up');
+    check(await js('!ops.length&&!$("text").value'),label+' holding forward delete after selection removal stays local');
+    await editing('Backspace','repeat');await editing('Backspace','up');
+    await editing('Delete','down',2);await editing('Delete','up',2);
+    await editing('ArrowLeft','down',8);await editing('ArrowLeft','up',8);
+    check(await js('!ops.length'),label+' modifiers and orphan repeats are not forwarded as remote edits');
+    for(const code of editKeys){await editing(code);await editing(code,'up')}
+    const expected=editKeys.flatMap(k=>['keydown '+k,'keyup '+k]).join(',');
+    check(await js('ops.map(e=>e.kind+" "+e.code).join()')===expected,
+      label+' empty mobile composer forwards ten fresh editing keys as exact pairs');
+    await clear();
+    await editing('ArrowRight');await editing('ArrowRight','repeat');
+    await js('$("text").blur();$("text").focus();true');
+    await editing('ArrowRight','repeat');await editing('ArrowRight','up');
+    check(await js('ops.length===4&&ops.every(e=>e.code==="ArrowRight")&&!editOwners.size'),label+' blur ends external key repetition without a held key');
+    await clear();
+    await js('$("text").dispatchEvent(new CompositionEvent("compositionstart"));true');
+    await editing('ArrowDown');
+    await js('$("text").dispatchEvent(new CompositionEvent("compositionend"));true');
+    await hold(85);await editing('ArrowDown','repeat');await editing('ArrowDown','up');
+    check(await js('!ops.length&&!editOwners.size'),label+' IME key stays local even past the end of composition');
     await js(`$("text").focus();$("text").dispatchEvent(new CompositionEvent('compositionstart'));
       $("text").value="ㅎ";$("text").dispatchEvent(new Event("input"));
       $("text").dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",isComposing:true}));true`);
