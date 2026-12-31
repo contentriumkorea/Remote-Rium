@@ -64,9 +64,29 @@ enum PhoneWebKit {
         try await verify("""
             tap({x:.5,y:.5},0); $("right").click();
             events({kind:'wheel',x:.5,y:.5,dx:0,dy:10});
-            $("keyboard").click(); $("text").value='한글'; $("commit").click();
+            $("keyboard").click(); $("text").value='안녕 Remote Rium'; $("text").dispatchEvent(new Event('input')); $("commit").click();
             document.querySelector('[data-key="Enter"]').click(); begun && $("text").value===""
             ""","tap, secondary click, scroll and Korean composition")
+        try await verify("""
+            $('commit').click(); $('text').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'}));
+            $('text').dispatchEvent(new CompositionEvent('compositionstart'));
+            $('text').value='ㅎ'; $('text').dispatchEvent(new Event('input')); $('commit').click();
+            $('text').value==='ㅎ'
+            ""","empty commits and unfinished Hangul never submit")
+        try await verify("""
+            $('text').value='가'.repeat(127)+'👩‍💻'+'나'.repeat(889)+'🙂끝';
+            $('text').dispatchEvent(new CompositionEvent('compositionend'));
+            $('text').dispatchEvent(new Event('input'));
+            $('text').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'}));
+            const preserved=$('text').value.length===1024;
+            $('commit').click(); preserved && $('text').value==='' && $('commit').disabled
+            ""","the IME return key confirms composition and a deliberate tap sends 1024 units")
+        try await verify("""
+            $('text').value='글'.repeat(1025); $('text').dispatchEvent(new Event('input')); $('commit').click();
+            const warning=!$('composeInfo').hidden && $('commit').disabled && $('text').value.length===1025;
+            $('text').value=''; $('text').dispatchEvent(new Event('input'));
+            warning && $('composeInfo').hidden
+            ""","oversized text remains editable and sends no partial input")
         try await verify("""
             $('app').style.cssText='width:568px;height:145px';
             placeControls();layout();

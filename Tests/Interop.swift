@@ -12,6 +12,8 @@ final class TestDesktop: SharedDesktop {
     private let lock = NSLock()
     private var sent = 0
     var history = [String]()
+    // The only sender is the isolated mobile fixture. Keep synthetic input in memory.
+    var syntheticText = ""
     var streamSound = false
     private var nextAudio:Double = 0
     private var soundReady = true
@@ -39,6 +41,7 @@ final class TestDesktop: SharedDesktop {
         var name = e["kind"] as! String
         if let k = e["code"] as? String { name += " " + k }
         if let b = e["button"] as? Int { name += " \(b)" }
+        if name == "text", let value = e["text"] as? String { syntheticText += value }
         history.append(name)
     }
     func stop() { stopped = true }
@@ -148,6 +151,23 @@ enum Interop {
                 guard (try? phone.accept(bytes)) == nil else { throw WireFailure.protocolError }
             }
             check(phoneEvents.count == 6,"Swift browser input rejects desktop modifiers, control characters and oversized text")
+            phoneEvents.removeAll()
+            // Intercept the exact events before posting to macOS. Never type into a real app.
+            let packets = [String(repeating:"가",count:127), "👩‍💻"+String(repeating:"나",count:123)]
+                + Array(repeating:String(repeating:"나",count:128),count:5)
+                + [String(repeating:"나",count:126)+"🙂","끝"]
+            for part in packets {
+                try phone.accept(JSONSerialization.data(withJSONObject:[["kind":"text","text":part]]))
+            }
+            var longs = [UniChar]()
+            for (i,event) in phoneEvents.enumerated() {
+                guard event.type == (i % 2 == 0 ? .keyDown : .keyUp) else { throw WireFailure.protocolError }
+                var units = [UniChar](repeating:0,count:8), n=0
+                event.keyboardGetUnicodeString(maxStringLength:8,actualStringLength:&n,unicodeString:&units)
+                if i % 2 == 0 { longs.append(contentsOf:units.prefix(n)) }
+            }
+            check(longs.count == 1024 && longs.elementsEqual(packets.joined().utf16),
+                  "Mac 1024-unit mobile draft reaches the event boundary once in order")
             phone.reset()
             try video(dir)
             let high = CIImage(color:CIColor(red:0.08, green:0.16, blue:0.2))

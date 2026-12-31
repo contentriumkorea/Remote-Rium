@@ -47,6 +47,10 @@ internal static class HostEnvironment
                 || !desktop.History.Contains("wheel") || !desktop.History.Contains("text")
                 || !desktop.History.Contains("keydown Enter") || desktop.History[^1] != "end") throw new IOException();
             Console.WriteLine("PASS Mobile .NET fixture receives touch, scroll, text and final release");
+            string whole = "안녕 Remote Rium" + new string('가',127) + "👩‍💻" + new string('나',889) + "🙂끝";
+            if (desktop.SyntheticText.ToString()!=whole || desktop.History.FindAll(item=>item=="keydown Enter").Count!=1)
+                throw new InvalidDataException("Mobile input incomplete");
+            Console.WriteLine("PASS .NET host receives the complete mobile IME sequence and exactly one intentional Enter");
         }
         finally { host.StopAndDrain(); }
     }

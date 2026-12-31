@@ -235,6 +235,15 @@ Assert(end.Count == 13 && JsonSerializer.SerializeToElement(end[0]).Text("kind")
         catch (InvalidDataException) {}
     }
     Assert(typed.Count == sample.Length*2, "Windows browser input rejects desktop modifiers, control characters and oversized text");
+    typed.Clear();
+    string[] parts = [new string('가',127), "👩‍💻"+new string('나',123),
+        ..Enumerable.Repeat(new string('나',128),5),new string('나',126)+"🙂","끝"];
+    foreach (var part in parts)
+        phone.Accept(JsonSerializer.SerializeToUtf8Bytes(new[]{new { kind="text",text=part }}));
+    string longText=string.Concat(parts);
+    Assert(longText.Length==1024 && typed.Count==2048 && typed.Select((eventData,i) =>
+        eventData.Type==1 && eventData.Key==0 && eventData.Scan==longText[i/2] && eventData.KeyFlags==(i%2==0?4:6)).All(valid=>valid),
+        "Windows 1024-unit mobile draft reaches the event boundary once in order");
     phone.Reset();
 }
 var native = new System.Collections.Generic.List<NativeInput>();

@@ -43,6 +43,10 @@ extension Interop {
         check(desktop.history.contains("mousedown 0") && desktop.history.contains("mousedown 2")
             && desktop.history.contains("wheel") && desktop.history.contains("text") && desktop.history.contains("keydown Enter")
             && desktop.history.last=="end", "Mobile Swift fixture receives touch, scroll, text and final release")
+        let whole = "안녕 Remote Rium" + String(repeating:"가", count:127) + "👩‍💻" + String(repeating:"나", count:889) + "🙂끝"
+        check(desktop.syntheticText.utf16.elementsEqual(whole.utf16)
+              && desktop.history.filter { $0 == "keydown Enter" }.count == 1,
+              "Swift host receives the complete mobile IME sequence and exactly one intentional Enter")
     }
     static func admission(_ frame: Data) throws {
         let inv = try Inventory.decode(Data(contentsOf: URL(fileURLWithPath: "Tests/inventory.json")))

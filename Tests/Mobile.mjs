@@ -183,6 +183,40 @@ async function mobile(label,exe,args){
     await click('#commit');await click('[data-key="Enter"]');
     await waitFor('$("text").value===""');
     check(await js('begun && !$("keys").hidden && $("composer").getBoundingClientRect().right<=innerWidth'),label+' committed Korean text and editing keys');
+    await clear();await click('#commit');
+    await js('$("text").dispatchEvent(new KeyboardEvent("keydown",{key:"Enter"}));true');
+    check(await js('!ops.length&&$("commit").disabled'),label+' empty send and soft return never insert remote Enter');
+    await js(`$("text").focus();$("text").dispatchEvent(new CompositionEvent('compositionstart'));
+      $("text").value="ㅎ";$("text").dispatchEvent(new Event("input"));
+      $("text").dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",isComposing:true}));true`);
+    await click('#commit');
+    check(await js('!ops.length&&$("text").value==="ㅎ"'),label+' incomplete Hangul stays local');
+    await js(`$("text").value="한";$("text").dispatchEvent(new CompositionEvent("compositionend"));
+      $("text").dispatchEvent(new KeyboardEvent("keydown",{key:"Enter"}));true`);
+    check(await js('!ops.length&&$("text").value==="한"'),label+' composing return never sends a second action');
+    check(await js(`(()=>{
+      const data=new DataTransfer();data.setData('text/plain','가\\n나');
+      const paste=new ClipboardEvent('paste',{clipboardData:data,cancelable:true});
+      $('text').dispatchEvent(paste);
+      return paste.defaultPrevented&&$('text').value==='한'&&!$('composeInfo').hidden&&!ops.length
+    })()`),label+' multiline paste is not converted to remote commands');
+    await js('$("text").value="";$("text").focus();true');
+    const whole='가'.repeat(127)+'👩‍💻'+'나'.repeat(889)+'🙂끝';
+    await send('Input.insertText',{text:whole+'더'});await click('#commit');
+    check(await js('$("text").value.length===1025&&$("text").value.endsWith("끝더")&&$("commit").disabled&&!ops.length'),
+      label+' overlong text stays editable without truncation');
+    await js('$("text").value=$("text").value.slice(0,-1);$("text").dispatchEvent(new Event("input"));true');
+    const low='Object.defineProperty(socket,"bufferedAmount",{configurable:true,value:200000});true';
+    await js(low);await click('#commit');
+    check(await js('!ops.length&&$("text").value.endsWith("끝")&&!$("composeInfo").hidden'),
+      label+' pending network data leaves the entire draft intact');
+    await js('delete socket.bufferedAmount;true');
+    await click('#commit');await waitFor('$("text").value===""');
+    const chunks=await js('ops.map(o=>o.kind==="text"?o.text:"!invalid")');
+    check(chunks.length>1&&chunks.every(t=>t.length>0&&t.length<=128&&!/[\ud800-\udfff]/u.test(t))&&
+      chunks.join('')===whole&&chunks.some(t=>t.includes('👩‍💻')),label+' Korean and emoji arrive in order across 128-unit boundaries');
+    await clear();await click('#commit');
+    check(await js('!ops.length&&$("commit").disabled&&$("composeInfo").hidden'),label+' a second tap cannot duplicate a commit');
     const controls=`(()=>{
       const rect=stage.getBoundingClientRect(),limit=$('app').getBoundingClientRect();
       const targets=[...document.querySelectorAll('#remote button,#remote input')].filter(b=>b.getClientRects().length);
@@ -206,7 +240,7 @@ async function mobile(label,exe,args){
     // In Safari the visual viewport can shrink while the CSS viewport stays unchanged.
     await js('$("app").style.height="164px";$("app").style.padding="0 28px 14px";placeControls();layout();true');
     check(await js(controls+'&&'+inView+'&&!ops.length'),label+' live controls respect a shorter viewport and safe insets');
-    await js('$("app").style.padding="";$("text").value="";viewport();true');
+    await js('$("app").style.padding="";$("text").value="";$("text").dispatchEvent(new Event("input"));viewport();true');
     await screen(390,844);await click('#fit');await waitFor('scale===1');
     await js('$("text").focus();true');
     if(label==='Mac')await snapshot('mobile-keyboard');

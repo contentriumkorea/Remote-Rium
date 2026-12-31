@@ -16,6 +16,7 @@ internal sealed class Fixture(byte[] jpeg) : ISharedDesktop
     public VideoChannel Video { get; } = new();
     internal byte[][] Pictures = [];
     internal readonly List<string> History = new();
+    internal readonly StringBuilder SyntheticText = new();
     internal bool Stopped;
     internal bool StreamSound;
     private long nextAudio;
@@ -43,6 +44,7 @@ internal sealed class Fixture(byte[] jpeg) : ISharedDesktop
         var label = e.Text("kind");
         if (e.Text("code") != "") label += " " + e.Text("code");
         if (e.Item("button").ValueKind == JsonValueKind.Number) label += " " + e.Number("button");
+        if (label == "text") SyntheticText.Append(e.Text("text"));
         History.Add(label);
     }
     public void Dispose() => Stopped = true;

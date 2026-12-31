@@ -49,6 +49,9 @@ h1{font-size:clamp(22px,6.6vw,31px);line-height:1.26;letter-spacing:-.04em;margi
 #stage{position:relative;flex:1;min-width:0;min-height:0;overflow:hidden;touch-action:none;background:#08080b;-webkit-touch-callout:none;outline:none}
 #screen{position:absolute;display:block;pointer-events:none;transform-origin:0 0}
 #hint{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);padding:7px 14px;color:#f7f4ff;background:#16141fe0;border-radius:16px;font-size:12px;width:max-content;max-width:94%;text-align:center;pointer-events:none}
+#composeInfo{position:absolute;top:7px;right:7px;max-width:calc(100% - 14px);background:#16141fee;color:#fff;font-size:12px;line-height:1.35;letter-spacing:0;font-variant-numeric:tabular-nums;padding:5px 9px;border-radius:10px;word-break:keep-all;pointer-events:none}
+#composeInfo.warning{background:var(--red-bg);color:var(--red)}
+#text[aria-invalid=true]{border-color:var(--red)}
 #tools,#keys,#composer{display:flex;justify-content:center;align-items:center;gap:7px;padding:8px 10px}
 #tools button{flex:1;max-width:156px}
 #keys{padding-bottom:0}
@@ -125,13 +128,13 @@ h1{font-size:clamp(22px,6.6vw,31px);line-height:1.26;letter-spacing:-.04em;margi
 </section>
 <section id="remote" hidden>
  <div id="topbar"><span id="label">##DEVICE##</span><button id="pointMode" aria-pressed="true" aria-label="커서 모드와 직접 터치 전환">커서 모드</button><button id="leave">연결 종료</button></div>
- <div id="stage" tabindex="0" aria-label="원격 컴퓨터 화면"><canvas id="screen" width="1" height="1"></canvas><svg id="pointer" hidden viewBox="0 0 20 24" aria-hidden="true"><path fill="white" stroke="#15171a" stroke-width="1.35" d="M1 1 17 13 10 14 14 21 10 23 6 15 1 20Z"/></svg><div id="hint" hidden role="status"></div></div>
+ <div id="stage" tabindex="0" aria-label="원격 컴퓨터 화면"><canvas id="screen" width="1" height="1"></canvas><svg id="pointer" hidden viewBox="0 0 20 24" aria-hidden="true"><path fill="white" stroke="#15171a" stroke-width="1.35" d="M1 1 17 13 10 14 14 21 10 23 6 15 1 20Z"/></svg><div id="hint" hidden role="status"></div><div id="composeInfo" role="status" hidden></div></div>
  <div id="keys" hidden>
   <button data-key="Escape">Esc</button><button data-key="Tab">Tab</button><button data-key="ArrowLeft" aria-label="왼쪽">←</button><button data-key="ArrowUp" aria-label="위">↑</button><button data-key="ArrowDown" aria-label="아래">↓</button><button data-key="ArrowRight" aria-label="오른쪽">→</button><button data-key="Backspace" aria-label="지우기">⌫</button>
  </div>
  <div id="composer" hidden>
-  <input id="text" type="text" inputmode="text" enterkeyhint="send" placeholder="보낼 글자 입력" aria-label="원격 컴퓨터로 보낼 글자" maxlength="128" autocomplete="off" autocorrect="off" spellcheck="false" autocapitalize="off">
-  <button id="commit" class="primary">보내기</button><button data-key="Enter">Enter</button>
+  <input id="text" type="text" inputmode="text" enterkeyhint="send" placeholder="보낼 글자 입력" aria-label="원격 컴퓨터로 보낼 글자" aria-describedby="composeInfo" autocomplete="off" autocorrect="off" spellcheck="false" autocapitalize="off">
+  <button id="commit" class="primary" disabled>보내기</button><button data-key="Enter">Enter</button>
  </div>
  <div id="tools">
   <button id="keyboard" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M6 9h.4m3.5 0h.4m3.5 0h.4m3.5 0h.4M6 12h.4m3.5 0h.4m3.5 0h.4m3.5 0h.4M9 15h6"/></svg>키보드</button>
@@ -150,16 +153,17 @@ let areaWidth=0,areaHeight=0,focusZoom=false;
 let scale=1,panX=0,panY=0,shown={x:0,y:0,w:1,h:1},lastPoint={x:.5,y:.5},immersive=false;
 const kind={denied:4,busy:5,unavailable:6,accepted:7,picture:8,input:9,ack:10,idle:11,close:12,audio:13};
 function send(code,data){
-  if(!socket||socket.readyState!==WebSocket.OPEN)return;
+  if(!socket||socket.readyState!==WebSocket.OPEN)return false;
   const bytes=data?encoder.encode(JSON.stringify(data)):null;
   if((bytes?.length||0)>65534||socket.bufferedAmount>512*1024){end('연결이 느려졌습니다. 다시 연결하세요.');return}
   const packet=new Uint8Array(1+(bytes?.length||0));
-  packet[0]=code;if(bytes)packet.set(bytes,1);socket.send(packet)
+  packet[0]=code;if(bytes)packet.set(bytes,1);
+  try{socket.send(packet);return true}catch{end('연결이 종료되었습니다.');return false}
 }
 function events(...items){
-  if(!ready||!active||document.hidden)return;
-  if(!begun){begun=true;send(kind.input,[{kind:'begin',caps:false}])}
-  send(kind.input,items)
+  if(!ready||!active||document.hidden)return false;
+  if(!begun){if(!send(kind.input,[{kind:'begin',caps:false}]))return false;begun=true}
+  return send(kind.input,items)
 }
 function resetInput(){
   cancelTouch();
@@ -181,7 +185,7 @@ function end(reason){
   if(old){try{if(old.readyState===WebSocket.OPEN)old.send(new Uint8Array([kind.close]));old.close()}catch{}}
   if(context){try{context.close().catch(()=>{})}catch{} context=null}
   nextSound=0;early=null;
-  $('text').value='';$('text').blur();showKeys(false);
+  textField.blur();textField.value='';composing=false;settledAt=-Infinity;showKeys(false);
   areaWidth=areaHeight=0;focusZoom=false;
   rrStop(canvas);negotiated=false;canvas.width=canvas.height=1;previousTap=null;showCursor=false;cursor();
   $('home').hidden=false;$('remote').hidden=true;$('connect').disabled=false;
@@ -518,26 +522,98 @@ stage.addEventListener('wheel',e=>{
   if(p){stopGlide();events({kind:'wheel',...p,dx:clamp(e.deltaX,-2000,2000),dy:clamp(e.deltaY,-2000,2000),lines:e.deltaMode===1})}
 },{passive:false});
 function key(code){events({kind:'keydown',code},{kind:'keyup',code})}
+const textField=$('text'),draftLimit=1024,unitLimit=128;
+let composing=false,settledAt=-Infinity;
+const invalidText=/[\u0000-\u001f\u007f-\u009f\ud800-\udfff\u2028\u2029]/u;
+const segmenter=typeof Intl.Segmenter==='function'?new Intl.Segmenter('ko',{granularity:'grapheme'}):null;
 function showKeys(open){
   $('keyboard').setAttribute('aria-pressed',String(open));
   $('composer').hidden=$('keys').hidden=!open;
+  if(open){clearTimeout(hintTimer);$('hint').hidden=true}
   placeControls();
-  if(open)$('text').focus({preventScroll:true});else $('text').blur();
-  layout()
+  if(open)textField.focus({preventScroll:true});else textField.blur();
+  draftStatus();layout()
+}
+function draftStatus(note=''){
+  const el=$('composeInfo'),value=textField.value;
+  const length=value.length>draftLimit*4?value.length:value.normalize('NFC').length;
+  const overflow=length>draftLimit;
+  const invalid=overflow||invalidText.test(value);
+  $('commit').textContent=composing?'완성':'보내기';
+  $('commit').disabled=!composing&&(!value||invalid);
+  textField.setAttribute('aria-invalid',String(invalid));
+  const counter=length.toLocaleString('ko-KR')+' / 1,024';
+  const issue=note||(overflow?'글자를 줄여 주세요 · '+counter:invalid?'한 줄의 일반 문자만 보낼 수 있습니다.':'');
+  el.textContent=issue||(length>unitLimit?counter:'');
+  el.classList.toggle('warning',!!issue);
+  el.hidden=$('composer').hidden||!el.textContent;
+  return !invalid
+}
+// A browser text packet carries exactly one string. Preserve UTF-16 pairs
+// on all engines and grapheme clusters on engines with Intl.Segmenter.
+function textPackets(text){
+  const packets=[];
+  let next='';
+  for(const item of segmenter?segmenter.segment(text):text){
+    const part=segmenter?item.segment:item;
+    if(part.length>unitLimit)return null;
+    if(next.length+part.length>unitLimit){packets.push(next);next=''}
+    next+=part
+  }
+  if(next)packets.push(next);
+  return packets
 }
 function commit(){
-  const text=$('text').value.normalize('NFC').replace(/[\u0000-\u001f\u007f-\u009f]/g,'');
-  if(text&&text.length<=128){events({kind:'text',text});$('text').value=''}
-  else if(!$('text').value)key('Enter')
+  if(composing){
+    // Let the platform finish the IME locally. This gesture never sends text.
+    textField.blur();textField.focus({preventScroll:true});
+    if(composing)draftStatus('글자 조합을 마친 뒤 다시 누르세요.');
+    return
+  }
+  if(!draftStatus()||!textField.value||!ready||!active||document.hidden)return;
+  const packets=textPackets(textField.value.normalize('NFC'));
+  if(!packets){draftStatus('너무 긴 조합 문자를 나눠 주세요.');return}
+  // Enqueue this single user action in order, never replay after reconnect.
+  if(socket?.readyState!==WebSocket.OPEN||socket.bufferedAmount>128*1024){
+    draftStatus('연결 상태를 확인한 뒤 다시 보내세요.');return
+  }
+  for(const text of packets){
+    if(!events({kind:'text',text}))return
+  }
+  textField.value='';draftStatus()
 }
+textField.addEventListener('compositionstart',()=>{composing=true;draftStatus()});
+textField.addEventListener('compositionend',()=>{composing=false;settledAt=performance.now();draftStatus()});
+textField.oninput=()=>draftStatus();
+textField.onpaste=e=>{
+  // Inspect only the paste operation initiated here. Do not access the system
+  // clipboard on connection or turn pasted newlines into remote keystrokes.
+  if(invalidText.test(e.clipboardData?.getData('text/plain')||'')){
+    e.preventDefault();draftStatus('줄바꿈과 탭을 빼고 붙여넣으세요.')
+  }
+};
+function imeBusy(e){return composing||e.isComposing||e.keyCode===229}
 for(const b of document.querySelectorAll('[data-key]')){
   b.onpointerdown=e=>e.preventDefault();
-  b.onclick=()=>key(b.dataset.key)
+  b.onclick=()=>{
+    if(composing){draftStatus('글자 조합을 마친 뒤 다시 누르세요.');return}
+    key(b.dataset.key)
+  }
 }
-$('text').onkeydown=e=>{
-  if(e.isComposing||e.keyCode===229)return;
-  if(e.key==='Enter'){e.preventDefault();commit()}
-  else if(e.key==='Backspace'&&!$('text').value){e.preventDefault();key('Backspace')}
+textField.onkeydown=e=>{
+  if(imeBusy(e))return;
+  if(e.key==='Enter'){
+    e.preventDefault();
+    if(!e.repeat&&performance.now()-settledAt>60)commit()
+  }else if(e.key==='Backspace'&&!textField.value&&performance.now()-settledAt>60){
+    e.preventDefault();key('Backspace')
+  }
+};
+textField.onbeforeinput=e=>{
+  if(!imeBusy(e)&&['insertLineBreak','insertParagraph'].includes(e.inputType)){
+    e.preventDefault();
+    if(performance.now()-settledAt>60)commit()
+  }
 };
 $('commit').onpointerdown=e=>e.preventDefault();
 $('commit').onclick=commit;
