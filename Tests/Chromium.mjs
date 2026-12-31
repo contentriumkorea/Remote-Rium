@@ -193,6 +193,17 @@ async function quality(){
       const p=document.getElementById("screen").getContext("2d").getImageData(3798,2116,1,1).data;
       return p[0]>225&&p[1]>165&&p[1]<205&&p[2]<25
     })()`),'Distant 4K change keeps the earlier patch '+mode);
+    let painted=await picture(rrd('native'));
+    for(let i=0;i<4;i++)painted=(await picture(rrd('four-'+i)))&&painted;
+    check(painted,'Windows compositor decodes four sparse patches '+mode);
+    check(await js(`(()=>{
+      const canvas=document.getElementById("screen");
+      const ctx=canvas.getContext('2d');
+      const gold=(x,y)=>{const p=ctx.getImageData(x,y,1,1).data;
+        return p[0]>225&&p[1]>165&&p[1]<205&&p[2]<25};
+      const green=ctx.getImageData(110,100,1,1).data;
+      return green[0]<30&&green[1]>160&&green[2]<65&&gold(1924,134)&&gold(226,2096)&&gold(3798,2116)
+    })()`),'Windows compositor keeps all four marks in their exact locations '+mode);
     if(!existsSync(join(out,mode+'-0.rrd'))||!choice||(mode==='both'&&choice!=='both'))continue;
     for(let i=0;i<3;i++){
       const old=await js(scan);

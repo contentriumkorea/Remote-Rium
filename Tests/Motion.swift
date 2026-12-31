@@ -53,6 +53,19 @@ import WebKit
                 const p=canvas.getContext("2d").getImageData(3798,2116,1,1).data;
                 return p[0]>225&&p[1]>165&&p[1]<205&&p[2]<25
                 ""","sparse-1"),"far PNG preserves the first 4K patch "+mode)
+            var updated=try await run("return await present(raw)","native")
+            for part in 0..<4 {
+                let ok=try await run("return await present(raw)","four-"+String(part))
+                updated=updated && ok
+            }
+            check(updated,"four sparse 4K packets decoded "+mode)
+            check(try await run("""
+                const ctx=canvas.getContext('2d');
+                const gold=(x,y)=>{const p=ctx.getImageData(x,y,1,1).data;
+                  return p[0]>225&&p[1]>165&&p[1]<205&&p[2]<25};
+                const green=ctx.getImageData(110,100,1,1).data;
+                return green[0]<30&&green[1]>160&&green[2]<65&&gold(1924,134)&&gold(226,2096)&&gold(3798,2116)
+                """),"four independent 4K updates remain visible "+mode)
             for _ in 0..<35 {
                 if try await run("return requests.length>0") {break}
                 try await Task.sleep(nanoseconds:30_000_000)

@@ -40,7 +40,7 @@ typedef struct {
     uint32_t codec, burst; /* codec 3 AVC, 4 HEVC. Set by the negotiated capture adapter. */
     uint32_t part; /* zero or the next subdivision of an oversized idle band */
     uint32_t followup_at; /* ephemeral opportunity after a small patch */
-    uint64_t pending; /* optional region to recrop from the latest capture */
+    uint64_t pending, pending2, pending3; /* oldest first, coordinates only */
 } RRVideoState;
 /* Returns x:y:w:h as four 16-bit fields. Zero means unchanged, UINT64_MAX invalid.
    Pass this result to rr_video_step on the same state before scanning again.

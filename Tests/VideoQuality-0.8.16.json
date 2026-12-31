@@ -34,7 +34,7 @@
       "firstBytes": 696452,
       "frames": 32,
       "mode": "avc",
-      "seconds": 0.9840811250032857,
+      "seconds": 0.9807629583228845,
       "source": "synthetic 4K typography translated 8 pixels per step"
     },
     {
@@ -44,8 +44,28 @@
       "firstBytes": 771516,
       "frames": 32,
       "mode": "both",
-      "seconds": 0.5512825833284296,
+      "seconds": 0.568548750015907,
       "source": "synthetic 4K typography translated 8 pixels per step"
+    }
+  ],
+  "multiple": [
+    {
+      "displayPixels": 8294400,
+      "exact": true,
+      "patchPNGBytes": 1448,
+      "patchPixels": 3072,
+      "regions": 3,
+      "source": "Separated marks on settled 4K typography with no new capture during drain",
+      "wholeJPEGBytes": 2747867
+    },
+    {
+      "displayPixels": 8294400,
+      "exact": true,
+      "patchPNGBytes": 1707,
+      "patchPixels": 4096,
+      "regions": 4,
+      "source": "Separated marks on settled 4K typography with no new capture during drain",
+      "wholeJPEGBytes": 2748627
     }
   ],
   "nativeRGBError": 1.3702677408854167,

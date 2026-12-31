@@ -27,7 +27,7 @@ fn rect(x:u32,y:u32,w:u32,h:u32)->u64 {
     ((x as u64)<<48) | ((y as u64)<<32) | ((w as u64)<<16) | h as u64
 }
 
-// Two small, distant edits can enclose a whole desktop. Keep a tight bound
+// A few distant changes can enclose a whole desktop. Keep a tight bound
 // on the extra work, even for a fully changing 4K surface. We never allocate
 // tiles or keep pixel addresses between calls.
 #[derive(Default,Clone,Copy)]
@@ -61,30 +61,41 @@ impl Region {
         (left<right&&top<bottom&&right<=w&&bottom<=h).then_some(Self{left,top,right,bottom})
     }
 }
+const MAX_REGIONS:usize=4;
 struct Sparse {
-    a:Region,b:Region,remaining:u32,
+    regions:[Region;MAX_REGIONS], used:usize, remaining:u32,
 }
 impl Sparse {
     fn add(&mut self,x:u32,y:u32,end:u32) {
         self.remaining-=1;
-        if self.a.close(x,y) { self.a.include(x,y,end); }
-        else if self.b.close(x,y) { self.b.include(x,y,end); }
-        else { self.remaining=0; }
-    }
-    fn select(self,all:Region,w:u32,h:u32,pending:&mut u64)->u64 {
-        let full=all.aligned(w,h);
-        if self.remaining!=0 && self.b.right!=0 && full.area()>=8192 {
-            let (a,b)=(self.a.aligned(w,h),self.b.aligned(w,h));
-            let total=a.area()+b.area();
-            if total<=65_536 && total*4<=full.area() &&
-               (a.right<=b.left||b.right<=a.left||a.bottom<=b.top||b.bottom<=a.top){
-                // Send the old pending area first. Repeated changes in the
-                // opposite corner must not postpone it indefinitely.
-                *pending=b.pack();
-                return a.pack();
-            }
+        for r in &mut self.regions[..self.used] {
+            if r.close(x,y) { r.include(x,y,end);return; }
         }
-        full.pack()
+        if self.used==MAX_REGIONS { self.remaining=0;return; }
+        self.regions[self.used].include(x,y,end);
+        self.used+=1;
+    }
+    fn select(mut self,all:Region,w:u32,h:u32,s:&mut VideoState)->u64 {
+        let full=all.aligned(w,h);
+        if self.remaining==0 || self.used<2 || full.area()<8192 {return full.pack();}
+        let mut area=0;
+        for i in 0..self.used {
+            let a=self.regions[i].aligned(w,h);
+            area+=a.area();
+            if area>65_536 || area*4>full.area() {return full.pack();}
+            for b in &self.regions[..i] {
+                if a.right>b.left && b.right>a.left && a.bottom>b.top && b.bottom>a.top {
+                    return full.pack();
+                }
+            }
+            self.regions[i]=a;
+        }
+        // Oldest outstanding coordinates come first. A later diff updates
+        // those regions in place, never storing stale pixels for transmission.
+        s.pending=self.regions[1].pack();
+        if self.used>=3 {s.pending2=self.regions[2].pack();}
+        if self.used>=4 {s.pending3=self.regions[3].pack();}
+        self.regions[0].pack()
     }
 }
 
@@ -100,13 +111,24 @@ pub unsafe extern "C" fn rr_regions(source:*const u8, bytes:u32, pitch:u32, w:u3
     let s=unsafe { &mut *state };
     s.followup_at=0;
     let split=s.width==w && s.height==h && s.preview==0;
-    let Some(carry)=Region::unpack(if split {s.pending}else{0},w,h) else {return u64::MAX;};
-    s.pending=0;
-    let mut sparse=Sparse{a:carry,b:Region::default(),remaining:if split{8193}else{0}};
+    let mut all=Region::default();
+    let mut sparse=Sparse{regions:[Region::default();MAX_REGIONS],used:0,remaining:if split{8193}else{0}};
+    if split {
+        for (i,value) in [s.pending,s.pending2,s.pending3].into_iter().enumerate() {
+            if value==0 {continue;}
+            if i!=sparse.used {return u64::MAX;}
+            let Some(r)=Region::unpack(value,w,h) else {return u64::MAX;};
+            sparse.regions[i]=r;sparse.used+=1;
+            // Keep the entire union for a safe one-frame fallback, even
+            // when a fifth mark appears or a new edit overlaps an old box.
+            all.include(r.left,r.top,r.right);
+            all.bottom=all.bottom.max(r.bottom);
+        }
+    }
+    s.pending=0;s.pending2=0;s.pending3=0;
     let current=unsafe{slice::from_raw_parts(source,(pitch*(h-1)+w*4) as usize)};
     let previous=unsafe{slice::from_raw_parts_mut(shadow,(w*h*4) as usize)};
     let row=(w*4) as usize;
-    let mut all=carry;
     for y in 0..h {
         let a=(pitch*y) as usize;
         let b=row*y as usize;
@@ -135,7 +157,7 @@ pub unsafe extern "C" fn rr_regions(source:*const u8, bytes:u32, pitch:u32, w:u3
         }
         if end!=0 { all.include(start,y,end); }
     }
-    sparse.select(all,w,h,&mut s.pending)
+    sparse.select(all,w,h,s)
 }
 
 #[repr(C)]
@@ -143,7 +165,7 @@ pub unsafe extern "C" fn rr_regions(source:*const u8, bytes:u32, pitch:u32, w:u3
 pub struct VideoState {
     width:u32, height:u32, movement:u32, refined_at:u32, next_row:u32,
     preview:u32, throttled:u32, slow_at:u32, codec:u32, burst:u32, part:u32,
-    followup_at:u32, pending:u64,
+    followup_at:u32, pending:u64, pending2:u64, pending3:u64,
 }
 #[repr(C)]
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
@@ -168,8 +190,13 @@ fn schedule(s:&mut VideoState,w:u32,h:u32,dirty:u64,now:u32,delay:u32) -> Option
         *s=VideoState{width:w,height:h,movement:now,refined_at:now,codec:s.codec,..VideoState::default()};
         return Some(VideoPlan{mode: if w*h<=MAX_PATCH {EXACT}else{JPEG},..full});
     }
-    // With no fresh capture, finish the existing pair on the last surface.
-    let dirty=if dirty==0 {core::mem::take(&mut s.pending)} else {dirty};
+    // Drain one region per ordinary send credit. With a fresh surface the
+    // scan has already reconciled every outstanding region with new pixels.
+    let dirty=if dirty==0 {
+        let first=s.pending;
+        s.pending=s.pending2;s.pending2=s.pending3;s.pending3=0;
+        first
+    } else {dirty};
     if delay>=85 {s.throttled=1; s.slow_at=now;}
     if s.throttled!=0 && now.wrapping_sub(s.slow_at)>900 {s.throttled=0;}
     let age=now.wrapping_sub(s.movement);
@@ -196,7 +223,7 @@ fn schedule(s:&mut VideoState,w:u32,h:u32,dirty:u64,now:u32,delay:u32) -> Option
         }
         if area<=196_608 {
             // A pointer or small animation must not indefinitely postpone
-            // restoring unrelated text. Never jump ahead of a second patch.
+            // restoring unrelated text. Never jump ahead of a waiting patch.
             if area<=16_384 && s.pending==0 && s.preview==0 && s.throttled==0 &&
                s.next_row<h && age>=280 {
                 // Round up to odd ticks so zero can mean "no offer" at wrap.
@@ -432,7 +459,7 @@ mod tests {
         assert_eq!(schedule(&mut s,w,h,0,430,0).unwrap().mode,0);
     }
     #[test]
-    fn sparse_pair_yields_to_recovery_resize_or_a_third_distant_edit(){
+    fn sparse_edits_preserve_age_order_and_yield_to_recovery_or_resize(){
         let (w,h)=(960u32,608u32);
         let mut src=vec![0u8;(w*h*4) as usize];
         let mut old=src.clone();
@@ -441,8 +468,8 @@ mod tests {
         assert_eq!(compare(&mut s,&src,&mut old,w,h),rect(0,0,16,16));
         assert_eq!(s.pending,rect(944,0,16,16));
         src[0]=3;src[(4*607*w+4*480) as usize]=4;
-        assert_eq!(compare(&mut s,&src,&mut old,w,h),rect(0,0,w,h));
-        assert_eq!(s.pending,0);
+        assert_eq!(compare(&mut s,&src,&mut old,w,h),rect(944,0,16,16));
+        assert_eq!((s.pending,s.pending2,s.pending3),(rect(0,0,16,16),rect(480,592,16,16),0));
         old.fill(0);src[(4*607*w+4*480) as usize]=0;
         s.preview=2;
         let next=compare(&mut s,&src,&mut old,w,h);
@@ -457,6 +484,77 @@ mod tests {
         s.pending=rect(999,5,7,9);
         assert_eq!(compare(&mut s,&src,&mut old,h,w),u64::MAX);
     }
+    #[test]
+    fn four_corners_rotate_in_order_and_recut_the_latest_pixels() {
+        let (w,h)=(1025u32,513u32);
+        let mut src=vec![0u8;(w*h*4) as usize];
+        let mut old=src.clone();
+        let mut s=VideoState{width:w,height:h,next_row:h,codec:4,..VideoState::default()};
+        let points=[0,4*(w-1),4*w*(h-1),4*(w*h-1)];
+        let boxes=[rect(0,0,16,16),rect(1024,0,1,16),rect(0,512,16,1),rect(1024,512,1,1)];
+        for i in 0..96usize {
+            for n in points {src[n as usize]=1+i as u8;}
+            let first=compare(&mut s,&src,&mut old,w,h);
+            assert_eq!([first,s.pending,s.pending2,s.pending3],core::array::from_fn(|k|boxes[(k+i)%4]));
+            assert_eq!(old[points[i%4] as usize],1+i as u8);
+            let t=17*i as u32;
+            let p=schedule(&mut s,w,h,first,t,0).unwrap();
+            assert_eq!((p.mode,s.preview,s.burst),(EXACT,0,0));
+            assert!(!followup(&mut s,t+1,0));
+        }
+        for i in 0..3usize {
+            let p=schedule(&mut s,w,h,0,1700+i as u32,0).unwrap();
+            assert_eq!(rect(p.x,p.y,p.width,p.height),boxes[i]);
+        }
+        assert_eq!(s.pending|s.pending2|s.pending3,0);
+        assert_eq!(compare(&mut s,&src,&mut old,w,h),0);
+        assert_eq!(schedule(&mut s,w,h,0,1800,0).unwrap().mode,0);
+    }
+
+    #[test]
+    fn fifth_distant_change_falls_back_without_losing_old_regions() {
+        let (w,h)=(1024u32,512u32);
+        let mut src=vec![0u8;(w*h*4) as usize];let mut old=src.clone();
+        let mut s=VideoState{width:w,height:h,..VideoState::default()};
+        for pixel in [0,w-1,w*(h-1),w*h-1]{src[pixel as usize*4]=77;}
+        assert_eq!(compare(&mut s,&src,&mut old,w,h),rect(0,0,16,16));
+        assert_ne!(s.pending3,0);
+        for pixel in [150*w+220,250*w+700]{src[pixel as usize*4]=191;}
+        // Three unsent corners and two new marks cannot fit in four slots.
+        assert_eq!(compare(&mut s,&src,&mut old,w,h),rect(0,0,w,h));
+        assert_eq!(s.pending|s.pending2|s.pending3,0);
+        assert_eq!(compare(&mut s,&src,&mut old,w,h),0);
+    }
+
+    #[test]
+    fn sparse_overlap_and_over_budget_never_emit_partial_work() {
+        let (w,h)=(1200,600);
+        let r=|x,y,right,bottom|Region{left:x,top:y,right,bottom};
+        let mut s=VideoState::default();
+        for regions in [
+            [r(1,4,70,32),r(69,19,72,28),r(800,471,818,490),r(1168,576,w,h)],
+            [r(0,0,141,120),r(350,22,500,149),r(86,175,229,300),r(1016,472,w,h)]
+        ]{
+            let group=Sparse{regions,used:4,remaining:100};
+            assert_eq!(group.select(r(0,0,w,h),w,h,&mut s),rect(0,0,w,h));
+            assert_eq!(s.pending|s.pending2|s.pending3,0);
+        }
+    }
+
+    #[test]
+    fn queued_edits_are_invalidated_by_resize_and_invalid_state_cannot_skip_a_slot() {
+        let (w,h)=(320u32,200u32);
+        let mut state=VideoState{width:w,height:h,pending2:rect(40,40,8,8),..VideoState::default()};
+        let src=vec![0u8;(w*h*4) as usize];let mut old=src.clone();
+        assert_eq!(compare(&mut state,&src,&mut old,w,h),u64::MAX);
+        state.pending=rect(0,0,4,4);state.pending3=rect(w-1,h-1,2,2);
+        assert_eq!(compare(&mut state,&src,&mut old,w,h),u64::MAX);
+        state.pending3=rect(w-1,h-1,1,1);
+        let p=schedule(&mut state,h,w,0,400,0).unwrap();
+        assert_eq!((p.width,p.height,p.x,p.y),(h,w,0,0));
+        assert_eq!(state.pending|state.pending2|state.pending3,0);
+    }
+
     #[test]
     fn sparse_replay_covers_every_pixel_after_random_edits() {
         let (w,h)=(517u32,263u32);
@@ -478,24 +576,31 @@ mod tests {
                 let j=i+(4*plan.width) as usize;
                 painted[i..j].copy_from_slice(&old[i..j]);
             }
-            // The only unpainted bytes may be inside a single pending box.
-            let p=Region::unpack(s.pending,w,h).unwrap();
-            if s.pending!=0 {
+            // Fill the outstanding rectangles only in a copy. No other pixel
+            // may be missing and the next step must start at the real viewer.
+            let mut check=painted.clone();
+            for q in [s.pending,s.pending2,s.pending3] {
+                let p=Region::unpack(q,w,h).unwrap();
                 for y in p.top..p.bottom {
                     let i=((y*w+p.left)*4) as usize;
                     let j=((y*w+p.right)*4) as usize;
-                    // All bytes in pending are permitted to differ. Do not
-                    // mark them as painted before the next real step.
-                    let row=(y*w*4) as usize;
-                    assert_eq!(&painted[row..i],&src[row..i]);
-                    assert_eq!(&painted[j..row+(4*w) as usize],&src[j..row+(4*w) as usize]);
+                    check[i..j].copy_from_slice(&src[i..j]);
                 }
             }
-            let before=(p.top*w*4) as usize;
-            let after=(p.bottom*w*4) as usize;
-            assert_eq!(&painted[..before],&src[..before]);
-            assert_eq!(&painted[after..],&src[after..]);
+            assert!(check==src,"unaccounted changed pixels at frame {frame}");
         }
+        for _ in 0..3 {
+            if s.pending==0 {break;}
+            let plan=schedule(&mut s,w,h,0,8300,0).unwrap();
+            assert_eq!(plan.mode,EXACT);
+            for y in plan.y..plan.y+plan.height {
+                let i=((y*w+plan.x)*4) as usize;
+                let j=i+(4*plan.width) as usize;
+                painted[i..j].copy_from_slice(&old[i..j]);
+            }
+        }
+        assert!(painted==src);
+        assert_eq!(s.pending|s.pending2|s.pending3,0);
     }
 
     #[test]

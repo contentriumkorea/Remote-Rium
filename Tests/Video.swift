@@ -227,6 +227,44 @@ extension Interop {
         let sparseStats:[String:Any]=["wholeJPEGBytes":entire.count,"pairPNGBytes":sparseBytes,
             "changedAreaSent":sparsePixels,"exact":sparseExact,"displayPixels":cw*ch,
             "source":"Two distant marks on settled 4K typography"]
+        // Cursor, clock and two status indicators. Capture once, then let
+        // the normal sender drain the remaining coordinates on spare turns.
+        var multiStats=[[String:Any]]()
+        for count in [3,4] {
+            let source=try scene(0,pointer:true)
+            guard CVPixelBufferLockBaseAddress(source,[])==kCVReturnSuccess,
+                  let ptr=CVPixelBufferGetBaseAddress(source) else {throw WireFailure.transport}
+            for (xx,yy) in [(cw-48,ch-52),(cw/2,130),(220,ch-70)].prefix(count-1) {
+                for y in yy..<(yy+20) {
+                    let row=ptr.advanced(by:y*CVPixelBufferGetBytesPerRow(source)).assumingMemoryBound(to:UInt32.self)
+                    for x in xx..<(xx+18){row[x]=0xfff0ba03}
+                }
+            }
+            CVPixelBufferUnlockBaseAddress(source,[])
+            let fullHost=MacDesktop(),multi=MacDesktop()
+            fullHost.video?.enable();multi.video?.enable()
+            guard let jpeg=try fullHost.nextFrame(source,now:2700),valid(jpeg),jpeg[16]==1,
+                  try multi.nextFrame(surface,now:1000) != nil else {throw WireFailure.transport}
+            for n in 0..<22 { _=try multi.nextFrame(nil,now:UInt32(1500+50*n)) }
+            var composite=output,bytes=0,areaSent=0
+            for i in 0..<count {
+                guard let part=try multi.nextFrame(i==0 ? source : nil,now:UInt32(2700+17*i)),
+                      valid(part),part[16]==2,let image=CIImage(data:part.dropFirst(18)) else {throw WireFailure.transport}
+                let x=word(part,8),y=word(part,10),w=word(part,12),h=word(part,14)
+                let origin=CGAffineTransform(translationX:CGFloat(x),y:CGFloat(ch-y-h))
+                composite=image.transformed(by:origin).composited(over:composite)
+                bytes+=part.count;areaSent+=w*h
+                if count==4 {try part.write(to:dir.appendingPathComponent("four-"+String(i)+".rrd"))}
+            }
+            let quiet=try multi.nextFrame(nil,now:2870)
+            check(quiet==nil && areaSent<=8192 && bytes*100<jpeg.count,
+                  "Separated changes avoid a full 4K repaint and drain once, count "+String(count))
+            let exact=pixels(composite,area)==pixels(CIImage(cvPixelBuffer:source),area)
+            check(exact,"All pixels match after sparse 4K updates, count "+String(count))
+            multiStats.append(["regions":count,"wholeJPEGBytes":jpeg.count,"patchPNGBytes":bytes,
+                "patchPixels":areaSent,"displayPixels":cw*ch,"exact":exact,
+                "source":"Separated marks on settled 4K typography with no new capture during drain"])
+        }
         let held=try host.nextFrame(surface,now:2700)
         check(held==nil,"Identical 4K samples stop sending after refinement")
         let mouse=try scene(0,pointer:true)
@@ -291,7 +329,7 @@ extension Interop {
             check(fallback[16]==1 && fallback[17]==0 && demo.video?.negotiate(option)==false,
                   "Viewer decoder fallback repaints even if capture is idle "+mode)
         }
-        let stats:[String:Any]=["active":activeStats,"sparse":sparseStats,"mixed":mixedStats,"motion":videoResults,"baselineRGBError":before,"nativeRGBError":firstError,"settledRGBError":after,
+        let stats:[String:Any]=["multiple":multiStats,"active":activeStats,"sparse":sparseStats,"mixed":mixedStats,"motion":videoResults,"baselineRGBError":before,"nativeRGBError":firstError,"settledRGBError":after,
             "baselineBytes":old.count,"firstNativeBytes":full.count,"losslessRefreshBytes":polishBytes,
             "pointerBytes":patch.count,"refinedRows":rows,"width":cw,"height":ch,"samplePixels":Int(sample.width*sample.height)]
         try JSONSerialization.data(withJSONObject:stats,options:[.prettyPrinted,.sortedKeys])

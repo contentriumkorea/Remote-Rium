@@ -43,7 +43,7 @@ const DOWN: u32 = 4;
 
 #[unsafe(no_mangle)]
 pub extern "C" fn rr_version() -> u32 {
-    12
+    13
 }
 
 // Pinch magnification, in millionths. Each session owns its own remainder.

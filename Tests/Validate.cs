@@ -142,6 +142,29 @@ finally { System.Runtime.InteropServices.Marshal.FreeHGlobal(memory); }
         Assert(Core.rr_video_step(ref sparse,w,h,third,60,0,out p)==1 && p.Mode==2 && p.X==0 &&
                sparse.Pending==0 && Scan()==0,
             "Windows drains sparse changes after one unchanged capture");
+        change[0]=7;change[4*(w-1)]=12;change[4*w*(h-1)]=14;change[^1]=23;
+        ulong corner=Scan();
+        Assert(corner==0x0000000000100010UL && sparse.Pending==0x0400000000010010UL &&
+            sparse.Pending2==0x0000020000100001UL && sparse.Pending3==0x0400020000010001UL &&
+            Core.rr_video_step(ref sparse,w,h,corner,80,0,out p)==1 && p.Mode==2 && p.X==0 && p.Y==0,
+            "Windows retains three clipped coordinates after sending the first of four corners");
+        change[4*(w-1)]=87;change[0]=45;
+        corner=Scan();
+        Assert(corner==0x0400000000010010UL && last[4*(w-1)]==87 &&
+            Core.rr_video_step(ref sparse,w,h,corner,96,0,out p)==1 && p.Mode==2 && p.X==1024 && p.Y==0 &&
+            Core.rr_video_followup(ref sparse,99,3)==0,
+            "Windows recrops the waiting corner and never spends its slot on a background refresh");
+        var boxes=new System.Collections.Generic.List<(uint,uint)>();
+        for(uint i=0;i<3;i++)
+        {
+            if (Core.rr_video_step(ref sparse,w,h,0,100+i,0,out p)==1 && p.Mode==2) boxes.Add((p.X,p.Y));
+        }
+        Assert(boxes.SequenceEqual(new (uint,uint)[]{(0,512),(1024,512),(0,0)}) &&
+            (sparse.Pending|sparse.Pending2|sparse.Pending3)==0 && Scan()==0,
+            "Windows drains three remaining regions in order without an extra screen capture");
+        change[0]=93;change[4*(w-1)]=61;change[4*w*(h-1)]=17;change[^1]=47;change[4*(w*212+400)]=114;
+        Assert(Scan()==((ulong)w<<16|h) && (sparse.Pending|sparse.Pending2|sparse.Pending3)==0,
+            "Windows uses a complete frame for five separated changes");
     }
     finally {System.Runtime.InteropServices.Marshal.FreeHGlobal(sparseMemory);}
 }

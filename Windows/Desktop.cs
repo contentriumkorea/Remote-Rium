@@ -177,9 +177,12 @@ internal sealed class WindowsDesktop(Client owner) : ISharedDesktop
         bool detail = Video.Detail;
         // The sender has already acquired its next regular picture credit.
         // Never recapture or advance the 16 ms sampling clock for a refinement.
-        bool refine = detail && state.FollowupAt != 0 && (Video.Codec != 1 || fallback)
-            && Core.rr_video_followup(ref state,unchecked((uint)now),Video.Delay) == 1;
-        if (!refine)
+        // While waiting for the next capture, finish pending small regions
+        // from this surface. Once a new sample is due, scan that one instead.
+        bool reuse = detail && (Video.Codec != 1 || fallback) &&
+            ((state.Pending != 0 && now - previousUpdate < 16 && Video.Delay <= 12) ||
+             (state.FollowupAt != 0 && Core.rr_video_followup(ref state,unchecked((uint)now),Video.Delay) == 1));
+        if (!reuse)
         {
             if (now - previousUpdate < (detail ? 16 : 33)) return null;
             previousUpdate = now;
@@ -206,7 +209,7 @@ internal sealed class WindowsDesktop(Client owner) : ISharedDesktop
         }
         if (motion!=null && now-lastMotion>3000) { motion.Dispose(); motion=null; }
         state.Codec=videoFailed ? 0 : choice;
-        ulong change=refine ? 0 : Difference(source);
+        ulong change=reuse ? 0 : Difference(source);
         uint delay=Video.Delay; Video.Delay=0;
         if (Core.rr_video_step(ref state,width,height,change,unchecked((uint)now),delay,out var plan)!=1)
             throw new InvalidDataException();

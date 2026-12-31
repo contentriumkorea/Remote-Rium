@@ -45,7 +45,7 @@ internal static class Core
     internal struct VideoState
     {
         public uint Width, Height, Movement, RefinedAt, NextRow, Preview, Throttled, SlowAt, Codec, Burst, Part, FollowupAt;
-        public ulong Pending;
+        public ulong Pending, Pending2, Pending3;
     }
     [StructLayout(LayoutKind.Sequential)]
     internal struct VideoPlan
@@ -99,7 +99,7 @@ internal static class Core
     internal static readonly Dictionary<string, uint> Ids = new(StringComparer.Ordinal);
     static Core()
     {
-        if (rr_version() != 12 || rr_words() > 4096 || rr_words() < 2) throw new InvalidOperationException("Rust 구성 요소 버전을 확인하세요.");
+        if (rr_version() != 13 || rr_words() > 4096 || rr_words() < 2) throw new InvalidOperationException("Rust 구성 요소 버전을 확인하세요.");
         for (uint id = 0; id < Mouse; id++)
         {
             string? name = Marshal.PtrToStringUTF8(rr_code(id));
