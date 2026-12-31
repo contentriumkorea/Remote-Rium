@@ -15,7 +15,7 @@
     <Nullable>enable</Nullable>
     <AssemblyName>Remote Rium</AssemblyName>
     <RootNamespace>RemoteRium</RootNamespace>
-    <Version>0.8.6</Version>
+    <Version>0.8.7</Version>
     <Company>Contentrium</Company>
     <Product>Remote Rium</Product>
     <ApplicationIcon Condition="'$(RiumIcon)' != ''">$(RiumIcon)</ApplicationIcon>

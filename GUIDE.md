@@ -20,7 +20,7 @@
 | [macOS 13 이상](https://github.com/contentriumkorea/Remote-Rium/releases/latest/download/RemoteRium-macOS.dmg) | DMG 창에서 왼쪽 앱을 오른쪽 **응용 프로그램**으로 드래그하세요. 복사 후 응용 프로그램의 **Remote Rium**을 엽니다. 기본 경로는 `/Applications/Remote Rium.app`이며 사용자 응용 프로그램 폴더도 지원합니다. |
 | [Windows 11 x64](https://github.com/contentriumkorea/Remote-Rium/releases/latest/download/RemoteRium-Windows-x64.exe) | EXE에서 **설치하고 시작**을 누르세요. `%LOCALAPPDATA%\Programs\Remote Rium`에 설치하고 바탕 화면과 시작 메뉴에 바로가기를 만듭니다. .NET을 포함하며 [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/#download)이 필요합니다. |
 
-![Mac 첫 실행 권한 확인과 수신 설정](Tests/install-0.8.6.png)
+![Mac 첫 실행 권한 확인과 수신 설정](Tests/install-0.8.7.png)
 
 DMG 안의 Mac 앱은 Developer ID 서명과 공증을 거쳤습니다. Windows 배포본은 자체 서명된 테스트 빌드이므로 게시자 경고가 나타날 수 있습니다. 보안 기능을 끄거나 신뢰할 수 있는 루트에 인증서를 추가할 필요가 없습니다. 파일이 예상과 다르면 실행하지 마세요.
 
@@ -70,7 +70,7 @@ Get-AuthenticodeSignature .\RemoteRium-Windows-x64.exe
 
 각 항목의 **허용하기**를 누르고 시스템 설정에서 Remote Rium을 켜세요. 앱으로 돌아오면 자동으로 다시 확인합니다. macOS가 재실행을 요구하면 **허용 후 앱 다시 열기**를 누르세요. 연결이 준비되면 **접속 대기 중**으로 바뀝니다.
 
-![Mac 수신 설정의 화면 및 입력 권한](Tests/permission-0.8.6.png)
+![Mac 수신 설정의 화면 및 입력 권한](Tests/permission-0.8.7.png)
 
 ### Windows에서 제어받기
 
@@ -78,9 +78,9 @@ Get-AuthenticodeSignature .\RemoteRium-Windows-x64.exe
 
 ## 컴퓨터에서 접속하기
 
-**모든 컴퓨터**에는 고정한 기기가 맨 위에 나옵니다. 같은 그룹에서는 연결 가능한 기기가 먼저 나옵니다. **온라인**은 Tailscale에 연결된 기기, **연결 가능**은 Remote Rium 수신이 확인된 컴퓨터만 표시합니다. 이 컴퓨터를 공유받은 쪽은 **수신 전용**에서 확인하세요. 창을 좁히면 왼쪽의 필터와 도구가 상단으로 옮겨집니다.
+**모든 컴퓨터**는 휴대폰이나 수신 전용 기기도 있으면 **모든 기기**로 표시됩니다. 이쪽에서 접속할 수 있는 컴퓨터가 위에 나오고, 수신 전용 기기는 아래에 모아 보여줍니다. 고정한 기기는 해당 그룹 안에서 맨 위에 나옵니다. **온라인**은 Tailscale에 연결된 기기, **연결 가능**은 Remote Rium 수신이 확인된 컴퓨터만 표시합니다. 이 컴퓨터를 공유받은 쪽은 **수신 전용**에서 확인하세요. 창을 좁히면 왼쪽의 필터와 도구가 상단으로 옮겨집니다.
 
-1. 원하는 컴퓨터 이름이나 **연결**을 누릅니다. 이름, 별칭, MagicDNS 주소 또는 Tailscale IP를 입력하고 Enter를 눌러도 됩니다. 입력한 주소는 Tailscale 목록 안에서만 찾습니다. `ㅍㅈㅅ`으로 `편집실 01`과 `편집실 02`를 함께 찾을 수 있습니다. 이름이 겹치거나 IP 주소를 일부만 입력한 경우에는 목록에서 직접 선택하세요.
+1. 원하는 컴퓨터 이름이나 **연결**을 누릅니다. 이름, 별칭, MagicDNS 주소 또는 Tailscale IP를 입력하고 Enter를 눌러도 됩니다. 포트 없는 숫자 주소와 HTTPS 링크를 붙여넣을 수도 있습니다. 입력한 주소는 Tailscale 목록에서만 찾습니다. `ㅍㅈㅅ`으로 `편집실 01`과 `편집실 02`를 함께 찾을 수 있습니다. 이름이 겹치거나 IP 주소를 일부만 입력한 경우에는 목록에서 직접 선택하세요.
 2. 첫 화면을 표시하면 활성 창에서 마우스 이동, 클릭, 드래그, 가로·세로 스크롤과 일반 키가 바로 전달됩니다. 여백으로 마우스를 옮겨도 커서가 화면 끝으로 튀지 않습니다. 드래그를 하다 여백에서 버튼을 놓으면 원격 컴퓨터에서도 버튼이 풀립니다.
 3. 시스템 단축키까지 전달하려면 **Ctrl + Shift + I**로 커맨드 모드를 켜세요. 같은 키로 끄면 일반 입력은 계속됩니다. 전환 시 상단에 ON 또는 OFF가 잠시 표시됩니다. 창이 비활성화되면 눌린 키와 버튼을 해제합니다.
 4. 원격 창을 닫으면 기기 목록으로 돌아옵니다. 목록 창을 닫아도 접속 대기는 계속됩니다.
@@ -89,11 +89,21 @@ Get-AuthenticodeSignature .\RemoteRium-Windows-x64.exe
 
 기기 옆 **ⓘ**에서 별칭을 지정할 수 있습니다. 이름을 비우고 저장하면 원래 표시로 돌아갑니다. Tailscale에서 실제 이름을 숨긴 경우에는 공유받은 사용자 표시 이름과 주소 일부를 사용하고, 사용자 이름도 없으면 **공유 기기**로 표시합니다. 자주 쓰는 컴퓨터는 **목록 상단에 고정**을 켜고 **저장**하세요. 메뉴 막대와 작업 표시줄의 연결 목록에도 고정 순서가 적용됩니다. 별칭과 고정은 지금 사용하는 컴퓨터에만 저장되며 상대 기기의 접속 권한은 바뀌지 않습니다.
 
-[기기 정보 열기](Tests/device-details-0.8.6.png) · [목록에 고정한 모습](Tests/pinned-0.8.6.png)
+[기기 정보 열기](Tests/device-details-0.8.7.png) · [목록에 고정한 모습](Tests/pinned-0.8.7.png)
 
-![기기 이름과 연결 상태](Tests/devices-0.8.6.png)
+![기기 이름과 연결 상태](Tests/devices-0.8.7.png)
 
-[다크 모드](Tests/devices-dark-0.8.6.png) · [수신 전용 목록](Tests/incoming-0.8.6.png)
+[다크 모드](Tests/devices-dark-0.8.7.png) · [수신 전용 목록](Tests/incoming-0.8.7.png)
+
+### 수신 전용 기기만 보일 때
+
+**수신 전용**인 컴퓨터에서 이쪽으로 접속할 수 있어도 이쪽에서 그 컴퓨터로 접속할 수 있는 것은 아닙니다. 기기 이름이나 **연결 방법**을 눌러 확인하세요.
+
+1. 같은 Tailscale 네트워크라면 접속하려는 컴퓨터가 목록에 표시되고 접근이 허용되어 있는지 확인하세요.
+2. 서로 다른 네트워크라면 상대 컴퓨터의 관리자가 [Tailscale 공유 안내](https://tailscale.com/docs/features/sharing)에 따라 해당 컴퓨터를 이쪽 계정에 공유해야 합니다. 이쪽에서 초대를 수락하세요.
+3. 상대 컴퓨터에서 Remote Rium이 **접속 대기 중**이면 **다시 확인**을 누르세요. **연결 가능한 컴퓨터 보기**를 눌러 원하는 기기를 선택합니다. 앱이 공유 설정을 변경하거나 대신 초대하지 않습니다.
+
+[두 방향이 섞인 목록](Tests/mixed-devices-0.8.7.png) · [연결 방법과 현재 상태](Tests/connection-help-0.8.7.png)
 
 ## 화질과 연결 속도
 
@@ -126,17 +136,17 @@ Get-AuthenticodeSignature .\RemoteRium-Windows-x64.exe
 
 다른 서비스가 443을 사용하면 기본 링크를 유지합니다. 80만 사용 중이면 HTTPS 주소는 사용할 수 있습니다. 다른 서비스를 변경하거나 인터넷에 포트를 열 필요가 없습니다.
 
-![모바일 연결과 예시 QR 코드](Tests/link-0.8.6.png)
+![모바일 연결과 예시 QR 코드](Tests/link-0.8.7.png)
 
 <p align="center">
-  <img src="Tests/mobile-0.8.6.png" width="30%" alt="연결할 컴퓨터 확인">
-  <img src="Tests/mobile-session-0.8.6.png" width="30%" alt="테스트 화면과 터치 도구">
-  <img src="Tests/mobile-keyboard-0.8.6.png" width="30%" alt="문자 입력과 편집 키">
+  <img src="Tests/mobile-0.8.7.png" width="30%" alt="연결할 컴퓨터 확인">
+  <img src="Tests/mobile-session-0.8.7.png" width="30%" alt="테스트 화면과 터치 도구">
+  <img src="Tests/mobile-keyboard-0.8.7.png" width="30%" alt="문자 입력과 편집 키">
 </p>
 
 가로로 돌려도 입력하던 내용은 유지됩니다. 아래처럼 화면 높이가 줄면 **키보드**와 **연결 종료**가 양쪽에 나뉩니다. 아주 낮은 화면에서는 **키보드**를 다시 눌러 닫으면 숨은 도구가 돌아옵니다. 커서 모드에서 **확대**를 누르면 가리키는 위치를 따라갑니다.
 
-![가로 화면에서 키보드를 펼친 상태](Tests/mobile-landscape-0.8.6.png)
+![가로 화면에서 키보드를 펼친 상태](Tests/mobile-landscape-0.8.7.png)
 
 | 원하는 동작 | 휴대폰에서 |
 | --- | --- |
@@ -173,11 +183,11 @@ Get-AuthenticodeSignature .\RemoteRium-Windows-x64.exe
 
 짧게 누르기는 0.28초 안에 단독으로 눌렀다 떼는 동작입니다. 오른쪽 Option·Alt나 F18을 길게 누르거나 해당 옵션을 끄면 원래 키를 보냅니다. 예를 들어 Windows에서 Alt + Tab을 누르면 원격 앱 전환을 요청합니다. 키보드가 오른쪽 Alt 자체를 한영 키로 보고하는 경우에는 전용 한영 키 규칙을 따릅니다.
 
-![원격 한영 전환의 기본 설정](Tests/keyboard-0.8.6.png)
+![원격 한영 전환의 기본 설정](Tests/keyboard-0.8.7.png)
 
 ## 시스템 단축키
 
-[키별 대응표](Tests/KeyboardMatrix-0.8.6.md)에서 접속하는 컴퓨터가 보낼 수 있는 키와 제어받는 컴퓨터가 처리할 수 있는 키를 확인할 수 있습니다. Windows의 Help와 숫자 패드 Clear도 원격 Mac으로 보냅니다. 반대로 Mac의 Fn과 방향키는 원격 Windows의 Home·End·Page Up·Page Down으로 변환합니다. Fn 단독, 원격 Mac의 F21–F24와 Print Screen 등에는 대응 키가 없습니다.
+[키별 대응표](Tests/KeyboardMatrix-0.8.7.md)에서 접속하는 컴퓨터가 보낼 수 있는 키와 제어받는 컴퓨터가 처리할 수 있는 키를 확인할 수 있습니다. Windows의 Help와 숫자 패드 Clear도 원격 Mac으로 보냅니다. 반대로 Mac의 Fn과 방향키는 원격 Windows의 Home·End·Page Up·Page Down으로 변환합니다. Fn 단독, 원격 Mac의 F21–F24와 Print Screen 등에는 대응 키가 없습니다.
 
 **Ctrl + Shift + I**는 양쪽 운영체제에서 커맨드 모드 전환에만 씁니다. Ctrl과 Shift를 누른 채 I만 다시 눌러도 꺼집니다. 창을 벗어나면 눌린 키를 해제합니다. 돌아온 뒤 커맨드 모드가 필요하면 다시 켜세요.
 
@@ -205,7 +215,7 @@ Command와 Windows 키, Option과 Alt가 서로 대응합니다. Control은 양�
 | 마우스 | 기본 5버튼, 동시 누름, 드래그, 두 축 휠을 처리합니다. `입력 설정`에서 포인터 고정과 앱이 수신한 버튼 6–10의 F13–F17 변환을 설정합니다. |
 | MX Master 4·3S | 엄지 휠과 부가 버튼은 운영체제가 넘겨주는 이벤트에 따라 달라집니다. 입력 테스트에 나타나지 않는 버튼은 사용 중인 Logitech 프로필에서 키 조합으로 할당해 확인합니다. 장치 자체의 햅틱, 휠 모드, 전용 제스처의 완전한 재현은 보장하지 않습니다. |
 
-![동시 키와 마우스 조합을 확인하는 입력 테스트](Tests/input-0.8.6.png)
+![동시 키와 마우스 조합을 확인하는 입력 테스트](Tests/input-0.8.7.png)
 
 ## 연결 상태별 확인 방법
 
@@ -229,7 +239,7 @@ Command와 Windows 키, Option과 Alt가 서로 대응합니다. Control은 양�
 
 ## 자동 업데이트
 
-![새 버전의 다운로드 진행률과 취소 버튼](Tests/updates-0.8.6.png)
+![새 버전의 다운로드 진행률과 취소 버튼](Tests/updates-0.8.7.png)
 
 - **마지막 버전 확인**은 서명된 버전 정보를 마지막으로 확인한 시각입니다. 내려받는 중 **취소**를 누르면 현재 버전을 유지합니다. 자동 업데이트 설정은 바뀌지 않습니다.
 - 인터넷 연결이 끊기거나 배포 정보가 설치본보다 이전이면 현재 앱을 유지합니다. 자동 확인이 켜져 있으면 첫 실패 후 2분, 두 번째 실패 후 10분, 이후 60분 간격으로 원격 연결이 없을 때 다시 확인합니다. 직접 확인할 수도 있습니다.

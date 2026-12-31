@@ -292,6 +292,33 @@ final class Harness {
         expect(incomingList as? Bool == true,"Seven shared devices can be inspected without offering an outbound connection")
         try await wait(240)
         try await snap(c.home,"incoming")
+        let sharingHelp = try await c.home.evaluateJavaScript("""
+            $('routeButton').click();
+            $('routeHelp').open&&$('routeSummary').textContent.includes('7대')&&
+            $('routeTitle').textContent.includes('Mac')&&$('routeRefresh').textContent==='다시 확인'
+            """)
+        expect(sharingHelp as? Bool == true, "Local sharing help explains direction without modifying the tailnet")
+        try await wait(150)
+        try await snap(c.home,"connection-help")
+        let routeReady = try await c.home.evaluateJavaScript("""
+            render({...demo,devices:[...sharedList,...demo.devices]});
+            const visible=$('routeState').textContent.includes('3대');
+            $('routeRefresh').click();
+            visible && !$('routeHelp').open && current.length===3 && current.every(eligible)
+            """)
+        expect(routeReady as? Bool == true, "Newly available computers can be selected without opening a session by surprise")
+        let routeOnly = try await c.home.evaluateJavaScript("""
+            render({...demo,devices:sharedList});
+            const reason=$('devices').textContent.includes('7대')&&!!$('devices').querySelector('.primary');
+            $('devices').querySelector('.primary')?.click();
+            const shown=$('routeHelp').open;$('routeClose').click();$('allPeers').click();
+            render({...demo,devices:[{...sharedList[0],pinned:true},...demo.devices,...sharedList.slice(1)]});
+            reason&&shown&&current[0].id==='edit'&&current[4].id==='guest0'&&
+            !$('devices').querySelector('.inbound .cta')&&$('direction').hidden
+            """)
+        expect(routeOnly as? Bool == true,"One-way shares are grouped below computers even when pinned")
+        try await wait(150)
+        try await snap(c.home,"mixed-devices")
         let changed = try await c.home.evaluateJavaScript("""
             $('allPeers').click();render({...demo,devices:[...demo.devices,...sharedList]});
             $('readyPeers').click();const readyOnly=current.length===3;
@@ -389,6 +416,8 @@ final class Harness {
         for q in [
             "편집실", "ㅍㅈㅅ", "ᄑᄌᄉ", "ㅍㅈㅅ01", "100.80.32.11", "https://edit01.example.ts.net:7443/",
             "https://edit01.example.ts.net:7443/display/main",
+            "http://100.80.32.11", "http://100.80.32.11:80/", "https://edit01.example.ts.net/",
+            "http://100.80.32.11:47831/#confirm",
         ] {
             let filtered = try await c.home.callAsyncJavaScript(
                 "document.getElementById('query').value=q;filter();return current.map(x=>x.id)",
@@ -409,6 +438,20 @@ final class Harness {
             document.documentElement.scrollWidth <= innerWidth && document.querySelector('footer').getBoundingClientRect().bottom <= innerHeight + 1
             """)
         expect(minimum as? Bool == true, "Footer and search fit at minimum Mac window size")
+        let compactHelp = try await c.home.evaluateJavaScript("""
+            render({...demo,devices:sharedList});
+            const bar=$('direction');
+            const fits=bar.scrollWidth<=bar.clientWidth+1&&$('notices').scrollHeight<=$('notices').clientHeight+1;
+            $('devices').querySelector('.row').click();
+            const how=$('routeHelp');
+            how.scrollTop=how.scrollHeight;
+            const button=$('routeRefresh').getBoundingClientRect(),box=how.getBoundingClientRect();
+            const active=how.open && how.scrollWidth<=how.clientWidth+1 &&
+              button.bottom<=box.bottom+1 && button.top>box.top && $('allTitle').textContent==='모든 기기';
+            $('routeClose').click();
+            fits&&active
+            """)
+        expect(compactHelp as? Bool == true,"A one-way row reveals reachable help even in the smallest window")
         let many = try await c.home.evaluateJavaScript("""
             const longTitle='색 보정 작업실 외부 디스플레이 '.repeat(6);
             render({...demo,devices:[{...demo.devices[0],name:longTitle,host:'',ips:['fd7a:115c:a1e0:abcd:1234:1234:1234:abcd']},...sharedList]});

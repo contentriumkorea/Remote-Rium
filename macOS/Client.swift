@@ -325,6 +325,11 @@ final class Client: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
             case "host", "screen", "control", "mobileHTTPS": handleHost(d)
             case "alias": rename(d)
             case "refresh": if opening == nil { refresh() }
+            case "sharingHelp":
+                if !testMode, NSApp.isActive, window.isKeyWindow,
+                   let url = URL(string:"https://tailscale.com/docs/features/sharing") {
+                    NSWorkspace.shared.open(url)
+                }
             case "open": if let id = d["id"] as? String { openPeer(id) }
             case "lab": if opening == nil && hostService.name == nil { startSession(Destination(peer: nil)) }
             case "inputAccess":

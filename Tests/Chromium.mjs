@@ -246,6 +246,23 @@ try {
   await js('render('+JSON.stringify(model)+')');
   await js("render({...model,devices:[{...model.devices[0],inboundOnly:true,open:false}]});true");
   check(await js("$('devices').querySelector('.device').disabled&&$('devices').firstChild.textContent.includes('수신 전용')&&!$('devices').querySelector('.cta')"),'Inbound-only peers are visible without a connection button');
+  const sharedOps=homeSent.length;
+  check(await js(`$('readyPeers').click();
+     $('devices').querySelector('.empty p').textContent.includes('수신 전용')&&
+     !$('routeHelp').open&&!!$('devices').querySelector('.primary')`),'No eligible computers shows the sharing direction and next steps');
+  await js("$('devices').querySelector('.primary').click();$('routeDocs').click()");await pump();
+  check(await js("$('routeHelp').open&&$('routeTitle').textContent.includes('PC')")&&homeSent.at(-1)?.op==='sharingHelp'&&!homeSent.at(-1)?.id,'Only the fixed official guide can be opened');
+  await js("$('routeRefresh').click()");await pump();
+  check(homeSent.at(-1)?.op==='refresh'&&!homeSent.slice(sharedOps).some(x=>x.op==='open'||x.op==='host'),'Refresh on a one-way share never changes access');
+  await js(`render({...model,devices:[{...model.devices[0],open:true,inboundOnly:false,ok:true}]});$('routeRefresh').click();true`);await pump();
+  check(await js("scope==='readyPeers'&&current.length===1&&!$('routeHelp').open")&&!homeSent.slice(sharedOps).some(x=>x.op==='open'),'Sharing change reveals a selectable computer without connecting');
+  await js(`$('allPeers').click();render({...model,devices:[{...model.devices[0],inboundOnly:true,open:false}]});
+    $('query').value='http://100.80.32.11';filter();$('query').focus()`);
+  await key('Enter',13);
+  check(await js("$('routeHelp').open&&current.length===1")&&!homeSent.slice(sharedOps).some(x=>x.op==='open'),'A portless incoming address opens local sharing help only');
+  await js("$('routeClose').click();$('listButton').click();document.querySelector('.more').click();$('peerRoute').click();true");
+  check(await js("$('details').open&&$('routeHelp').open&&$('peerNote').textContent.includes('공유')"),'Connection help is available from the alias sheet');
+  await js("$('routeClose').click();$('infoClose').click();true");
   await js('render('+JSON.stringify(model)+')');
   check(await js('document.querySelectorAll("#devices .device").length===91 && document.querySelector("footer").getBoundingClientRect().bottom<=innerHeight'),'91-device list scrolls independently');
   await js('document.getElementById("query").value="https://edit.example.ts.net:7443/";filter();document.getElementById("query").focus()');
@@ -254,8 +271,14 @@ try {
   await js('$("query").value="http://100.80.32.11:47831/";filter();$("query").focus()');
   await key('Enter',13);
   check(await js('current.length===1')&&homeSent.at(-1)?.op==='open'&&homeSent.at(-1)?.id==='t','Pasted mobile URL opens a known computer in the native viewer');
+  for(const address of ['http://100.80.32.11','http://100.80.32.11:80/','https://edit.example.ts.net/','http://100.80.32.11:47831/#confirm']){
+    const previous=homeSent.length;
+    await js("$('query').value="+JSON.stringify(address)+";filter();$('query').focus()");
+    await key('Enter',13);
+    check(homeSent.length===previous+1&&homeSent.at(-1)?.op==='open'&&homeSent.at(-1)?.id==='t','Explicit known address opens the correct device '+address)
+  }
   const opened=homeSent.filter(m=>m.op==='open').length;
-  for(const q of ['http://unlisted.invalid:47831/','http://100.80.32.11:123/','http://100.80.32.11:47831/session','https://','https://unlisted.example.ts.net:7443/','https://edit.example.ts.net:9443/','https://bad@edit.example.ts.net:7443/']){
+  for(const q of ['http://unlisted.invalid:47831/','http://100.80.32.11:123/','http://100.80.32.011/','http://100.80.32.11/?redirect=1','http://100.80.32.11.evil/','http://100.80.32.11/#notconfirm','http://100.80.32.11:47831/../','http://100.80.32.11:47831/session','https://','https://unlisted.example.ts.net:7443/','https://edit.example.ts.net:9443/','https://bad@edit.example.ts.net:7443/']){
     await js('document.getElementById("query").value='+JSON.stringify(q)+';filter()');
     await key('Enter',13);
   }
@@ -275,8 +298,8 @@ try {
   await js("$('listButton').click();render(fixture);document.querySelectorAll('.more')[1].click();$('pinPeer').click();$('saveAlias').click();true");await pump();
   check(homeSent.at(-1)?.op==='alias'&&homeSent.at(-1).localID==='me'&&homeSent.at(-1).id==='x0'&&homeSent.at(-1).pinned,'Save an owner-scoped favorite from device details');
   check(await js(`render({...model,devices:[model.devices[0],{...model.devices[1],pinned:true,open:false,inboundOnly:true}]});
-    current[0].id==='x0'&&document.querySelector('.device.pinned').disabled&&!document.querySelector('.device.pinned .cta')`),'Pinned incoming shares stay read-only and show no connect action');
-  check(await js(`document.querySelector('.more').click();const checkedPin=$('pinPeer').checked;
+    current[0].id==='t'&&current[1].id==='x0'&&document.querySelector('.device.pinned').disabled&&!document.querySelector('.device.pinned .cta')`),'Pinned incoming shares stay read-only and show no connect action');
+  check(await js(`document.querySelector('.inbound .more').click();const checkedPin=$('pinPeer').checked;
     render({...model,self:{...model.self,id:'different'}});checkedPin&&!$('details').open`),'Account change closes the previous computer details');
   check(await js(`render(fixture);const retained=document.querySelector('.device');retained.focus();
     render({...model,devices:[...model.devices.slice(0,-1),{...model.devices.at(-1),ok:false}]});

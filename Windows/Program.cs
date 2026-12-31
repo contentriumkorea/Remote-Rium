@@ -265,6 +265,11 @@ internal sealed partial class Client : Form
             {
                 case "ready": loaded = true; home.Visible = true; home.BringToFront(); if (Visible && ContainsFocus) home.Focus(); Render(); break;
                 case "refresh": if (opening == "") _ = RefreshList(); break;
+                case "sharingHelp":
+                    if (Visible && ContainsFocus)
+                        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+                            "https://tailscale.com/docs/features/sharing") { UseShellExecute = true })?.Dispose();
+                    break;
                 case "host": case "mobileHTTPS": HandleAccess(e); break;
                 case "alias": RenamePeer(e); break;
                 case "open": if (opening == "") _ = Open(id); break;
