@@ -171,6 +171,75 @@ async function mobile(label,exe,args){
     check(await edges()==='+0x1 +2x1 -2x1 -0x1'&&await js('!devicePointer'),label+' lost pointer capture releases all held buttons');
     await clear();
     await js('lastPoint={x:.5,y:.5};true');
+    // Reproduce an asymmetric pinch that used to put the hot spot
+    // 178 CSS pixels to the left of the interactive area.
+    const visibleArrow='(()=>{const r=stage.getBoundingClientRect(),b=$("pointer").getBoundingClientRect();return b.width===20&&b.height===24&&b.left>=r.left-1&&b.right<=r.right+1&&b.top>=r.top-1&&b.bottom<=r.bottom+1})()';
+    const onTarget='ops.length>0&&ops.every(o=>Math.abs(o.x-lastPoint.x)<.00001&&Math.abs(o.y-lastPoint.y)<.00001)';
+    for(const sign of [1,-1]){
+      await touch('touchStart',[sign*176,0],[sign*224,0]);
+      await touch('touchMove',[sign*109,0],[sign*291,0]);await touch('touchEnd');
+      check(await js(visibleArrow+'&&scale>3.7&&scale<3.9&&!ops.length&&'+sign+'*(lastPoint.x-.5)>.15&&Math.abs(shown.x+shown.w*lastPoint.x-stage.clientWidth/2)<1'),
+            label+' off-center pinch keeps the view and restores a visible hot spot '+sign);
+      await touch('touchStart',[0,0]);await touch('touchEnd');
+      check(await js(onTarget+'&&ops.length===2&&ops[0].kind==="mousedown"&&ops[1].kind==="mouseup"&&ops[0].clicks===1'),
+            label+' first tap selects only the visible target '+sign);
+      await clear();
+      await touch('touchStart',[-45,0],[45,0]);await touch('touchEnd');
+      await click('#right');
+      check(await js(onTarget+'&&ops.length===4&&ops.every(o=>o.button===2)'),label+' two-finger and toolbar clicks use visible target '+sign);
+      await clear();
+      await touch('touchStart',[-45,0],[45,0]);await touch('touchMove',[-45,-31],[45,-31]);await touch('touchEnd');
+      await js('stopGlide();true');
+      check(await js(onTarget+'&&ops.every(o=>o.kind==="wheel")'),label+' post-pinch scrolling stays in view '+sign);
+      await clear();
+      await touch('touchStart',[0,0]);await hold(530);await touch('touchEnd');
+      check(await js(onTarget+'&&ops.map(o=>o.kind).join()==="mousemove,mousedown,mouseup"'),label+' drag starts and ends at the visible pointer '+sign);
+      await click('#fit');await waitFor('scale===1');
+      await js('lastPoint={x:.5,y:.5};cursor();true');
+      await clear();
+    }
+    await touch('touchStart',[-45,0],[45,0]);await touch('touchMove',[-105,0],[105,0]);await touch('touchEnd');
+    await js('window.originalHotSpot=lastPoint.x;true');
+    await touch('touchStart',[-80,-35],[20,0],[100,35]);
+    await touch('touchMove',[-146,-35],[-46,0],[34,35]);await touch('touchEnd');
+    check(await js(visibleArrow+'&&lastPoint.x===originalHotSpot&&panX< -45&&!ops.length'),label+' short three-finger pan preserves a visible pointer');
+    for(let i=0;i<2;i++){
+      await touch('touchStart',[30,-30],[120,0],[205,30]);
+      await touch('touchMove',[-265,-30],[-175,0],[-90,30]);await touch('touchEnd')
+    }
+    check(await js(visibleArrow+'&&lastPoint.x>.6&&panX< -380&&!ops.length'),label+' long three-finger pan restores only a clipped pointer');
+    await click('#fit');await waitFor('scale===1');
+    await js('follow({x:1,y:1});true');
+    check(await js(visibleArrow+'&&lastPoint.x===1&&lastPoint.y===1&&!ops.length'),label+' pointer graphic stays visible on final source pixel');
+    await js('lastPoint={x:.5,y:.5};cursor();true');
+    {
+      const report=await js(`(()=>{
+        let count=0,preserved=0,returned=0,failed=0;
+        const verify=(x,y)=>{
+          const inside=(p)=>{
+            const ax=shown.x+p.x*shown.w,ay=shown.y+p.y*shown.h;
+            return ax>=-.00001&&ax<=stage.clientWidth+.00001&&ay>=-.00001&&ay<=stage.clientHeight+.00001
+          };
+          const before={x,y};lastPoint=before;cursor();
+          const v=inside(before);
+          const box=stage.getBoundingClientRect(),icon=$("pointer").getBoundingClientRect();
+          const within=icon.width===20&&icon.height===24&&icon.left>=box.left-1&&icon.top>=box.top-1&&icon.right<=box.right+1&&icon.bottom<=box.bottom+1;
+          const kept=lastPoint.x===x&&lastPoint.y===y;
+          count++;if(kept)preserved++;else returned++;
+          if(!inside(lastPoint)||kept!==v||!within)failed++
+        };
+        showCursor=true;
+        for(const z of [1,1.5,2,3.91,5])for(const hx of [-8000,-73,0,135,8000])for(const hy of [-8000,0,8000]){
+          scale=z;panX=hx;panY=hy;layout();
+          for(const px of [0,.001,.25,.5,.999,1])for(const py of [0,.01,.5,.99,1])verify(px,py)
+        }
+        lastPoint={x:.5,y:.5};scale=1;panX=panY=0;layout();
+        return JSON.stringify({count,preserved,returned,failed,actions:ops.length})
+      })()`);
+      const result=JSON.parse(report);
+      check(result.count===2250&&result.preserved>0&&result.returned>0&&!result.failed&&!result.actions,
+            label+' visible pointer and local repositioning over 2250 zoom, pan and edge positions '+report);
+    }
     await touch('touchStart',[-110,0]);await touch('touchMove',[-86,8]);await touch('touchEnd');
     check(await js('ops.length>0 && ops.every(o=>o.kind==="mousemove") && lastPoint.x>.5 && lastPoint.y>.5'),label+' one finger moves the cursor without dragging');
     await clear();

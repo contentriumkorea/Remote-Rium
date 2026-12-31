@@ -42,7 +42,7 @@ h1{font-size:clamp(22px,6.6vw,31px);line-height:1.26;letter-spacing:-.04em;margi
 #remote{display:flex;flex:1;min-height:0;flex-direction:column}
 #topbar{display:flex;align-items:center;justify-content:space-between;padding:7px 10px 7px 14px;gap:12px}
 #pointMode{margin-left:auto;flex:none;font-size:12px;padding:7px 10px;min-height:36px;border-radius:12px}
-#pointer{position:absolute;left:0;top:0;width:20px;height:24px;pointer-events:none;filter:drop-shadow(0 1px 2px #0009);will-change:transform}
+#pointer{position:absolute;transform-origin:0 0;left:0;top:0;width:20px;height:24px;pointer-events:none;filter:drop-shadow(0 1px 2px #0009);will-change:transform}
 #pointer.pressed{filter:drop-shadow(0 0 6px #0091ff)}
 #topbar span{font-size:13px;color:var(--fg);min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;display:block}
 #leave{min-height:37px;font-size:13px;color:var(--red);background:var(--red-bg);border:0;border-radius:12px}
@@ -326,19 +326,40 @@ function at(clientX,clientY,clip=false){
 }
 function point(kind,p,button=0,clicks=1){return {kind,x:p.x,y:p.y,button,clicks}}
 function tap(p,button=0){
-  if(!p)return;
+  if(!targetVisible(p))return;
   const now=performance.now(),n=button===0&&previousTap&&now-previousTap.at<370&&
     Math.hypot((previousTap.x-p.x)*shown.w,(previousTap.y-p.y)*shown.h)<16?2:1;
   previousTap=n===1&&button===0?{...p,at:now}:null;
   lastPoint=p;events(point('mousedown',p,button,n),point('mouseup',p,button,n))
 }
 let pad=true,showCursor=false,glide=0,edgeMotion=0,negotiated=false;
+// The video and the stage can each extend beyond the other. Hit tests
+// use the hot spot, never the bounds of the arrow graphic.
+function targetVisible(p){
+  if(!p||areaWidth<=0||areaHeight<=0||shown.w<=0||shown.h<=0)return false;
+  const x=shown.x+p.x*shown.w,y=shown.y+p.y*shown.h;
+  return p.x>=0&&p.x<=1&&p.y>=0&&p.y<=1&&
+         x>=-1e-6&&x<=areaWidth+1e-6&&y>=-1e-6&&y<=areaHeight+1e-6
+}
+function centerTarget(){
+  const center=(offset,size,limit)=>
+    clamp(((Math.max(0,offset)+Math.min(limit,offset+size))/2-offset)/size,0,1);
+  return {x:center(shown.x,shown.w,areaWidth),y:center(shown.y,shown.h,areaHeight)}
+}
 function cursor(){
   const icon=$('pointer');
   icon.toggleAttribute('hidden',!ready||!pad||!showCursor);
   if(!ready||!pad||!showCursor)return;
-  icon.style.transform='translate3d('+Math.round(shown.x+lastPoint.x*shown.w)+'px,'+
-                       Math.round(shown.y+lastPoint.y*shown.h)+'px,0)'
+  // Reconcile once the local gesture settles. Keep a visible target fixed,
+  // and never send mouse motion just because the viewport changed.
+  if(!pair&&!single?.down&&!devicePointer&&areaWidth&&areaHeight&&!targetVisible(lastPoint)){
+    lastPoint=centerTarget();previousTap=previousClick=null
+  }
+  const x=shown.x+lastPoint.x*shown.w,y=shown.y+lastPoint.y*shown.h;
+  // Mirror at the edge so that selecting the final row or column does
+  // not hide the pointer. Its tip stays at the actual click coordinate.
+  icon.style.transform='translate3d('+Math.round(x)+'px,'+Math.round(y)+'px,0) scale('+
+    (x>areaWidth-20?-1:1)+','+(y>areaHeight-24?-1:1)+')'
 }
 function follow(p){
   lastPoint=p;showCursor=pad;
@@ -424,14 +445,14 @@ function cancelTouch(){
   cancelDevice();previousTap=null;
   clearTimeout(hold);stopGlide();$('pointer').classList.remove('pressed');
   if(single?.down)events(point('mouseup',lastPoint,single.button));
-  touches.clear();single=pair=null
+  touches.clear();single=pair=null;cursor()
 }
 function getPair(){
   const [a,b]=touches.values();
   return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,d:Math.max(1,Math.hypot(a.x-b.x,a.y-b.y))}
 }
 function scrollAt(dx,dy,p){
-  if(ready)events({kind:'wheel',...p,dx:clamp(-dx*2,-600,600),dy:clamp(-dy*2,-600,600)})
+  if(ready&&targetVisible(p))events({kind:'wheel',...p,dx:clamp(-dx*2,-600,600),dy:clamp(-dy*2,-600,600)})
 }
 function inertial(g){
   if(!g||!['scroll','pan'].includes(g.kind)||performance.now()-g.time>85||Math.hypot(g.vx,g.vy)<.24)return;
@@ -485,13 +506,13 @@ stage.onpointerdown=e=>{
     return
   }
   const relative=pad;
-  const p=relative?lastPoint:at(e.clientX,e.clientY);
-  if(!p)return;
   showCursor=relative;cursor();
+  const p=relative?lastPoint:at(e.clientX,e.clientY);
+  if(!targetVisible(p))return;
   single={id:e.pointerId,p,button:0,relative,x:e.clientX,y:e.clientY,
           lastX:e.clientX,lastY:e.clientY,time:performance.now(),down:false,moved:false,vx:0,vy:0};
   hold=setTimeout(()=>{
-    if(!single||single.moved||touches.size!==1||!ready)return;
+    if(!single||single.moved||touches.size!==1||!ready||!targetVisible(single.p))return;
     single.down=true;lastPoint=single.p;previousTap=null;
     events(point('mousemove',lastPoint),point('mousedown',lastPoint));
     $('pointer').classList.add('pressed')
@@ -558,7 +579,7 @@ stage.onpointerup=e=>{
     if(touches.size===0){
       if(pair.kind==='undecided'&&pair.travel<7){tap(pair.target,2);cursor()}
       else inertial(pair);
-      pair=null
+      pair=null;cursor()
     }
     return
   }
@@ -701,7 +722,13 @@ $('commit').onclick=commit;
 $('keyboard').onclick=()=>showKeys($('composer').hidden);
 $('right').onclick=()=>{
   if(devicePointer||touches.size)return;
-  stopGlide();previousClick=null;tap(lastPoint,2)
+  stopGlide();previousClick=null;
+  if(!targetVisible(lastPoint)){
+    if(pad){showCursor=true;cursor();hint('커서 위치를 확인하고 다시 누르세요.')}
+    else hint('원하는 지점을 두 손가락으로 탭하면 우클릭합니다.');
+    return
+  }
+  tap(lastPoint,2)
 };
 $('fit').onclick=()=>{cancelTouch();scale=scale>1?1:2;panX=panY=0;focusZoom=true;layout()};
 $('connect').onclick=()=>socket||pendingEntry?end('연결을 취소했습니다.'):connect();

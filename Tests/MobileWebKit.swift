@@ -62,6 +62,32 @@ enum PhoneWebKit {
             ""","cursor and touch mode changes do not synthesize a click")
         try await verify("window.starts>=1 && nextSound>0","schedules host audio in test sink",attempts:32)
         try await verify("""
+            scale=4;panX=-500;layout();
+            const aimX=shown.x+shown.w*lastPoint.x;
+            const aimY=shown.y+shown.h*lastPoint.y;
+            lastPoint.x>.7 && Math.abs(aimX-stage.clientWidth/2)<1 &&
+              Math.abs(aimY-stage.clientHeight/2)<1 && !begun && panX===-500
+            ""","off-screen cursor returns to visible image without moving the host or camera")
+        try await verify("""
+            const kept=lastPoint.x;panX+=32;layout();
+            lastPoint.x===kept && !begun && targetVisible(lastPoint)
+            ""","a visible cursor survives a small camera adjustment")
+        try await verify("""
+            $("pointMode").click();panX=500;layout();
+            const stale=!targetVisible(lastPoint);
+            $("right").click();
+            stale && !begun && !$("hint").hidden && $("hint").textContent.includes("두 손가락")
+            ""","direct mode rejects toolbar clicks outside the panned view")
+        try await verify("""
+            $("pointMode").click();
+            const recovered=targetVisible(lastPoint) && lastPoint.x<.3 && !begun;
+            $("fit").click();follow({x:1,y:1});
+            const outer=stage.getBoundingClientRect(),inner=$("pointer").getBoundingClientRect();
+            const inside=inner.width>0 && inner.left>=outer.left-1 && inner.right<=outer.right+1 &&
+                 inner.top>=outer.top-1 && inner.bottom<=outer.bottom+1;
+            follow({x:.5,y:.5});recovered && inside && !begun && scale===1
+            ""","return to cursor mode and final-pixel visibility need no remote action")
+        try await verify("""
             window.testPointer=(name,mask,type='mouse',id=73,offset=0)=>{
               const box=canvas.getBoundingClientRect();
               stage.dispatchEvent(new PointerEvent(name,{pointerId:id,pointerType:type,buttons:mask,
