@@ -47,6 +47,12 @@ internal static class HostEnvironment
                 || !desktop.History.Contains("wheel") || !desktop.History.Contains("text")
                 || !desktop.History.Contains("keydown Enter") || desktop.History[^1] != "end") throw new IOException();
             Console.WriteLine("PASS Mobile .NET fixture receives touch, scroll, text and final release");
+            if (!string.Join(' ',desktop.TestMouse).Contains("+0x1 +2x1 -0x1 -2x1 +0x1 -0x1 +0x2 -0x2"))
+                throw new IOException("Unexpected synthetic mouse sequence");
+            Console.WriteLine("PASS Mobile .NET host receives both button transitions and double-click counts");
+            if (string.Join('|',desktop.History.GetRange(desktop.History.Count-5,5)) !=
+                "mousedown 0|mousedown 4|mouseup 4|mouseup 0|end") throw new IOException("Mouse release missing");
+            Console.WriteLine("PASS Mobile .NET host releases the side and main buttons when the browser closes");
             string whole = "안녕 Remote Rium" + new string('가',127) + "👩‍💻" + new string('나',889) + "🙂끝";
             if (desktop.SyntheticText.ToString()!=whole || desktop.History.FindAll(item=>item=="keydown Enter").Count!=1)
                 throw new InvalidDataException("Mobile input incomplete");

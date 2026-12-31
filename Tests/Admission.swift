@@ -44,6 +44,10 @@ extension Interop {
             && desktop.history.contains("wheel") && desktop.history.contains("text") && desktop.history.contains("keydown Enter")
             && desktop.history.last=="end", "Mobile Swift fixture receives touch, scroll, text and final release")
         let whole = "안녕 Remote Rium" + String(repeating:"가", count:127) + "👩‍💻" + String(repeating:"나", count:889) + "🙂끝"
+        check(desktop.testMouse.joined(separator:" ").contains("+0x1 +2x1 -0x1 -2x1 +0x1 -0x1 +0x2 -0x2"),
+              "Mobile Swift host receives both button transitions and double-click counts")
+        check(Array(desktop.history.suffix(5)) == ["mousedown 0","mousedown 4","mouseup 4","mouseup 0","end"],
+              "Mobile Swift host releases the side and main buttons when the browser closes")
         check(desktop.syntheticText.utf16.elementsEqual(whole.utf16)
               && desktop.history.filter { $0 == "keydown Enter" }.count == 1,
               "Swift host receives the complete mobile IME sequence and exactly one intentional Enter")

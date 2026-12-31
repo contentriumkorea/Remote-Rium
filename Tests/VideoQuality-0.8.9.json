@@ -22,7 +22,7 @@
       "firstBytes": 696452,
       "frames": 32,
       "mode": "avc",
-      "seconds": 0.9746705833240412,
+      "seconds": 0.9703799166891258,
       "source": "synthetic 4K typography translated 8 pixels per step"
     },
     {
@@ -32,7 +32,7 @@
       "firstBytes": 771516,
       "frames": 32,
       "mode": "both",
-      "seconds": 0.5635024166840594,
+      "seconds": 0.5676762083603535,
       "source": "synthetic 4K typography translated 8 pixels per step"
     }
   ],

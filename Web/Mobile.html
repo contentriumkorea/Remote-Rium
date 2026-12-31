@@ -357,7 +357,7 @@ function stopGlide(){
 // During a magnified direct-touch drag, bring the part under the held
 // finger into view without dropping the remote button at the screen edge.
 function autoPan(g){
-  if(edgeMotion||scale<=1||!g.down||g.relative||g.physical)return;
+  if(edgeMotion||scale<=1||!g.down||g.relative)return;
   let t=performance.now();
   function step(now){
     edgeMotion=0;
@@ -374,7 +374,54 @@ function autoPan(g){
   }
   edgeMotion=requestAnimationFrame(step)
 }
+// A mouse or pen has one pointer id, even when several buttons are down.
+// Only the first press and final release produce pointerdown/pointerup.
+// The other edges arrive as pointermove with a changed buttons mask.
+const buttonBits=[1,4,2,8,16];
+let devicePointer=null,previousClick=null;
+function cancelDevice(){
+  const g=devicePointer;devicePointer=previousClick=null;
+  if(!g||!g.held.size)return;
+  events(...Array.from(g.held,([button,count])=>point('mouseup',g.last,button,count)).reverse())
+}
+function deviceChange(e,finish=false){
+  const g=devicePointer;if(!g||g.id!==e.pointerId)return;
+  const inside=at(e.clientX,e.clientY),p=inside||at(e.clientX,e.clientY,true);
+  const mask=finish?0:(e.buttons&31),changed=mask^g.mask,items=[];
+  const moved=e.clientX!==g.x||e.clientY!==g.y;
+  if(moved&&g.held.size)items.push(point('mousemove',p));
+  if(Math.hypot(e.clientX-g.startX,e.clientY-g.startY)>5||!inside||(mask&(mask-1))!==0||
+     (g.mask&&mask&&changed))g.clean=false;
+  g.x=e.clientX;g.y=e.clientY;g.last=lastPoint=p;g.mask=mask;
+  for(const [button,count] of g.held){
+    if(mask&buttonBits[button])continue;
+    items.push(point('mouseup',p,button,count));g.held.delete(button);
+    if(finish&&g.clean&&performance.now()-g.started<450){
+      previousClick={button,count,x:e.clientX,y:e.clientY,at:g.started,type:e.pointerType}
+    }
+  }
+  for(let button=0;button<buttonBits.length;button++){
+    if(!inside||!(changed&mask&buttonBits[button]))continue;
+    let count=1;
+    const prev=previousClick;
+    if(g.clean&&prev&&prev.type===e.pointerType&&prev.button===button&&
+       g.started-prev.at<450&&Math.hypot(e.clientX-prev.x,e.clientY-prev.y)<=5){
+      count=Math.min(3,prev.count+1)
+    }
+    previousClick=null;g.held.set(button,count);
+    items.push(point('mousedown',p,button,count))
+  }
+  if(finish||!mask)devicePointer=null;
+  if(items.length)events(...items)
+}
+function deviceDown(e,p){
+  previousTap=null;showCursor=false;cursor();
+  devicePointer={id:e.pointerId,held:new Map(),last:p,mask:0,clean:true,started:performance.now(),
+    x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY};
+  deviceChange(e)
+}
 function cancelTouch(){
+  cancelDevice();previousTap=null;
   clearTimeout(hold);stopGlide();$('pointer').classList.remove('pressed');
   if(single?.down)events(point('mouseup',lastPoint,single.button));
   touches.clear();single=pair=null
@@ -410,11 +457,22 @@ $('pointMode').onclick=()=>{
   $('pointMode').setAttribute('aria-pressed',String(pad));
   hint(pad?'한 손가락으로 커서 이동 · 탭으로 클릭':'누른 곳을 클릭 · 길게 눌러 드래그')
 };
-stage.oncontextmenu=e=>e.preventDefault();
+// On browsers that deliver Back/Forward to the page, cancel mouse defaults
+// on this surface only. Cancelling pointerdown would suppress the mouseup
+// we need to prevent the browser from navigating away during a side click.
+stage.onmousedown=stage.onmouseup=stage.oncontextmenu=stage.onauxclick=e=>e.preventDefault();
 stage.onpointerdown=e=>{
   if(!ready)return;
-  e.preventDefault();stopGlide();
+  const physical=e.pointerType==='mouse'||e.pointerType==='pen';
+  if(e.pointerType!=='mouse')e.preventDefault();
+  // Keep a palm or a second device out of an existing drag.
+  if(devicePointer||(physical&&touches.size))return;
+  stopGlide();
+  const target=physical&&at(e.clientX,e.clientY);
+  if(physical&&(!target||!(e.buttons&31))){previousClick=null;return}
   try{stage.setPointerCapture(e.pointerId)}catch{}
+  if(physical){deviceDown(e,target);return}
+  previousClick=null;
   touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
   if(touches.size>1){
     clearTimeout(hold);previousTap=null;$('pointer').classList.remove('pressed');
@@ -426,17 +484,12 @@ stage.onpointerdown=e=>{
     }else if(pair){pair.kind='pan';pair.last=getPair()}
     return
   }
-  const physical=e.pointerType==='mouse'||e.pointerType==='pen';
-  const relative=pad&&!physical;
+  const relative=pad;
   const p=relative?lastPoint:at(e.clientX,e.clientY);
   if(!p)return;
-  const button=physical&&e.button>=0&&e.button<=4?e.button:0;
   showCursor=relative;cursor();
-  single={id:e.pointerId,p,button,physical,relative,x:e.clientX,y:e.clientY,
+  single={id:e.pointerId,p,button:0,relative,x:e.clientX,y:e.clientY,
           lastX:e.clientX,lastY:e.clientY,time:performance.now(),down:false,moved:false,vx:0,vy:0};
-  if(physical){
-    lastPoint=p;single.down=true;events(point('mousedown',p,button,Math.max(1,e.detail||1)));return
-  }
   hold=setTimeout(()=>{
     if(!single||single.moved||touches.size!==1||!ready)return;
     single.down=true;lastPoint=single.p;previousTap=null;
@@ -446,9 +499,10 @@ stage.onpointerdown=e=>{
 };
 stage.onpointermove=e=>{
   if(!ready)return;
+  if(devicePointer){deviceChange(e);return}
   if(!touches.has(e.pointerId)){
     const p=at(e.clientX,e.clientY);
-    if(p&&!touches.size&&e.pointerType==='mouse'){lastPoint=p;showCursor=false;cursor();events(point('mousemove',p))}
+    if(p&&!touches.size&&!e.buttons&&e.pointerType==='mouse'){lastPoint=p;showCursor=false;cursor();events(point('mousemove',p))}
     return
   }
   touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
@@ -495,6 +549,8 @@ stage.onpointermove=e=>{
   events(point('mousemove',lastPoint))
 };
 stage.onpointerup=e=>{
+  if(devicePointer){deviceChange(e,true);return}
+  if(!touches.has(e.pointerId))return;
   clearTimeout(hold);touches.delete(e.pointerId);stopGlide();
   $('pointer').classList.remove('pressed');
   if(pair){
@@ -515,11 +571,16 @@ stage.onpointerup=e=>{
   }
   single=null
 };
-stage.onlostpointercapture=e=>{if(touches.has(e.pointerId))cancelTouch()};
-stage.onpointercancel=cancelTouch;
+stage.onlostpointercapture=stage.onpointercancel=e=>{
+  if(devicePointer?.id===e.pointerId||touches.has(e.pointerId))cancelTouch()
+};
 stage.addEventListener('wheel',e=>{
   e.preventDefault();const p=at(e.clientX,e.clientY);
-  if(p){stopGlide();events({kind:'wheel',...p,dx:clamp(e.deltaX,-2000,2000),dy:clamp(e.deltaY,-2000,2000),lines:e.deltaMode===1})}
+  if(p){
+    stopGlide();previousClick=previousTap=null;
+    if(devicePointer)devicePointer.clean=false;
+    events({kind:'wheel',...p,dx:clamp(e.deltaX,-2000,2000),dy:clamp(e.deltaY,-2000,2000),lines:e.deltaMode===1})
+  }
 },{passive:false});
 function key(code){events({kind:'keydown',code},{kind:'keyup',code})}
 const textField=$('text'),draftLimit=1024,unitLimit=128;
@@ -618,7 +679,10 @@ textField.onbeforeinput=e=>{
 $('commit').onpointerdown=e=>e.preventDefault();
 $('commit').onclick=commit;
 $('keyboard').onclick=()=>showKeys($('composer').hidden);
-$('right').onclick=()=>{stopGlide();tap(lastPoint,2)};
+$('right').onclick=()=>{
+  if(devicePointer||touches.size)return;
+  stopGlide();previousClick=null;tap(lastPoint,2)
+};
 $('fit').onclick=()=>{cancelTouch();scale=scale>1?1:2;panX=panY=0;focusZoom=true;layout()};
 $('connect').onclick=()=>socket||pendingEntry?end('연결을 취소했습니다.'):connect();
 $('leave').onclick=()=>end('연결을 종료했습니다.');

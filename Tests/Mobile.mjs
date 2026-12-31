@@ -124,6 +124,53 @@ async function mobile(label,exe,args){
     await touch('touchStart',[20,0]);await touch('touchEnd');
     check(await js('ops.at(-1).clicks===2'),label+' double tap preserves click count');
     await clear();
+    // Real Chromium pointer delivery, including button edges that are reported
+    // on pointermove. All events go to the same isolated socket as finger input.
+    const mouse=async(type,button,buttons,clickCount=1,x=0,y=0)=>{
+      await send('Input.dispatchMouseEvent',{type,button,buttons,clickCount,x:pt.x+x,y:pt.y+y})
+    };
+    const edges=()=>js('ops.filter(o=>o.kind==="mousedown"||o.kind==="mouseup").map(o=>(o.kind==="mousedown"?"+":"-")+o.button+"x"+o.clicks).join(" ")');
+    await mouse('mousePressed','left',1);await mouse('mousePressed','right',3);
+    await mouse('mouseMoved','right',3,0,12,2);
+    await mouse('mouseReleased','left',2,1,12,2);await mouse('mouseReleased','right',0,1,12,2);
+    check(await edges()==='+0x1 +2x1 -0x1 -2x1'&&await js('ops.some(o=>o.kind==="mousemove"&&o.x>.5)&&!devicePointer'),
+          label+' real mouse releases only the changed button in a two-button drag');
+    await clear();
+    for(const n of [1,2]){
+      await mouse('mousePressed','left',1,n);await mouse('mouseReleased','left',0,n)
+    }
+    check(await edges()==='+0x1 -0x1 +0x2 -0x2',label+' mouse double-click carries the second count on both edges');
+    await clear();
+    await mouse('mousePressed','left',1,1,45);await mouse('mouseReleased','left',0,1,45);
+    check(await edges()==='+0x1 -0x1',label+' click at another location starts a new sequence');
+    await clear();
+    await mouse('mousePressed','middle',4);await mouse('mousePressed','back',12);await mouse('mousePressed','forward',28);
+    await mouse('mouseReleased','back',20);await mouse('mouseReleased','middle',16);await mouse('mouseReleased','forward',0);
+    check(await edges()==='+1x1 +3x1 +4x1 -3x1 -1x1 -4x1',label+' middle and both side buttons are independent');
+    await clear();
+    await mouse('mousePressed','left',1);await mouse('mousePressed','right',3);
+    await js('$("right").click();true');
+    check(await edges()==='+0x1 +2x1',label+' touch toolbar cannot release an external mouse button');
+    await js('window.dispatchEvent(new Event("blur"));true');
+    await mouse('mouseReleased','left',2);await mouse('mouseReleased','right',0);
+    check(await edges()==='+0x1 +2x1 -2x1 -0x1'&&await js('ops.at(-1).kind==="end"&&!devicePointer&&!begun'),
+          label+' blur releases the mouse chord once in reverse order');
+    await clear();
+    await mouse('mousePressed','left',1);await mouse('mouseMoved','left',1,0,-pt.x+3,0);
+    await mouse('mouseReleased','left',0,1,-pt.x+3,0);
+    check(await edges()==='+0x1 -0x1'&&await js('ops.at(-1).x===0'),label+' mouse release in side margin clamps to the last pixel');
+    await clear();
+    await mouse('mousePressed','left',1,1,-pt.x+2,0);
+    await mouse('mouseMoved','left',1,0,15,0);await mouse('mouseReleased','left',0,1,15,0);
+    check(await js('!ops.length&&!devicePointer'),label+' mouse drag that starts in the margin stays outside');
+    await clear();
+    await mouse('mousePressed','left',1);await mouse('mousePressed','right',3);
+    await js('stage.releasePointerCapture(devicePointer.id);true');
+    await mouse('mouseMoved','right',3,0,15,0);
+    await mouse('mouseReleased','left',2);await mouse('mouseReleased','right',0);
+    check(await edges()==='+0x1 +2x1 -2x1 -0x1'&&await js('!devicePointer'),label+' lost pointer capture releases all held buttons');
+    await clear();
+    await js('lastPoint={x:.5,y:.5};true');
     await touch('touchStart',[-110,0]);await touch('touchMove',[-86,8]);await touch('touchEnd');
     check(await js('ops.length>0 && ops.every(o=>o.kind==="mousemove") && lastPoint.x>.5 && lastPoint.y>.5'),label+' one finger moves the cursor without dragging');
     await clear();
@@ -246,9 +293,15 @@ async function mobile(label,exe,args){
     if(label==='Mac')await snapshot('mobile-keyboard');
     await screen(740,290);
     if(label==='Mac')await snapshot('mobile-landscape');
+    await js(`for(const mask of [1,17]){
+      const box=canvas.getBoundingClientRect();
+      stage.dispatchEvent(new PointerEvent(mask===1?"pointerdown":"pointermove",
+        {pointerId:77,pointerType:"mouse",buttons:mask,clientX:box.x+box.width/2,clientY:box.y+box.height/2}))
+    }`);
+    check(await js("devicePointer?.held.size===2"),label+' two mouse buttons held when disconnecting');
     await click('#leave');
     await waitFor('!socket&&!ready&&$("remote").hidden');
-    check(await js('!context && canvas.width===1 && $("text").value==="" && errors.length===0'),label+' mobile disconnect releases canvas, audio and typed text');
+    check(await js('!context && !devicePointer && canvas.width===1 && $("text").value==="" && errors.length===0'),label+' mobile disconnect releases canvas, audio and typed text');
     await js('document.dispatchEvent(new Event("visibilitychange"));window.dispatchEvent(new PageTransitionEvent("pageshow",{persisted:true}));true');
     check(await js('!pendingEntry&&!socket&&!ready&&$("action").textContent==="다시 연결"'),label+' returning to a closed tab does not take the host again');
     assert.equal(await done,0,label+' host event checks');

@@ -62,6 +62,32 @@ enum PhoneWebKit {
             ""","cursor and touch mode changes do not synthesize a click")
         try await verify("window.starts>=1 && nextSound>0","schedules host audio in test sink",attempts:32)
         try await verify("""
+            window.testPointer=(name,mask,type='mouse',id=73,offset=0)=>{
+              const box=canvas.getBoundingClientRect();
+              stage.dispatchEvent(new PointerEvent(name,{pointerId:id,pointerType:type,buttons:mask,
+                clientX:box.left+box.width/2+offset,clientY:box.top+box.height/2,bubbles:true,cancelable:true}))
+            };
+            testPointer('pointerdown',1);testPointer('pointermove',3);
+            testPointer('pointermove',3,'mouse',73,12);
+            testPointer('pointermove',2,'mouse',73,12);testPointer('pointerup',0,'mouse',73,12);
+            !devicePointer && !touches.size && !previousClick
+            ""","chorded mouse drag completes independently of touch")
+        try await verify("""
+            for(const n of [1,2]){testPointer('pointerdown',1);testPointer('pointerup',0)}
+            previousClick?.count===2 && !devicePointer
+            ""","physical double-click count preserved")
+        try await verify("""
+            testPointer('pointerdown',1,'pen');testPointer('pointermove',3,'pen');
+            testPointer('pointerdown',1,'touch',77);testPointer('pointerup',0,'touch',77);
+            const heldPair=devicePointer?.held.size===2;
+            testPointer('pointercancel',0,'pen');
+            heldPair && !devicePointer && !previousClick && !touches.size
+            ""","pen cancellation releases both buttons and ignores palm contact")
+        try await verify("""
+            testPointer('pointerdown',32,'pen');testPointer('pointerup',0,'pen');
+            !devicePointer && !previousClick && !touches.size
+            ""","unassigned eraser is never a left click")
+        try await verify("""
             tap({x:.5,y:.5},0); $("right").click();
             events({kind:'wheel',x:.5,y:.5,dx:0,dy:10});
             $("keyboard").click(); $("text").value='안녕 Remote Rium'; $("text").dispatchEvent(new Event('input')); $("commit").click();
@@ -107,7 +133,9 @@ enum PhoneWebKit {
             ""","all primary buttons can be pressed above the software keyboard")
         try await Task.sleep(nanoseconds:180_000_000)
         try await verify("""
-          $("leave").click(); !socket && !context && !ready && canvas.width===1 && $("remote").hidden
+          testPointer('pointerdown',1);testPointer('pointermove',17);
+          const stillHeld=devicePointer?.held.size===2;
+          $("leave").click(); stillHeld && !devicePointer && !socket && !context && !ready && canvas.width===1 && $("remote").hidden
           ""","disconnect clears the remote screen and input")
     }
 }

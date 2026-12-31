@@ -14,6 +14,7 @@ final class TestDesktop: SharedDesktop {
     var history = [String]()
     // The only sender is the isolated mobile fixture. Keep synthetic input in memory.
     var syntheticText = ""
+    var testMouse: [String] = []
     var streamSound = false
     private var nextAudio:Double = 0
     private var soundReady = true
@@ -40,7 +41,11 @@ final class TestDesktop: SharedDesktop {
     func perform(_ e: Frame) {
         var name = e["kind"] as! String
         if let k = e["code"] as? String { name += " " + k }
-        if let b = e["button"] as? Int { name += " \(b)" }
+        if let b = e["button"] as? Int {
+            name += " \(b)"
+            let sign = name.hasPrefix("mousedown") ? "+" : "-"
+            testMouse.append("\(sign)\(b)x\(e["clicks"] as? Int ?? 0)")
+        }
         if name == "text", let value = e["text"] as? String { syntheticText += value }
         history.append(name)
     }
