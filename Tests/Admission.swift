@@ -30,6 +30,7 @@ extension Interop {
             throw WireFailure.transport
         }
         let desktop = TestDesktop(packet)
+        desktop.streamSound = true
         let host = HostService(create: { desktop })
         defer { host.stopAndDrain() }
         host.reconcile(inv,access:Access(owner:inv.me!.account),allowed:true)

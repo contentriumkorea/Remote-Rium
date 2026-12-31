@@ -265,7 +265,7 @@ internal sealed partial class Client : Form
             {
                 case "ready": loaded = true; home.Visible = true; home.BringToFront(); if (Visible && ContainsFocus) home.Focus(); Render(); break;
                 case "refresh": if (opening == "") _ = RefreshList(); break;
-                case "host": HandleAccess(e); break;
+                case "host": case "mobileHTTPS": HandleAccess(e); break;
                 case "alias": RenamePeer(e); break;
                 case "open": if (opening == "") _ = Open(id); break;
                 case "lab": if (opening == "" && host.Viewer == "") _ = StartSession(null); break;
@@ -279,7 +279,7 @@ internal sealed partial class Client : Form
                     {
                         try
                         {
-                            Clipboard.SetText(Wire.MobileLink(host.MobileAddress(machine)));
+                            Clipboard.SetText(host.WebLink(machine) is { Length: > 0 } secureMobileLink ? secureMobileLink : Wire.MobileLink(host.MobileAddress(machine)));
                             _ = home.ExecuteScriptAsync("linkCopied(true)");
                         }
                         catch (System.Runtime.InteropServices.ExternalException)

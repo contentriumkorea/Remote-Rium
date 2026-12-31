@@ -217,6 +217,16 @@ internal sealed class HostService(Func<ISharedDesktop> create)
     private readonly SemaphoreSlim gate = new(6, 6);
     private readonly Dictionary<string, TcpListener> listeners = new();
     private Inventory? current;
+    private MobileServe? mobile;
+    internal string WebStatus { get { lock (sync) return mobile?.Status ?? "off"; } }
+    internal string WebLink(Machine? me)
+    {
+        lock (sync)
+            return mobile is { Ready:true } && me?.Host==mobile.Name ? "https://"+mobile.Name+"/" : "";
+    }
+    private bool Matches(TcpListener? listener, string local, MobileServe? route) =>
+        route!=null ? route==mobile && route.Ready && listeners.Count>0 :
+        listener!=null && listeners.GetValueOrDefault(local)==listener;
     private Access access = Access.Disabled;
     private Machine? guest;
     private string source = "";
@@ -242,6 +252,10 @@ internal sealed class HostService(Func<ISharedDesktop> create)
             var me = inv?.Self;
             bool enabled = allowed && inv?.Running == true && me?.Accessible == true && grants.Enabled(me);
             bool keep = enabled && current?.Self?.Matches(me) == true;
+            if (!keep || !grants.MobileHTTPS || mobile?.Name!=inv?.HttpsName || mobile?.Retry==true)
+            {
+                mobile?.Stop(); mobile=null;
+            }
             if (!keep)
             {
                 foreach (var server in listeners.Values) server.Stop();
@@ -262,6 +276,11 @@ internal sealed class HostService(Func<ISharedDesktop> create)
                     _ = Task.Run(() => Accept(listener, address));
                 }
                 catch (Exception e) when (e is SocketException or InvalidOperationException or System.Net.NetworkInformation.NetworkInformationException) { }
+            }
+            if (mobile==null && listeners.Count>0 && grants.MobileHTTPS && inv?.HttpsName is { Length:>0 } dns)
+            {
+                var service=mobile=new MobileServe(dns,me.Addresses);
+                service.Start(()=>Changed?.Invoke(), (wire,ip)=>Handle(wire,ip,null,"",service));
             }
         }
     }
@@ -290,23 +309,29 @@ internal sealed class HostService(Func<ISharedDesktop> create)
         finally
         {
             listener.Stop();
-            lock (sync) { if (listeners.GetValueOrDefault(local) == listener) listeners.Remove(local); }
+            lock (sync)
+            {
+                if (listeners.GetValueOrDefault(local) == listener) listeners.Remove(local);
+                if (listeners.Count==0) {mobile?.Stop();mobile=null;}
+            }
             Changed?.Invoke();
         }
     }
-    private async Task Handle(Wire wire, string ip, TcpListener listener, string local)
+    private async Task Handle(Wire wire, string ip, TcpListener? listener, string local, MobileServe? route=null)
     {
         Machine me, peer;
+        string dns;
         lock (sync)
         {
-            if (listeners.GetValueOrDefault(local) != listener || current?.Self == null || current.Candidate(ip) is not Machine other) return;
+            if (!Matches(listener,local,route) || current?.Self == null || current.Candidate(ip) is not Machine other) return;
             me = current.Self; peer = other;
+            dns = current.Dns ? me.Host : "";
         }
-        var kind = await wire.Opening(local,me.Id).ConfigureAwait(false);
+        var kind = route==null ? await wire.Opening(local,me.Id,dns).ConfigureAwait(false) : Packet.Probe;
         if (!peer.Computer && !wire.BrowserRequest) return;
         Packet reply;
         lock (sync)
-            reply = listeners.GetValueOrDefault(local) != listener || !access.Allows(me, peer, true)
+            reply = !Matches(listener,local,route) || !access.Allows(me, peer, true)
                 ? Packet.Denied : active != null ? Packet.Busy : Packet.Ready;
         if (reply == Packet.Denied || (!wire.BrowserRequest && (reply != Packet.Ready || kind == Packet.Probe)))
         {
@@ -318,14 +343,16 @@ internal sealed class HostService(Func<ISharedDesktop> create)
         { if (!wire.BrowserRequest) await wire.Send(Packet.Denied); return; }
         if (wire.BrowserRequest)
         {
+            if (route!=null && fresh.HttpsName!=route.Name) return;
+            if (wire.BrowserRedirect && (!fresh.Dns || dns.Length == 0 || fresh.Self?.Host != dns)) return;
             lock (sync)
-                if (listeners.GetValueOrDefault(local) != listener || !access.Allows(me,peer,true)
+                if (!Matches(listener,local,route) || !access.Allows(me,peer,true)
                     || !peer.Matches(current?.Candidate(ip))) return;
             if (!await wire.RespondToBrowser(me.Name).ConfigureAwait(false)) return;
         }
         lock (sync)
         {
-            if (listeners.GetValueOrDefault(local) != listener || !access.Allows(me, peer, true) || !peer.Matches(current?.Candidate(ip)))
+            if (!Matches(listener,local,route) || !access.Allows(me, peer, true) || !peer.Matches(current?.Candidate(ip)))
                 reply = Packet.Denied;
             else if (active != null) reply = Packet.Busy;
             else { drained.Reset(); active = wire; guest = peer; source = ip; reply = Packet.Accepted; }

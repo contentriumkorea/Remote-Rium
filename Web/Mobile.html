@@ -32,6 +32,11 @@ header{display:flex;align-items:center;justify-content:space-between;gap:12px;pa
 h1{font-size:clamp(22px,6.6vw,31px);line-height:1.26;letter-spacing:-.04em;margin:6px 0 12px;overflow-wrap:anywhere;max-width:100%}
 #message{color:var(--muted);max-width:310px;margin:0 0 28px;font-size:14px;word-break:keep-all}
 #connect{width:100%;height:51px;border-radius:26px;font-size:17px;gap:9px}
+#connect.pending{font-weight:500;color:var(--muted);background:transparent;border-color:var(--edge);gap:10px}
+#connect.pending svg{display:none}
+#connect.pending:before{content:'';border:2px solid var(--edge);border-top-color:var(--accent);border-radius:50%;width:14px;height:14px;animation:spin .85s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){#connect.pending:before{animation:none}}
 #tip{font-size:13px;color:var(--muted);margin:18px 0 0;word-break:keep-all}
 #privacy{font-size:12px;text-align:center;line-height:1.65;color:var(--muted);margin:18px 16px 22px;word-break:keep-all}
 #remote{display:flex;flex:1;min-height:0;flex-direction:column}
@@ -69,7 +74,7 @@ h1{font-size:clamp(22px,6.6vw,31px);line-height:1.26;letter-spacing:-.04em;margi
 @media(max-height:260px){#keys{display:none}#tools{flex-direction:row;flex-wrap:wrap}#tools button{min-height:30px}#right,#fit{display:none}}
 </style>
 </head>
-<body>
+<body data-entry="##ENTRY##">
 <div id="app">
 <section id="home">
 <header><div class="brand">Remote Rium</div><span class="network">Tailscale</span></header>
@@ -86,10 +91,10 @@ h1{font-size:clamp(22px,6.6vw,31px);line-height:1.26;letter-spacing:-.04em;margi
   <path fill="#2867eb" d="M6.5 33C33 33 29 9 65.5 8v30Q65.5 39.5 64 39.5H8q-1.5 0-1.5-1.5Z"/>
   <path fill="#1937b8" d="M18 39.5C35 36 45 19 65.5 21v17Q65.5 39.5 64 39.5Z"/>
  </svg></div>
- <span class="eyebrow">연결할 컴퓨터</span>
+ <span class="eyebrow" id="phase">원격 컴퓨터</span>
  <h1 id="machine">##DEVICE##</h1>
- <p id="message" role="status">화면을 보며 컴퓨터를 제어하고<br>재생 중인 소리를 들을 수 있습니다.</p>
- <button id="connect" class="primary"><span id="action">연결하기</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></button>
+ <p id="message" role="status">원격 화면을 준비하고 있습니다.</p>
+ <button id="connect" class="primary pending"><span id="action">연결 취소</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></button>
  <p id="tip">한 손가락으로 이동 · 탭으로 클릭 · 길게 눌러 드래그</p>
 </main>
 <p id="privacy">휴대폰에 Remote Rium을 설치할 필요가 없습니다.</p>
@@ -138,7 +143,14 @@ function resetInput(){
   }
   begun=false
 }
+let pendingEntry=true;
+function standby(reason,action='다시 연결'){
+  $('connect').classList.remove('pending');
+  $('phase').textContent='원격 컴퓨터';
+  $('action').textContent=action;$('message').textContent=reason
+}
 function end(reason){
+  pendingEntry=false;
   active=ready=false;clearTimeout(watchdog);clearTimeout(hintTimer);resetInput();
   const old=socket;socket=null;
   if(old){try{if(old.readyState===WebSocket.OPEN)old.send(new Uint8Array([kind.close]));old.close()}catch{}}
@@ -147,7 +159,7 @@ function end(reason){
   $('text').value='';$('text').blur();showKeys(false);
   rrStop(canvas);negotiated=false;canvas.width=canvas.height=1;previousTap=null;showCursor=false;cursor();
   $('home').hidden=false;$('remote').hidden=true;$('connect').disabled=false;
-  $('action').textContent='다시 연결';$('message').textContent=reason;
+  standby(reason);
   if(document.fullscreenElement)document.exitFullscreen?.().catch(()=>{});
   else if(document.webkitFullscreenElement)document.webkitExitFullscreen?.();
   immersive=false;$('topbar').hidden=false;$('full').textContent='전체 화면';
@@ -160,11 +172,33 @@ function hint(message){
 function resetTimer(ms=11000){
   clearTimeout(watchdog);watchdog=setTimeout(()=>end('컴퓨터가 응답하지 않습니다. 수신 상태를 확인하세요.'),ms)
 }
+// Starting video never depends on playback permission. Resume in the first
+// trusted touch/key handler when a browser suspends Web Audio until activation.
+function startSound(){
+  try{
+    const Audio=window.AudioContext||window.webkitAudioContext;
+    if(!context||context.state==='closed'){
+      context=new Audio({latencyHint:'interactive'});
+      const current=context;
+      current.onstatechange=()=>{
+        if(context===current&&current.state==='running'&&ready&&early){
+          const latest=early;early=null;
+          if(performance.now()-latest.time<250)audio(latest.bytes)
+        }
+      }
+    }
+    if(context.state!=='running')context.resume().catch(()=>{})
+  }catch{}
+}
+for(const type of ['pointerdown','pointerup','touchend','keydown','click']){
+  window.addEventListener(type,e=>{
+    if(e.isTrusted&&socket&&!document.hidden&&context?.state!=='running')startSound()
+  },{capture:true,passive:true})
+}
 function audio(bytes){
   if(!context||!bytes.length||bytes.length>49152||bytes.length%4)return;
-  if(!ready){early=bytes;return}
+  if(!ready||context.state!=='running'){early={bytes,time:performance.now()};return}
   try{
-    if(context.state==='suspended'||context.state==='interrupted')context.resume().catch(()=>{});
     const now=context.currentTime;if(nextSound>now+.24)return;
     const frames=bytes.length/4,view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
     const buffer=context.createBuffer(2,frames,48000);
@@ -200,20 +234,20 @@ async function draw(ws,bytes){
     ready=true;scale=1;panX=panY=0;lastPoint={x:.5,y:.5};showCursor=pad;
     $('home').hidden=true;$('remote').hidden=false;
     hint(pad?'한 손가락으로 이동 · 두 손가락 탭으로 우클릭':'누른 곳을 클릭 · 길게 눌러 드래그');
-    if(early){audio(early);early=null}
+    if(early&&context?.state==='running'){const latest=early;early=null;audio(latest.bytes)}
   }
   layout();send(kind.ack)
 }
 function connect(){
-  if(socket||document.hidden)return;
-  $('connect').disabled=true;$('action').textContent='연결 중…';
+  if(socket||document.hidden||document.prerendering||window.top!==window.self)return;
+  pendingEntry=false;
+  $('connect').classList.add('pending');$('action').textContent='연결 취소';
+  $('phase').textContent='연결 중';
   $('message').textContent='Tailscale에서 컴퓨터를 확인하고 있습니다.';
-  // Start the output context as part of the user's connect tap, including on iOS.
-  try{const Audio=window.AudioContext||window.webkitAudioContext;
-    context=new Audio({latencyHint:'interactive'});context.resume().catch(()=>{})
-  }catch{context=null}
+  startSound();
   let ws;
-  try{ws=new WebSocket('ws://'+location.host+'/session','remote-rium.v1')}
+  const scheme=location.protocol==='https:'?'wss://':'ws://';
+  try{ws=new WebSocket(scheme+location.host+'/session','remote-rium.v1')}
   catch{return end('이 링크로 연결할 수 없습니다. 최신 주소를 확인하세요.')}
   socket=ws;ws.binaryType='arraybuffer';resetTimer(16000);
   let frames=Promise.resolve(),queued=0;
@@ -468,7 +502,7 @@ $('commit').onclick=commit;
 $('keyboard').onclick=()=>showKeys($('composer').hidden);
 $('right').onclick=()=>{stopGlide();tap(lastPoint,2)};
 $('fit').onclick=()=>{stopGlide();scale=scale>1?1:2;panX=panY=0;layout()};
-$('connect').onclick=connect;
+$('connect').onclick=()=>socket||pendingEntry?end('연결을 취소했습니다.'):connect();
 $('leave').onclick=()=>end('연결을 종료했습니다.');
 $('full').onclick=async()=>{
   try{
@@ -489,8 +523,28 @@ function screenChanged(){
 document.addEventListener('fullscreenchange',screenChanged);
 document.addEventListener('webkitfullscreenchange',screenChanged);
 window.addEventListener('blur',resetInput);
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&socket)end('화면을 벗어나 연결을 종료했습니다.')});
-window.addEventListener('pagehide',()=>{if(socket)end('연결을 종료했습니다.')});
+// Only a fresh, top-level visit may start a session. A tab restored from
+// history, a preview or a background tab cannot take over the desktop.
+function enter(){
+  if(!pendingEntry||document.hidden||document.prerendering)return;
+  pendingEntry=false;
+  const back=performance.getEntriesByType?.('navigation')?.[0]?.type==='back_forward';
+  if(document.body.dataset.entry!=='direct'||window.top!==window.self||back||
+      document.referrer||location.hash||window.opener){
+    standby('컴퓨터 이름을 확인한 뒤 연결하세요.','연결하기');return
+  }
+  connect()
+}
+window.addEventListener('pageshow',e=>{
+  if(e.persisted){if(socket||pendingEntry)end('이전 연결을 종료했습니다.');return}
+  enter()
+});
+document.addEventListener('prerenderingchange',enter);
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden&&socket)end('화면을 벗어나 연결을 종료했습니다.');
+  else if(!document.hidden)enter()
+});
+window.addEventListener('pagehide',()=>{if(socket||pendingEntry)end('연결을 종료했습니다.')});
 const viewport=()=>{
   // Track the visible area when the iOS keyboard covers the layout viewport.
   const view=window.visualViewport;

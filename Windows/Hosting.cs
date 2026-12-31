@@ -238,6 +238,10 @@ internal sealed partial class Client
         if (!ContainsFocus) return;
         if (op == "host" && !e.Flag("value")) { SetAccess(access with { Paused = true, Pending = false }); return; }
         if (inventory?.Self is not Machine me || host.Viewer != "" || opening != "") return;
+        if (op == "mobileHTTPS" && access.Enabled(me) && e.Text("id") == me.Id &&
+            e.Item("value").ValueKind is JsonValueKind.True or JsonValueKind.False &&
+            (!e.Flag("value") || inventory.HttpsName.Length > 0))
+            SetAccess(access with { MobileHTTPS = e.Flag("value") });
         if (op == "host" && e.Text("id") == me.Id && me.Accessible)
             SetAccess(access.Owner == me.Account ? access with { Paused = false } : new Access(me.Account));
     }
@@ -251,6 +255,9 @@ internal sealed partial class Client
         var me = inventory?.Self;
         bool enabled = access.Enabled(me);
         return new { enabled, pending = access.WaitingForNetwork(me), paused = access.Paused && me?.Account == access.Owner, possible = me?.Accessible == true,
-            ready = host.Running, viewer = host.Viewer, mobileAddress = host.MobileAddress(me), screen = true, control = true };
+            ready = host.Running, viewer = host.Viewer, mobileAddress = host.MobileAddress(me),
+            mobileLink = host.WebLink(me), webStatus = host.WebStatus,
+            httpsEnabled = enabled && access.MobileHTTPS, httpsAvailable = inventory?.HttpsName.Length > 0,
+            screen = true, control = true };
     }
 }

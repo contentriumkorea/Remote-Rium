@@ -6,6 +6,10 @@ import Foundation
 struct BrowserRequest {
     let authority: String
     let key: String?
+    let redirect: Bool
+    let manual: Bool
+    let secure: Bool
+    let source: String?
     static let terminator = Data([13,10,13,10])
 
     static func authority(_ address: String) -> String {
@@ -14,17 +18,52 @@ struct BrowserRequest {
     }
     static func link(_ address: String) -> String { "http://\(authority(address))/" }
 
-    init(_ data: Data, authority: String) throws {
-        let bytes = Array(authority.utf8)
-        let value = data.withUnsafeBytes { raw in
-            rr_web_request(raw.bindMemory(to: UInt8.self).baseAddress, UInt32(raw.count), bytes, UInt32(bytes.count))
+    init(_ data: Data, authority: String, dns: String?, prefix: String? = nil) throws {
+        let bytes = Array(authority.utf8), name = Array((dns ?? "").utf8)
+        var peer = [UInt8](repeating:0,count:46)
+        let value:UInt32 = data.withUnsafeBytes { raw in
+            let p=raw.bindMemory(to:UInt8.self).baseAddress
+            if let prefix {
+                let token=Array(prefix.utf8)
+                guard token.count==32 else {return 0}
+                return rr_web_serve(p,UInt32(raw.count),name,UInt32(name.count),token,&peer)
+            }
+            return rr_web_request(p,UInt32(raw.count),bytes,UInt32(bytes.count),name,UInt32(name.count))
         }
+        secure=prefix != nil
+        if secure {
+            let ip=String(decoding:peer.prefix(while:{$0 != 0}),as:UTF8.self)
+            guard value != 2, value != 4, Network.address(ip)==ip, authority==dns else {throw WireFailure.protocolError}
+            source=ip
+        } else {source=nil}
         guard value > 0 else { throw WireFailure.protocolError }
         self.authority = authority
-        if value == 1 { key = nil; return }
+        redirect = value == 2 || value == 4
+        manual = value == 3 || value == 4
+        if value <= 4 { key = nil; return }
         let offset = Int(value) - 2
         guard offset >= 0, offset+24 <= data.count else { throw WireFailure.protocolError }
         key = String(decoding: data[offset..<offset+24], as: UTF8.self)
+    }
+
+    static func shortcut(_ data:Data, dns:String, addresses:[String]) throws -> Data {
+        let name = Array(dns.utf8)
+        guard Inventory.hostname(dns)==dns else {throw WireFailure.inaccessible}
+        for address in addresses where Network.address(address)==address {
+            let ip=Array((address.contains(":") ? "[\(address)]" : address).utf8)
+            let result=data.withUnsafeBytes { raw in
+                rr_web_shortcut(raw.bindMemory(to:UInt8.self).baseAddress,UInt32(raw.count),ip,UInt32(ip.count),name,UInt32(name.count))
+            }
+            if result==2 || result==4 {
+                return location("https://\(dns)/" + (result == 4 ? "#confirm" : ""))
+            }
+        }
+        throw WireFailure.protocolError
+    }
+
+    private static func location(_ destination:String)->Data {
+        Data(("HTTP/1.1 302 Found\r\nLocation: \(destination)\r\nCache-Control: no-store\r\n"
+              + "Referrer-Policy: no-referrer\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").utf8)
     }
 
     func response(name: String) throws -> Data {
@@ -34,6 +73,11 @@ struct BrowserRequest {
             let accept = Data(Insecure.SHA1.hash(data: challenge)).base64EncodedString()
             return Data(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
                 + "Sec-WebSocket-Protocol: remote-rium.v1\r\nSec-WebSocket-Accept: \(accept)\r\n\r\n").utf8)
+        }
+        if redirect {
+            // Never interpolate a request header. The session still uses the bound IP and port.
+            let destination = "http://\(authority)/" + (manual ? "#confirm" : "")
+            return Self.location(destination)
         }
         #if RIUM_TESTWIRE
         let file = URL(fileURLWithPath: "Web/Mobile.html")
@@ -46,10 +90,12 @@ struct BrowserRequest {
         let display=try String(contentsOf:file.deletingLastPathComponent().appendingPathComponent("Display.js"),encoding:.utf8)
         let html = try String(contentsOf:file, encoding:.utf8)
             .replacingOccurrences(of:"/* ##RIUM_DISPLAY## */",with:display)
+            .replacingOccurrences(of:"##ENTRY##",with:manual ? "manual" : "direct")
             .replacingOccurrences(of:"##NONCE##",with:nonce).replacingOccurrences(of:"##DEVICE##",with:label)
         let body = Data(html.utf8)
+        let scheme = secure ? "wss" : "ws"
         let policy = "default-src 'none'; script-src 'nonce-\(nonce)'; style-src 'nonce-\(nonce)'; "
-            + "connect-src ws://\(authority); img-src blob: data:; object-src 'none'; base-uri 'none'; "
+            + "connect-src \(scheme)://\(authority); img-src blob: data:; object-src 'none'; base-uri 'none'; "
             + "form-action 'none'; frame-ancestors 'none'"
         var result = Data(("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: \(body.count)\r\n"
             + "Connection: close\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\n"

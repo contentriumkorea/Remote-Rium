@@ -63,7 +63,7 @@ internal static class Network
         try { return Identity(p, address, await Cli(token, "whois", "--json", address).ConfigureAwait(false)); }
         catch { return false; }
     }
-    private static async Task<string> Cli(CancellationToken token, params string[] args)
+    internal static async Task<string> Cli(CancellationToken token, params string[] args)
     {
         string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Tailscale", "tailscale.exe");
         if (!File.Exists(path)) throw new FileNotFoundException("Tailscale을 기본 경로에 설치해 주세요.");

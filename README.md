@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/contentriumkorea/Remote-Rium/releases/latest"><img src="Tests/Readme-version.svg" alt="Remote Rium v0.8.1"></a>
+  <a href="https://github.com/contentriumkorea/Remote-Rium/releases/latest"><img src="Tests/Readme-version.svg" alt="Remote Rium v0.8.2"></a>
   <a href="#운영체제별-설치와-업데이트"><img src="Tests/Readme-platforms.svg" alt="대상 환경은 macOS 13 이상과 Windows 11 x64"></a>
   <a href="LICENSE"><img src="Tests/Readme-license.svg" alt="MIT License"></a>
 </p>
@@ -52,7 +52,7 @@
 ## 사용 모습
 
 <p align="center">
-  <img src="Tests/devices-0.8.1.png" alt="Mac과 Windows의 이름, 연결 가능 상태, 오프라인 상태를 보여 주는 Remote Rium 컴퓨터 목록" width="880">
+  <img src="Tests/devices-0.8.2.png" alt="Mac과 Windows의 이름, 연결 가능 상태, 오프라인 상태를 보여 주는 Remote Rium 컴퓨터 목록" width="880">
 </p>
 
 **연결 가능**을 누르면 바로 접속할 수 있는 컴퓨터만 모아 봅니다. 원하는 컴퓨터의 이름이나 **연결**을 누르세요. 검색은 Mac에서 **⌘F**, Windows에서 **Ctrl + F**로 열고 방향키와 Enter로 선택할 수 있습니다. 모든 화면에는 예시 기기를 사용했습니다.
@@ -62,19 +62,19 @@
 
 기기 옆 **ⓘ**에서 **목록 상단에 고정**을 켜고 **저장**을 누르세요. 이 컴퓨터에서만 쓸 별칭도 지정할 수 있습니다.
 
-<img src="Tests/device-details-0.8.1.png" alt="기기 정보의 별칭 입력과 목록 상단에 고정 스위치" width="700">
+<img src="Tests/device-details-0.8.2.png" alt="기기 정보의 별칭 입력과 목록 상단에 고정 스위치" width="700">
 
 고정한 기기는 별표와 함께 먼저 표시됩니다. 메뉴 막대나 작업 표시줄에서 바로 연결할 때도 고정한 컴퓨터가 먼저 나옵니다.
 
-<img src="Tests/pinned-0.8.1.png" alt="맨 위에 고정한 스튜디오 Mac Studio와 다른 두 컴퓨터" width="880">
+<img src="Tests/pinned-0.8.2.png" alt="맨 위에 고정한 스튜디오 Mac Studio와 다른 두 컴퓨터" width="880">
 
 창을 좁히면 사이드바가 상단 필터로 바뀝니다.
 
-<img src="Tests/devices-dark-0.8.1.png" alt="다크 모드의 컴퓨터 목록" width="880">
+<img src="Tests/devices-dark-0.8.2.png" alt="다크 모드의 컴퓨터 목록" width="880">
 
 **수신 전용**은 이쪽 컴퓨터를 공유받은 기기입니다. 이쪽에서 먼저 연결하려면 상대 컴퓨터도 Tailscale에서 이쪽으로 공유해야 합니다.
 
-<img src="Tests/incoming-0.8.1.png" alt="수신 전용 필터와 기기 정보 버튼" width="880">
+<img src="Tests/incoming-0.8.2.png" alt="수신 전용 필터와 기기 정보 버튼" width="880">
 
 </details>
 
@@ -87,27 +87,29 @@
 
 기존 전송 크기인 2560×1440으로 줄였다가 4K로 확대한 모습입니다.
 
-<img src="Tests/baseline-0.8.1.png" width="640" alt="기존 QHD 전송을 재현한 합성 글자와 가는 선">
+<img src="Tests/baseline-0.8.2.png" width="640" alt="기존 QHD 전송을 재현한 합성 글자와 가는 선">
 
 아래는 새 버전에서 첫 4K 화면이 표시된 뒤, 움직임이 멈춰 색 선까지 보강된 모습입니다.
 
-<img src="Tests/settled-0.8.1.png" width="640" alt="새 버전에서 정지 화면 보강을 마친 동일한 640×128 영역">
+<img src="Tests/settled-0.8.2.png" width="640" alt="새 버전에서 정지 화면 보강을 마친 동일한 640×128 영역">
 
-두 이미지는 같은 합성 화면에서 잘라냈습니다. 실제 선명도와 재생 속도는 기기와 연결 상태에 따라 달라집니다. [첫 화면 원본](Tests/native-0.8.1.png) · [검사 방법과 측정값](BUILD.md#화질-비교)
+두 이미지는 같은 합성 화면에서 잘라냈습니다. 실제 선명도와 재생 속도는 기기와 연결 상태에 따라 달라집니다. [첫 화면 원본](Tests/native-0.8.2.png) · [검사 방법과 측정값](BUILD.md#화질-비교)
 
 </details>
 
 ## 휴대폰에서 접속하기
 
 1. 제어할 컴퓨터에서 **접속 대기 중**을 확인하고 **모바일 연결**을 누릅니다.
-2. 휴대폰에서 Tailscale을 연결합니다. 카메라로 QR 코드를 스캔하거나 복사한 링크를 브라우저에서 여세요.
-3. **연결하기**를 누르면 휴대폰이 트랙패드처럼 동작합니다. 한 손가락으로 커서를 옮기고 한 번 탭하면 클릭, 길게 누른 채 움직이면 드래그입니다. 두 손가락으로 탭하면 우클릭, 나란히 밀면 스크롤, 벌리면 확대됩니다.
+2. 휴대폰에서 Tailscale을 연결하고 표시된 주소를 브라우저에 입력하거나 QR 코드를 스캔하세요. 주소창에서 직접 열면 바로 원격 화면이 나옵니다. 다른 웹사이트에서 연 링크는 **연결하기**를 한 번 더 누를 수 있습니다.
+3. 휴대폰이 트랙패드처럼 동작합니다. 한 손가락으로 커서를 옮기고 한 번 탭하면 클릭, 길게 누른 채 움직이면 드래그입니다. 두 손가락으로 탭하면 우클릭, 나란히 밀면 스크롤, 벌리면 확대됩니다.
 4. 손가락으로 누른 위치를 클릭하려면 상단 **커서 모드**를 눌러 **직접 터치**로 전환하세요.
 
 <p align="center">
-  <img src="Tests/link-0.8.1.png" width="63%" alt="컴퓨터에서 모바일 연결을 눌러 여는 예시 QR 코드와 접속 주소">
-  <img src="Tests/mobile-0.8.1.png" width="25%" alt="휴대폰의 컴퓨터 이름과 연결하기 버튼">
+  <img src="Tests/link-0.8.2.png" width="63%" alt="컴퓨터에서 모바일 연결을 눌러 여는 예시 QR 코드와 접속 주소">
+  <img src="Tests/mobile-session-0.8.2.png" width="25%" alt="연결 직후 휴대폰에 나타나는 원격 화면">
 </p>
+
+**포트 없이 접속하려면** 컴퓨터의 **모바일 연결 → 포트 없는 HTTPS 주소 사용**을 켜세요. 준비가 끝나면 QR과 복사 링크가 HTTPS로 바뀝니다. 숫자 주소도 함께 표시되면 `http://` 뒤에 Tailscale IP만 입력해 같은 화면을 열 수 있습니다. 켜기 전에 [443 포트의 제어 범위](SECURITY.md#모바일-접속-링크)를 확인하세요.
 
 휴대폰에는 Remote Rium을 설치할 필요가 없습니다. **커맨드 모드**는 양쪽 컴퓨터의 앱에서 사용하세요. 모바일에서는 터치와 화면 키보드로 제어합니다. [모바일 입력과 연결 문제 해결](GUIDE.md#휴대폰에서-접속하기)
 
@@ -118,15 +120,15 @@
 
 처음 설치할 때 수신과 로그인 시 실행을 각각 끌 수 있습니다. 다음 로그인부터 Mac은 메뉴 막대, Windows는 작업 표시줄 알림 영역에서 창을 열지 않고 시작합니다. **설정 → 일반**에서 언제든 변경할 수 있습니다. 업데이트는 이 두 설정을 유지합니다. 재생음은 예전 소리 설정과 관계없이 접속한 쪽에서 자동으로 들립니다. 마이크는 사용하지 않습니다.
 
-<img src="Tests/install-0.8.1.png" width="750" alt="수신과 로그인 시 백그라운드 실행이 기본으로 켜진 설치 화면">
+<img src="Tests/install-0.8.2.png" width="750" alt="수신과 로그인 시 백그라운드 실행이 기본으로 켜진 설치 화면">
 
 ### Mac에서 필요한 권한 확인
 
-<img src="Tests/permission-0.8.1.png" width="750" alt="화면 기록과 손쉬운 사용 설정 열기">
+<img src="Tests/permission-0.8.2.png" width="750" alt="화면 기록과 손쉬운 사용 설정 열기">
 
 ### 원격 한영 전환
 
-<img src="Tests/keyboard-0.8.1.png" width="800" alt="한영 전환 키와 커맨드 모드 설정">
+<img src="Tests/keyboard-0.8.2.png" width="800" alt="한영 전환 키와 커맨드 모드 설정">
 
 </details>
 
@@ -155,7 +157,7 @@
 
 - Tailscale의 접근 정책과 기기 공유 방향을 따릅니다. 연결할 상대와 방향은 [Tailscale 접근 정책](https://tailscale.com/docs/features/access-control)과 [기기 공유 설정](https://tailscale.com/docs/features/sharing)에서 관리합니다.
 - 잠금이 풀린 기본 디스플레이 한 대를 전송합니다. 긴 변은 최대 4096픽셀, 짧은 변은 최대 2400픽셀입니다. 이전 버전과 연결하면 기존 해상도 제한이 적용됩니다. 앱을 종료하면 연결도 끊깁니다.
-- 보안 화면, Ctrl + Alt + Delete, 일부 Fn·전용 버튼은 운영체제나 장치가 직접 처리합니다. [운영체제별 키 대응표](Tests/KeyboardMatrix-0.8.1.md)를 확인하세요.
+- 보안 화면, Ctrl + Alt + Delete, 일부 Fn·전용 버튼은 운영체제나 장치가 직접 처리합니다. [운영체제별 키 대응표](Tests/KeyboardMatrix-0.8.2.md)를 확인하세요.
 - Windows와 휴대폰 실기, 다른 컴퓨터 사이의 장시간 원격 사용, MX Master 4·3S의 물리 버튼은 검증이 남아 있습니다.
 
 <details>
@@ -170,7 +172,7 @@
 <details>
 <summary><strong>English overview</strong></summary>
 
-Remote Rium lets you choose a Tailscale device and control its desktop on macOS or Windows. A phone with Tailscale can also open the link or QR code under **모바일 연결** on the computer and tap **연결하기** in its browser. The phone works like a trackpad by default. Tap with two fingers to right-click, hold to drag, or switch to direct touch. Update both computers to 0.8.1 or later for 4K, adaptive video and crisp stills. Command Mode requires the desktop app at both ends. Install it on both computers, grant macOS screen recording and accessibility permissions and select a device. On a fresh installation, receiving and background launch at user login are on by default. Both can be disabled independently. Updates preserve both choices. The host’s playback audio now follows its screen automatically, regardless of the former audio setting. There is no reverse audio or microphone capture. When receiving is active, reachable Tailscale peers including other users and shared devices can control the desktop without per-device approval. Press **Ctrl + Shift + I** to toggle Command Mode. Remote Rium has no separate login or control server. The app follows Tailscale policy and host permissions.
+Remote Rium lets you choose a Tailscale device and control its desktop on macOS or Windows. A phone with Tailscale can also open the link or QR code under **모바일 연결** on the computer in its browser. Direct navigation starts the session automatically. Hosts can enable a port-free HTTPS address with private Tailscale Serve. This also allows control by eligible peers with access to TCP 443.  The phone works like a trackpad by default. Tap with two fingers to right-click, hold to drag, or switch to direct touch. Update both computers to 0.8.1 or later for 4K, adaptive video and crisp stills. Command Mode requires the desktop app at both ends. Install it on both computers, grant macOS screen recording and accessibility permissions and select a device. On a fresh installation, receiving and background launch at user login are on by default. Both can be disabled independently. Updates preserve both choices. The host’s playback audio now follows its screen automatically, regardless of the former audio setting. There is no reverse audio or microphone capture. When receiving is active, reachable Tailscale peers including other users and shared devices can control the desktop without per-device approval. Press **Ctrl + Shift + I** to toggle Command Mode. Remote Rium has no separate login or control server. The app follows Tailscale policy and host permissions.
 
 The universal Mac app is Developer ID signed and notarized. The Windows x64 build uses a self-signed test certificate and requires WebView2. Signed updates apply when disconnected. Physical phones, Windows hardware, cross-device sessions and vendor-specific buttons still need testing.
 

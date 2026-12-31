@@ -21,7 +21,9 @@ internal static class Core
     [DllImport(Lib)] internal static extern uint rr_update_decide(byte[] payload, uint size, byte[] current, uint length);
     [DllImport(Lib)] private static extern uint rr_address(byte[] b, uint count);
     [DllImport(Lib)] internal static extern uint rr_authorize(ulong owner, ulong other, uint flags);
-    [DllImport(Lib)] internal static extern uint rr_web_request(byte[] request, uint length, byte[] host, uint hostLength);
+    [DllImport(Lib)] internal static extern uint rr_web_request(byte[] request, uint length, byte[] host, uint hostLength, byte[] dns, uint dnsLength);
+    [DllImport(Lib)] internal static extern uint rr_web_shortcut(byte[] request, uint length, byte[] ip, uint size, byte[] dns, uint dnsLength);
+    [DllImport(Lib)] internal static extern uint rr_web_serve(byte[] request, uint length, byte[] dns, uint dnsLength, byte[] prefix, [Out] byte[] source);
     [DllImport(Lib)] internal static extern uint rr_web_frame(uint first, uint marker, uint length);
     [DllImport(Lib)] internal static extern uint rr_size_ok(uint kind, uint size);
     [DllImport(Lib)] internal static extern uint rr_capture_size(uint width, uint height);
@@ -85,7 +87,7 @@ internal static class Core
     internal static readonly Dictionary<string, uint> Ids = new(StringComparer.Ordinal);
     static Core()
     {
-        if (rr_version() != 6 || rr_words() > 4096 || rr_words() < 2) throw new InvalidOperationException("Rust 구성 요소 버전을 확인하세요.");
+        if (rr_version() != 7 || rr_words() > 4096 || rr_words() < 2) throw new InvalidOperationException("Rust 구성 요소 버전을 확인하세요.");
         for (uint id = 0; id < Mouse; id++)
         {
             string? name = Marshal.PtrToStringUTF8(rr_code(id));
@@ -148,7 +150,7 @@ internal sealed record Machine(string Id, string Name, string Os, string Host, s
     }
 }
 
-internal sealed record Access(string Owner, bool Paused = false, bool Pending = false)
+internal sealed record Access(string Owner, bool Paused = false, bool Pending = false, bool MobileHTTPS = false)
 {
     internal static Access Disabled => new("");
     internal bool Enabled(Machine? me) => !Paused && !Pending && me is { Local: true, User: > 0 } && me.Account == Owner;
@@ -164,6 +166,7 @@ internal sealed record Access(string Owner, bool Paused = false, bool Pending = 
 
 internal sealed record Inventory(string State, bool Dns, Machine? Self, List<Machine> Peers, int Sharees, List<Machine> Incoming)
 {
+    internal string HttpsName { get; init; } = "";
     internal bool Running => State == "Running";
     internal Machine? Candidate(string address)
     {
@@ -238,8 +241,12 @@ internal sealed record Inventory(string State, bool Dns, Machine? Self, List<Mac
         }
         var sorted = candidates.OrderByDescending(p => p.CanOpen).ThenByDescending(p => p.Online)
             .ThenByDescending(p => p.Computer).ThenBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(p => p.Id).ToList();
-        return new Inventory(state, root.Item("CurrentTailnet").Flag("MagicDNSEnabled"), me, sorted, sharees,
-            sorted.Where(p => p.User > 0 && p.Address != "").ToList());
+        bool dns=root.Item("CurrentTailnet").Flag("MagicDNSEnabled");
+        var domains=root.Item("CertDomains");
+        bool https=dns && me?.Host is { Length: >0 } && domains.ValueKind==JsonValueKind.Array &&
+            domains.EnumerateArray().Any(d => d.ValueKind==JsonValueKind.String && Core.Hostname(d.GetString()!)==me.Host);
+        return new Inventory(state, dns, me, sorted, sharees, sorted.Where(p => p.User > 0 && p.Address != "").ToList())
+            { HttpsName=https ? me!.Host : "" };
     }
 }
 

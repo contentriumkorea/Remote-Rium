@@ -283,6 +283,19 @@ final class HostService {
     private let gate = DispatchSemaphore(value: 6)
     private let sessions = DispatchGroup()
     private var listeners = [String: Wire]()
+    private var mobile: MobileServe?
+    var webStatus:String {lock.withLock {mobile?.status ?? "off"}}
+    func webLink(_ me:Machine?)->String? {
+        lock.withLock {
+            guard let mobile, mobile.ready, me?.host==mobile.name else {return nil}
+            return "https://"+mobile.name+"/"
+        }
+    }
+    private func matches(_ listener:Wire?,_ local:String,_ route:MobileServe?)->Bool {
+        if let route {return mobile === route && route.ready && !listeners.isEmpty}
+        guard let listener else {return false}
+        return listeners[local] === listener
+    }
     private var control: Wire?
     private var user: Machine?
     private var address = ""
@@ -311,6 +324,10 @@ final class HostService {
             let me = inventory?.me
             let active = allowed && inventory?.running == true && me?.accessible == true && access.enabled(me)
             let keep = active && me.map({ current?.me?.matches($0) == true }) == true
+            if !keep || access.mobileHTTPS != true || inventory?.httpsName != mobile?.name || mobile?.retry == true {
+                mobile?.stop()
+                mobile=nil
+            }
             if !keep {
                 for l in listeners.values { l.stop() }
                 listeners.removeAll()
@@ -354,25 +371,35 @@ final class HostService {
                     self?.ended(l, ip)
                 }
             }
+            if mobile==nil, !listeners.isEmpty, access.mobileHTTPS==true, let dns=inventory?.httpsName {
+                let service=MobileServe(dns,me.addresses)
+                mobile=service
+                service.start({[weak self] in self?.changed?()}) { [weak self] route,wire,ip in
+                    try self?.handle(wire,remote:ip,listener:nil,local:"",route:route)
+                }
+            }
         }
     }
     private func ended(_ listener: Wire, _ ip: String) {
-        lock.withLock { if listeners[ip] === listener { listeners[ip] = nil } }
+        lock.withLock {
+            if listeners[ip] === listener { listeners[ip]=nil }
+            if listeners.isEmpty {mobile?.stop();mobile=nil}
+        }
         changed?()
     }
-    private func handle(_ wire: Wire, remote: String, listener: Wire, local: String) throws {
+    private func handle(_ wire: Wire, remote: String, listener: Wire?, local: String, route:MobileServe?=nil) throws {
         guard Network.address(remote) == remote,
-            let (me, peer) = lock.withLock({ () -> (Machine, Machine)? in
-                guard listeners[local] === listener, available, let me = current?.me,
+            let (me, peer, dns) = lock.withLock({ () -> (Machine, Machine, String?)? in
+                guard matches(listener,local,route), available, let me = current?.me,
                     let p = current?.candidate(remote)
                 else { return nil }
-                return (me, p)
+                return (me, p, current?.dns == true ? me.host : nil)
             })
         else { return }
-        let kind = try wire.opening(local:local, target:me.id)
+        let kind:Packet = try route == nil ? wire.opening(local:local, target:me.id, dns:dns) : .probe
         guard peer.computer || wire.browserRequest else { return }
         let result: Packet = lock.withLock {
-            guard listeners[local] === listener, available, grants.allows(me, peer, verified: true) else {
+            guard matches(listener,local,route), available, grants.allows(me, peer, verified: true) else {
                 return .denied
             }
             return control == nil ? .ready : .busy
@@ -390,14 +417,16 @@ final class HostService {
             return
         }
         if wire.browserRequest {
+            if let route,live.httpsName != route.name {return}
+            if wire.browserRedirect && (!live.dns || dns == nil || selfNow.host != dns) { return }
             let stillAllowed = lock.withLock {
-                available && listeners[local] === listener && grants.allows(me,peer,verified:true)
+                available && matches(listener,local,route) && grants.allows(me,peer,verified:true)
                     && current?.candidate(remote)?.matches(peer) == true
             }
             guard stillAllowed, try wire.respondToBrowser(name: selfNow.name) else { return }
         }
         let admission: Packet = lock.withLock {
-            guard available, listeners[local] === listener, grants.allows(me, peer, verified: true),
+            guard available, matches(listener,local,route), grants.allows(me, peer, verified: true),
                 current?.candidate(remote)?.matches(peer) == true
             else { return .denied }
             guard control == nil else { return .busy }

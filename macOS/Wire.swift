@@ -147,8 +147,23 @@ final class Wire {
         guard Darwin.listen(w.fd, 8) == 0 else { throw WireFailure.transport }
         return w
     }
-    #if RIUM_TESTWIRE
-        var ephemeralPort: UInt16 {
+    // A distinct loopback-only listener for a foreground Tailscale Serve process.
+    // Connections accepted here may never enter the native desktop handshake.
+    static func proxyListener() throws -> Wire {
+        let w=try Wire(socket(AF_INET,SOCK_STREAM,0))
+        var address=sockaddr_in()
+        address.sin_len=UInt8(MemoryLayout<sockaddr_in>.size)
+        address.sin_family=sa_family_t(AF_INET)
+        address.sin_addr.s_addr=INADDR_LOOPBACK.bigEndian
+        let result=withUnsafePointer(to:&address) { ptr in
+            ptr.withMemoryRebound(to:sockaddr.self,capacity:1) {
+                Darwin.bind(w.fd,$0,socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        guard result==0, Darwin.listen(w.fd,8)==0 else {throw WireFailure.inaccessible}
+        return w
+    }
+    var ephemeralPort: UInt16 {
             var info = sockaddr_in()
             var size = socklen_t(MemoryLayout.size(ofValue: info))
             let result = withUnsafeMutablePointer(to: &info) { ptr in
@@ -157,7 +172,6 @@ final class Wire {
             precondition(result == 0)
             return UInt16(bigEndian: info.sin_port)
         }
-    #endif
     func accept() throws -> (Wire, String) {
         try wait(Int16(POLLIN), until: Self.now + 0.6)
         var addr = sockaddr_storage()
@@ -221,25 +235,44 @@ final class Wire {
     var browserRequest: Bool { browser != nil }
     private var upgraded = false
 
-    func opening(local: String, target: String) throws -> Packet {
+    var browserRedirect: Bool { browser?.redirect == true }
+
+    private func readHead(_ first:Data,until deadline:Double) throws -> Data {
+        var head=first
+        guard head.starts(with:[71,69,84,32]) else {throw WireFailure.protocolError}
+        while !head.suffix(4).elementsEqual(BrowserRequest.terminator) {
+            guard head.count < 8192 else { throw WireFailure.protocolError }
+            try wait(Int16(POLLIN), until: deadline)
+            var bytes = [UInt8](repeating: 0, count: min(2048,8192-head.count))
+            let n = recv(fd, &bytes, bytes.count, 0)
+            if n < 0 && (errno == EINTR || errno == EAGAIN) { continue }
+            guard n > 0 else { throw WireFailure.transport }
+            head.append(contentsOf:bytes.prefix(n))
+        }
+        return head
+    }
+    func serveOpening(dns:String,prefix:String?,addresses:[String]) throws -> String? {
         let deadline = Self.now + 3
-        var head = try read(8, until: deadline)
+        let data=try readHead(read(8,until:deadline),until:deadline)
+        guard let prefix else {
+            try write([BrowserRequest.shortcut(data,dns:dns,addresses:addresses)])
+            return nil
+        }
+        let request=try BrowserRequest(data,authority:dns,dns:dns,prefix:prefix)
+        browser=request
+        return request.source
+    }
+    func opening(local: String, target: String, dns: String?) throws -> Packet {
+        let deadline = Self.now + 3
+        let head = try read(8, until: deadline)
         if head.starts(with: [71,69,84,32]) {
-            while !head.suffix(4).elementsEqual(BrowserRequest.terminator) {
-                guard head.count < 8192 else { throw WireFailure.protocolError }
-                try wait(Int16(POLLIN), until: deadline)
-                var bytes = [UInt8](repeating: 0, count: min(2048,8192-head.count))
-                let n = recv(fd, &bytes, bytes.count, 0)
-                if n < 0 && (errno == EINTR || errno == EAGAIN) { continue }
-                guard n > 0 else { throw WireFailure.transport }
-                head.append(contentsOf:bytes.prefix(n))
-            }
+            let requestData = try readHead(head,until:deadline)
             #if RIUM_TESTWIRE
             let endpoint = "127.0.0.1:\(ephemeralPort)"
             #else
             let endpoint = BrowserRequest.authority(local)
             #endif
-            let request = try BrowserRequest(head, authority:endpoint)
+            let request = try BrowserRequest(requestData, authority:endpoint, dns:dns)
             browser = request
             return request.key == nil ? .probe : .connect
         }

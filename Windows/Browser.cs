@@ -17,11 +17,68 @@ internal sealed partial class Wire
     private string? browserAuthority, challenge;
     private WebSocket? browserSocket;
     internal bool BrowserRequest => browserAuthority != null;
+    internal bool BrowserRedirect { get; private set; }
+    private bool manual, secure;
+    private async Task<(byte[] Data,int Size)> ReadHead(byte[] h,CancellationToken token)
+    {
+        if (!h.AsSpan().StartsWith("GET "u8)) throw new InvalidDataException();
+        var header = new byte[8192];
+        h.CopyTo(header, 0);
+        int size = h.Length;
+        while (!header.AsSpan(0, size).EndsWith("\r\n\r\n"u8))
+        {
+            if (size == header.Length) throw new InvalidDataException();
+            int n = await stream.ReadAsync(header.AsMemory(size), token).ConfigureAwait(false);
+            if (n == 0) throw new EndOfStreamException();
+            size += n;
+        }
+        return (header,size);
+    }
+    internal async Task<string?> ServeOpening(string dns, string? prefix, string[] addresses)
+    {
+        using var timeout=CancellationTokenSource.CreateLinkedTokenSource(Token);
+        timeout.CancelAfter(3000);
+        var h=new byte[8];
+        await stream.ReadExactlyAsync(h,timeout.Token).ConfigureAwait(false);
+        var (data,size)=await ReadHead(h,timeout.Token).ConfigureAwait(false);
+        var name=Encoding.ASCII.GetBytes(dns);
+        if (dns=="" || Core.Hostname(dns)!=dns) throw new InvalidDataException();
+        if (prefix==null)
+        {
+            foreach (var address in addresses)
+            {
+                if (Core.Address(address)!=address) continue;
+                var ip=Encoding.ASCII.GetBytes(address.Contains(':') ? "["+address+"]" : address);
+                var page=Core.rr_web_shortcut(data,(uint)size,ip,(uint)ip.Length,name,(uint)name.Length);
+                if (page is not (2 or 4)) continue;
+                await Redirect("https://"+dns+"/",page==4,timeout.Token).ConfigureAwait(false);
+                return null;
+            }
+            throw new InvalidDataException();
+        }
+        var route=Encoding.ASCII.GetBytes(prefix);
+        if (route.Length!=32) throw new InvalidDataException();
+        var peer=new byte[46];
+        uint result=Core.rr_web_serve(data,(uint)size,name,(uint)name.Length,route,peer);
+        if (result is 0 or 2 or 4) throw new InvalidDataException();
+        var source=Encoding.ASCII.GetString(peer,0,Array.IndexOf(peer,(byte)0));
+        if (source=="" || Core.Address(source)!=source) throw new InvalidDataException();
+        secure=true;
+        PrepareBrowser(data,dns,result);
+        return source;
+    }
+    private async Task Redirect(string destination, bool wait, CancellationToken token)
+    {
+        if (wait) destination+="#confirm";
+        string response=$"HTTP/1.1 302 Found\r\nLocation: {destination}\r\nCache-Control: no-store\r\n" +
+            "Referrer-Policy: no-referrer\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        await stream.WriteAsync(Encoding.ASCII.GetBytes(response),token).ConfigureAwait(false);
+    }
     private static string Authority(string address) =>
         (address.Contains(':') ? "[" + address + "]" : address) + ":" + Port;
     internal static string MobileLink(string address) => "http://" + Authority(address) + "/";
 
-    internal async Task<Packet> Opening(string local, string target)
+    internal async Task<Packet> Opening(string local, string target, string dns)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
         timeout.CancelAfter(3000);
@@ -33,26 +90,24 @@ internal sealed partial class Wire
             if (!data.SequenceEqual(Encoding.UTF8.GetBytes(target))) throw new InvalidDataException();
             return kind;
         }
-        var header = new byte[8192];
-        h.CopyTo(header, 0);
-        int size = h.Length;
-        while (!header.AsSpan(0, size).EndsWith("\r\n\r\n"u8))
-        {
-            if (size == header.Length) throw new InvalidDataException();
-            int n = await stream.ReadAsync(header.AsMemory(size), timeout.Token).ConfigureAwait(false);
-            if (n == 0) throw new EndOfStreamException();
-            size += n;
-        }
+        var (header,size) = await ReadHead(h,timeout.Token).ConfigureAwait(false);
 #if RIUM_TESTWIRE
         var authority = "127.0.0.1:" + ((IPEndPoint)client.Client.LocalEndPoint!).Port;
 #else
         var authority = Authority(local);
 #endif
         var expected = Encoding.ASCII.GetBytes(authority);
-        uint result = Core.rr_web_request(header, (uint)size, expected, (uint)expected.Length);
+        var name = Encoding.UTF8.GetBytes(dns);
+        uint result = Core.rr_web_request(header, (uint)size, expected, (uint)expected.Length, name, (uint)name.Length);
         if (result == 0) throw new InvalidDataException();
+        return PrepareBrowser(header,authority,result);
+    }
+    private Packet PrepareBrowser(byte[] header,string authority,uint result)
+    {
         browserAuthority = authority;
-        if (result == 1) return Packet.Probe;
+        BrowserRedirect = result is 2 or 4;
+        manual = result is 3 or 4;
+        if (result <= 4) return Packet.Probe;
         challenge = Encoding.ASCII.GetString(header, checked((int)result-2), 24);
         return Packet.Connect;
     }
@@ -83,10 +138,18 @@ internal sealed partial class Wire
             browserSocket = WebSocket.CreateFromStream(stream, true, protocol, Timeout.InfiniteTimeSpan);
             return true;
         }
+        if (BrowserRedirect)
+        {
+            // The destination is the numeric local endpoint, never the HTTP Host header.
+            await Redirect($"http://{browserAuthority}/",manual,timeout.Token).ConfigureAwait(false);
+            return false;
+        }
         string nonce = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
-        byte[] page = Encoding.UTF8.GetBytes(Page("Mobile.html").Replace("/* ##RIUM_DISPLAY## */",Page("Display.js")).Replace("##NONCE##", nonce).Replace("##DEVICE##", WebUtility.HtmlEncode(name)));
+        byte[] page = Encoding.UTF8.GetBytes(Page("Mobile.html").Replace("/* ##RIUM_DISPLAY## */",Page("Display.js")).Replace("##ENTRY##", manual ? "manual" : "direct")
+            .Replace("##NONCE##", nonce).Replace("##DEVICE##", WebUtility.HtmlEncode(name)));
+        string scheme=secure ? "wss" : "ws";
         string policy = $"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; " +
-            $"connect-src ws://{browserAuthority}; img-src blob: data:; object-src 'none'; base-uri 'none'; " +
+            $"connect-src {scheme}://{browserAuthority}; img-src blob: data:; object-src 'none'; base-uri 'none'; " +
             "form-action 'none'; frame-ancestors 'none'";
         string header = $"HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {page.Length}\r\n" +
             "Connection: close\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\n" +

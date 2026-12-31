@@ -202,6 +202,11 @@ extension Client {
             if access.owner != me.account { access = Access(owner: me.account) }
             access.paused = false
             saveAccess()
+        case "mobileHTTPS":
+            guard access.enabled(me), me.id == d["id"] as? String, let value = d["value"] as? Bool,
+                  !value || inventory?.httpsName != nil else { return }
+            access.mobileHTTPS = value
+            saveAccess()
         case "screen": if access.enabled(me) { MacDesktop.requestScreen() }
         case "control": if access.enabled(me) { MacDesktop.requestControl() }
         default: break
@@ -226,6 +231,8 @@ extension Client {
         return [
             "enabled": enabled, "pending": waitingToReceive, "paused": access.paused && me?.account == access.owner, "ready": hostService.running,
             "viewer": hostService.name ?? "", "mobileAddress": hostService.mobileAddress(me) ?? "",
+            "mobileLink": hostService.webLink(me) ?? "", "webStatus": hostService.webStatus,
+            "httpsEnabled": enabled && access.mobileHTTPS == true, "httpsAvailable": inventory?.httpsName != nil,
             "possible": me?.accessible == true, "screen": testMode || CGPreflightScreenCaptureAccess(),
             "control": testMode || AXIsProcessTrusted()
         ]

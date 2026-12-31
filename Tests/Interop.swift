@@ -12,12 +12,15 @@ final class TestDesktop: SharedDesktop {
     private let lock = NSLock()
     private var sent = 0
     var history = [String]()
+    var streamSound = false
+    private var nextAudio:Double = 0
     private var soundReady = true
     var stopped = false
     init(_ data: Data) { payload = data }
     func start() throws {}
     func audio() -> Data? {
-        guard soundReady else { return nil }
+        guard soundReady || (streamSound && Wire.now >= nextAudio) else { return nil }
+        nextAudio = Wire.now+0.08
         soundReady = false
         return Data(repeating: 0x42, count: 3840)
     }
@@ -110,6 +113,14 @@ enum Interop {
         let jpeg = dir.appendingPathComponent("fixture.jpg")
         if args[1] == "mobile" { try Self.mobile(dir, Data(contentsOf:jpeg)); return }
         if args[1] == "fixture" {
+            let local="local.example.ts.net"
+            let routes=try ServeConfig(Data(#"{"TCP":{"7443":{"HTTPS":true}},"Foreground":{"a":{"TCP":{"443":{"HTTPS":true}},"Web":{"local.example.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:52500/test"}}}}},"b":{"TCP":{"80":{"TCPForward":"127.0.0.1:52501"}}}}}"#.utf8))
+            check(!routes.free(7443) && !routes.free(443) && !routes.free(80) && routes.free(8443),
+                  "Swift Serve preserves pre-existing foreground and background ports")
+            check(routes.owns(443,local,"http://127.0.0.1:52500/test") && routes.owns(80,local,"127.0.0.1:52501")
+                && !routes.owns(443,local,"http://127.0.0.1:52500/other"),"Swift Serve requires both the current name and private route")
+            let exposed=try ServeConfig(Data(#"{"AllowFunnel":{"local.example.ts.net:443":true}}"#.utf8))
+            check(!exposed.free(443) && exposed.free(80),"Swift Serve fails closed on a public port")
             check(
                 SystemAudio.pcm(5) == 32767 && SystemAudio.pcm(-1) == -32767 && SystemAudio.pcm(.nan) == 0
                     && SystemAudio.pcm(0.5) == 16384, "macOS signed PCM saturation and rounding")

@@ -141,13 +141,42 @@ final class Harness {
               $('linkValue').textContent==='http://100.80.32.10:47831/' && !$('copyLink').disabled
             """)
         expect(qrCheck as? Bool == true, "Local mobile link uses only the current Tailscale IP and port")
-        try await wait()
+        let secureQR = try await c.home.evaluateJavaScript("""
+            (() => {
+                const share = { ...model.sharing, httpsAvailable:true, httpsEnabled:true, webStatus:'both',
+                    mobileLink:'https://other.example.ts.net/' };
+                render({...model,sharing:share});
+                if (!$('mobile').open || mobileURL().startsWith('https:')) return false;
+                render({...model,sharing:{...share,mobileLink:'https://local.example.ts.net/'}});
+                return $('mobile').open && $('mobileHTTPS').checked && !$('mobileHTTPS').disabled &&
+                  $('linkValue').textContent==='https://local.example.ts.net/' &&
+                  $('shortAddress').textContent.includes('http://100.80.32.10/') &&
+                  !$('qr').hidden && $('copyLink').getBoundingClientRect().bottom<=innerHeight
+            })()
+            """)
+        expect(secureQR as? Bool == true,"Live mobile dialog uses only its own HTTPS name and shows an active port-free address")
+        try await wait(640)
+        let switchReady = try await c.home.evaluateJavaScript("""
+            getComputedStyle($('mobileHTTPS')).backgroundColor===getComputedStyle($('copyLink')).backgroundColor
+            """)
+        expect(switchReady as? Bool==true,"HTTPS switch visually agrees with the active address")
         try await snap(c.home, "link")
+        let six = try await c.home.evaluateJavaScript("""
+            (()=>{
+                const saved=model;
+                render({...model,sharing:{...model.sharing,mobileAddress:'fd7a:115c:a1e0::1'}});
+                const allowed=mobileURL()==='https://local.example.ts.net/'&&!$('shortAddress').textContent;
+                render(saved);return allowed
+            })()
+            """)
+        expect(six as? Bool == true,"IPv6-only address keeps the HTTPS link without promising a port-80 redirect")
         let detector = CIDetector(ofType: CIDetectorTypeQRCode, context: nil,
             options: [CIDetectorAccuracy: CIDetectorAccuracyHigh])
         for target in ["100.80.32.10","100.127.255.254","fd7a:115c:a1e0::12",
-                       "fd7a:115c:a1e0:abcd:1234:1234:1234:abcd"] {
-            let url = BrowserRequest.link(target)
+                       "fd7a:115c:a1e0:abcd:1234:1234:1234:abcd","https://local.example.ts.net/",
+                       "https://"+String(repeating:"a",count:63)+".example.ts.net/",
+                       "https://"+String(repeating:"b",count:63)+"."+String(repeating:"studio.",count:23)+"example.ts.net/"] {
+            let url = target.hasPrefix("https://") ? target : BrowserRequest.link(target)
             let result = try await c.home.evaluateJavaScript(
                 "drawLink('"+url+"') && $('qr').toDataURL().split(',')[1]")
             guard let encoded=result as? String, let bytes=Data(base64Encoded:encoded),

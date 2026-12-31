@@ -32,7 +32,7 @@ internal static class HostEnvironment
         source = "100.80.32.12";
         identity = """{"Node":{"StableID":"phone","User":10,"Addresses":["100.80.32.12/32"]}}""";
         var plan = new Core.VideoPlan { Width=320, Height=180, Mode=1 };
-        var desktop = new Fixture(Core.VideoPacket(frame,320,180,plan,1) ?? throw new InvalidDataException());
+        var desktop = new Fixture(Core.VideoPacket(frame,320,180,plan,1) ?? throw new InvalidDataException()) { StreamSound = true };
         var host = new HostService(() => desktop);
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(23));
         try

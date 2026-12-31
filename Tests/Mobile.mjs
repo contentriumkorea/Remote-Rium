@@ -69,14 +69,14 @@ async function mobile(label,exe,args){
     assert(port>1023&&port<=65535);
     const url='http://127.0.0.1:'+port+'/';
     // Fetching the page, including a phone's link preview, must not claim the desktop.
-    const request=await fetch(url,{redirect:'error'});
+    const request=await fetch(url,{redirect:'error',headers:{Purpose:'prefetch'}});
     const page=await request.text();
-    check(request.ok&&page.includes('연결하기')&&!page.includes('##DEVICE##')&&!page.includes('##NONCE##'),label+' self-contained mobile page');
+    check(request.ok&&page.includes('data-entry="manual"')&&page.includes('연결하기')&&!page.includes('##DEVICE##')&&!page.includes('##NONCE##'),label+' self-contained mobile page');
     check(request.headers.get('content-security-policy').includes("frame-ancestors 'none'")&&
       request.headers.get('cache-control')==='no-store'&&request.headers.get('permissions-policy').includes('microphone=()'),label+' private page has anti-framing, no caching, no microphone');
     await screen(390,844);
-    await send('Page.navigate',{url});
-    await waitFor('location.href==='+JSON.stringify(url)+' && !!document.getElementById("connect") && document.readyState==="complete"');
+    await send('Page.navigate',{url:url+'#confirm'});
+    await waitFor('location.href==='+JSON.stringify(url+'#confirm')+' && !!document.getElementById("connect") && document.readyState==="complete"');
     await screen(390,844);
     check(await js('document.getElementById("remote").hidden && !socket && document.getElementById("machine").textContent.length>0'),label+' link opens without starting capture');
     if(label==='Mac')await snapshot('mobile');
@@ -84,12 +84,28 @@ async function mobile(label,exe,args){
       await screen(w,h);
       check(await js('document.documentElement.scrollWidth<=innerWidth && $("connect").getBoundingClientRect().bottom<=innerHeight && $("connect").getBoundingClientRect().top>0'),label+' mobile connect fits '+w+'x'+h)
     }
-    await click('#connect');
+    check(await js('!socket&&!pendingEntry&&$("action").textContent==="연결하기"'),label+' preview and explicit confirmation URL do not open a session');
+    await send('Page.navigate',{url:'about:blank'});
+    await waitFor('location.href==="about:blank"');
+    let hidden;
+    if(label==='Mac')hidden=await send('Page.addScriptToEvaluateOnNewDocument',{source:
+      'window.testHidden=true;Object.defineProperty(document,"hidden",{get:()=>window.testHidden});'});
+    await send('Page.navigate',{url});
+    await waitFor('location.href==='+JSON.stringify(url)+' && document.readyState==="complete" && typeof ready!=="undefined"');
+    if(hidden){
+      await send('Page.removeScriptToEvaluateOnNewDocument',hidden);
+      check(await js('pendingEntry && !socket && !begun && !context'),label+' background tab waits before using the host');
+      await js('window.testHidden=false;document.dispatchEvent(new Event("visibilitychange"));true')
+    }
     await waitFor('ready || !$("connect").disabled && $("action").textContent==="다시 연결"',115);
     if(!await js('ready'))throw Error(label+' connection failed '+await js('$("message").textContent'));
     check(await js('ready&&negotiated&&canvas.width===320&&canvas.height===180&&!$("remote").hidden'),label+' browser over real WebSocket decodes host desktop');
+    check(await js('!begun && document.body.dataset.entry==="direct" && socket.protocol==="remote-rium.v1"'),label+' direct navigation displays video without a click or remote input');
+    await click('#fit');
+    await waitFor('context.state==="running"');
+    await click('#fit');
     await waitFor('nextSound>0');
-    check(await js('context.state==="running"&&nextSound>0'),label+' single Connect gesture starts streaming sound');
+    check(await js('context.state==="running"&&nextSound>0'),label+' first local gesture permits host audio');
     check(await js('pad && $("pointMode").getAttribute("aria-pressed")==="true" && $("pointer").getBoundingClientRect().width>0 && !begun'),label+' cursor starts visible without injecting remote input');
     if(label==='Mac')await snapshot('mobile-session');
     await screen(844,390);
@@ -161,6 +177,8 @@ async function mobile(label,exe,args){
     await click('#leave');
     await waitFor('!socket&&!ready&&$("remote").hidden');
     check(await js('!context && canvas.width===1 && $("text").value==="" && errors.length===0'),label+' mobile disconnect releases canvas, audio and typed text');
+    await js('document.dispatchEvent(new Event("visibilitychange"));window.dispatchEvent(new PageTransitionEvent("pageshow",{persisted:true}));true');
+    check(await js('!pendingEntry&&!socket&&!ready&&$("action").textContent==="다시 연결"'),label+' returning to a closed tab does not take the host again');
     assert.equal(await done,0,label+' host event checks');
   }finally{if(host.exitCode==null)host.kill()}
 }

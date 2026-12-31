@@ -322,7 +322,7 @@ final class Client: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
             case "ready":
                 loaded = true
                 renderHome()
-            case "host", "screen", "control": handleHost(d)
+            case "host", "screen", "control", "mobileHTTPS": handleHost(d)
             case "alias": rename(d)
             case "refresh": if opening == nil { refresh() }
             case "open": if let id = d["id"] as? String { openPeer(id) }
@@ -343,7 +343,7 @@ final class Client: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
                 if !testMode, NSApp.isActive, window.isKeyWindow, let me = inventory?.me,
                    me.id == d["id"] as? String, let addr = hostService.mobileAddress(me) {
                     NSPasteboard.general.clearContents()
-                    let done = NSPasteboard.general.setString(BrowserRequest.link(addr), forType:.string)
+                    let done = NSPasteboard.general.setString(hostService.webLink(me) ?? BrowserRequest.link(addr), forType:.string)
                     home.evaluateJavaScript(done ? "linkCopied(true)" : "linkCopied(false)")
                 }
             case "copy":

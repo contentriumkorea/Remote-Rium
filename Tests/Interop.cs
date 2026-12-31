@@ -17,10 +17,13 @@ internal sealed class Fixture(byte[] jpeg) : ISharedDesktop
     internal byte[][] Pictures = [];
     internal readonly List<string> History = new();
     internal bool Stopped;
+    internal bool StreamSound;
+    private long nextAudio;
     private bool sound = true;
     public byte[]? Audio()
     {
-        if (!sound) return null;
+        if (!sound && (!StreamSound || Environment.TickCount64 < nextAudio)) return null;
+        nextAudio = Environment.TickCount64 + 80;
         sound = false;
         return Enumerable.Repeat((byte)0x42, 3840).ToArray();
     }
@@ -58,7 +61,19 @@ internal static class Interop
         string path = args[2];
         byte[] frame = File.ReadAllBytes(Path.Combine(path, "fixture.jpg"));
         if (args[1] == "mobile") { await HostEnvironment.Mobile(path,frame); return; }
-        if (args[1] == "admission") { await HostEnvironment.Test(frame); return; }
+        if (args[1] == "admission")
+        {
+            const string name="local.example.ts.net";
+            var routes=new ServeConfig("""{"TCP":{"7443":{"HTTPS":true}},"Foreground":{"a":{"TCP":{"443":{"HTTPS":true}},"Web":{"local.example.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:52500/test"}}}}},"b":{"TCP":{"80":{"TCPForward":"127.0.0.1:52501"}}}}}""");
+            Check(!routes.Free("7443") && !routes.Free("443") && !routes.Free("80") && routes.Free("8443"),
+                  ".NET Serve preserves foreground and background ports");
+            Check(routes.Owns("443",name,"http://127.0.0.1:52500/test") && routes.Owns("80",name,"127.0.0.1:52501")
+                && !routes.Owns("443",name,"http://127.0.0.1:52500/other"),".NET Serve requires both the current name and private route");
+            var exposed=new ServeConfig("""{"AllowFunnel":{"local.example.ts.net:443":true}}""");
+            Check(!exposed.Free("443") && exposed.Free("80"),".NET Serve fails closed on a public port");
+            await HostEnvironment.Test(frame);
+            return;
+        }
         bool moving=File.Exists(Path.Combine(path,"avc-0.rrd"));
         string[] names=moving ? ["native","pointer","avc-0","avc-1","avc-2","native"] : ["native","pointer","native"];
         byte[][] frames=names.Select(n=>File.ReadAllBytes(Path.Combine(path,n+".rrd"))).ToArray();

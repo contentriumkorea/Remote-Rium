@@ -52,16 +52,15 @@ enum PhoneWebKit {
                          "page loads over native HTTP",attempts:90)
         try await verify("""
           document.documentElement.scrollWidth<=innerWidth &&
-          $("connect").getBoundingClientRect().bottom<=innerHeight && $("connect").getBoundingClientRect().width>0
-          ""","portrait control fits the viewport",attempts:10)
-        _ = try await view.evaluateJavaScript("document.querySelector('#connect').click();true")
+          document.body.dataset.entry==="direct" && !begun
+          ""","portrait view prepares direct entry without remote input",attempts:10)
         try await verify("ready && negotiated && canvas.width===320 && canvas.height===180 && !$('remote').hidden",
-                         "native WebSocket and detail frame decode",attempts:105)
+                         "native WebSocket decodes detail frame without a click",attempts:105)
         try await verify("""
             $("pointMode").click(); const direct=!pad && $("pointer").hasAttribute("hidden");
             $("pointMode").click(); direct && pad && $("pointer").getBoundingClientRect().width>0 && !begun
             ""","cursor and touch mode changes do not synthesize a click")
-        try await verify("window.starts===1 && nextSound>0","schedules host audio in test sink",attempts:32)
+        try await verify("window.starts>=1 && nextSound>0","schedules host audio in test sink",attempts:32)
         try await verify("""
             tap({x:.5,y:.5},0); $("right").click();
             events({kind:'wheel',x:.5,y:.5,dx:0,dy:10});

@@ -3,7 +3,7 @@
 **Tailscale에서 로그인한 뒤 목록에서 컴퓨터를 고르세요.** 별도 계정이나 중계 서버를 만들 필요가 없습니다.
 
 > [!IMPORTANT]
-> 수신을 켜면 Tailscale에서 이 컴퓨터의 TCP 47831에 접근할 수 있는 다른 계정과 공유 기기도 별도 승인 없이 화면을 제어하고 재생 소리를 들을 수 있습니다. 신뢰하는 기기만 연결되도록 [Tailscale 접근 정책](https://tailscale.com/docs/features/access-control)과 [공유 방향](https://tailscale.com/docs/features/sharing)을 먼저 확인하세요.
+> 수신을 켜면 Tailscale에서 이 컴퓨터의 TCP 47831 또는 직접 켠 HTTPS의 TCP 443에 접근할 수 있는 다른 계정과 공유 기기도 별도 승인 없이 화면을 제어하고 재생 소리를 들을 수 있습니다. 신뢰하는 기기만 연결되도록 [Tailscale 접근 정책](https://tailscale.com/docs/features/access-control)과 [공유 방향](https://tailscale.com/docs/features/sharing)을 먼저 확인하세요.
 
 [최신 릴리스](https://github.com/contentriumkorea/Remote-Rium/releases/latest) · [검증 범위](BUILD.md#검증-범위) · [접근 권한과 보안](SECURITY.md)
 
@@ -20,7 +20,7 @@
 | [macOS 13 이상](https://github.com/contentriumkorea/Remote-Rium/releases/latest/download/RemoteRium-macOS.dmg) | DMG 창에서 왼쪽 앱을 오른쪽 **응용 프로그램**으로 드래그하세요. 복사 후 응용 프로그램의 **Remote Rium**을 엽니다. 기본 경로는 `/Applications/Remote Rium.app`이며 사용자 응용 프로그램 폴더도 지원합니다. |
 | [Windows 11 x64](https://github.com/contentriumkorea/Remote-Rium/releases/latest/download/RemoteRium-Windows-x64.exe) | EXE에서 **설치하고 시작**을 누르세요. `%LOCALAPPDATA%\Programs\Remote Rium`에 설치하고 바탕 화면과 시작 메뉴에 바로가기를 만듭니다. .NET을 포함하며 [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/#download)이 필요합니다. |
 
-![Mac 첫 실행 권한 확인과 수신 설정](Tests/install-0.8.1.png)
+![Mac 첫 실행 권한 확인과 수신 설정](Tests/install-0.8.2.png)
 
 DMG 안의 Mac 앱은 Developer ID 서명과 공증을 거쳤습니다. Windows 배포본은 자체 서명된 테스트 빌드이므로 게시자 경고가 나타날 수 있습니다. 보안 기능을 끄거나 신뢰할 수 있는 루트에 인증서를 추가할 필요가 없습니다. 파일이 예상과 다르면 실행하지 마세요.
 
@@ -70,7 +70,7 @@ Get-AuthenticodeSignature .\RemoteRium-Windows-x64.exe
 
 각 항목의 **허용하기**를 누르고 시스템 설정에서 Remote Rium을 켜세요. 앱으로 돌아오면 자동으로 다시 확인합니다. macOS가 재실행을 요구하면 **허용 후 앱 다시 열기**를 누르세요. 연결이 준비되면 **접속 대기 중**으로 바뀝니다.
 
-![Mac 수신 설정의 화면 및 입력 권한](Tests/permission-0.8.1.png)
+![Mac 수신 설정의 화면 및 입력 권한](Tests/permission-0.8.2.png)
 
 ### Windows에서 제어받기
 
@@ -89,11 +89,11 @@ Get-AuthenticodeSignature .\RemoteRium-Windows-x64.exe
 
 기기 옆 **ⓘ**에서 별칭을 지정할 수 있습니다. 이름을 비우고 저장하면 원래 표시로 돌아갑니다. Tailscale에서 실제 이름을 숨긴 경우에는 공유받은 사용자 표시 이름과 주소 일부를 사용하고, 사용자 이름도 없으면 **공유 기기**로 표시합니다. 자주 쓰는 컴퓨터는 **목록 상단에 고정**을 켜고 **저장**하세요. 메뉴 막대와 작업 표시줄의 연결 목록에도 고정 순서가 적용됩니다. 별칭과 고정은 지금 사용하는 컴퓨터에만 저장되며 상대 기기의 접속 권한은 바뀌지 않습니다.
 
-[기기 정보 열기](Tests/device-details-0.8.1.png) · [목록에 고정한 모습](Tests/pinned-0.8.1.png)
+[기기 정보 열기](Tests/device-details-0.8.2.png) · [목록에 고정한 모습](Tests/pinned-0.8.2.png)
 
-![기기 이름과 연결 상태](Tests/devices-0.8.1.png)
+![기기 이름과 연결 상태](Tests/devices-0.8.2.png)
 
-[다크 모드](Tests/devices-dark-0.8.1.png) · [수신 전용 목록](Tests/incoming-0.8.1.png)
+[다크 모드](Tests/devices-dark-0.8.2.png) · [수신 전용 목록](Tests/incoming-0.8.2.png)
 
 ## 화질과 연결 속도
 
@@ -108,18 +108,30 @@ Get-AuthenticodeSignature .\RemoteRium-Windows-x64.exe
 
 ## 휴대폰에서 접속하기
 
-Remote Rium 0.6.0 이상이 설치된 컴퓨터와 Tailscale을 연결한 휴대폰을 준비하세요. 휴대폰에 별도 앱이나 계정을 추가하지 않아도 됩니다.
+제어할 컴퓨터에 Remote Rium을 설치하고 양쪽에서 Tailscale을 연결하세요. 휴대폰에는 Remote Rium 계정이나 앱이 필요 없습니다.
 
-1. 컴퓨터에서 **접속 대기 중**을 확인한 뒤 하단의 **모바일 연결**을 누르세요. 작은 창에서는 QR 아이콘으로 표시됩니다.
-2. 휴대폰에서 QR 코드를 읽거나 **링크 복사**로 가져온 주소를 브라우저에 여세요. 주소를 북마크하면 다음에는 바로 열 수 있습니다.
-3. 컴퓨터 이름을 확인하고 **연결하기**를 누르세요. 링크를 미리 보거나 열기만 해서는 화면이나 소리가 전송되지 않습니다.
+1. 컴퓨터에서 **접속 대기 중**을 확인한 뒤 **모바일 연결**을 누르세요. 작은 창에서는 QR 아이콘으로 표시됩니다.
+2. 휴대폰으로 QR 코드를 읽거나 **링크 복사**로 가져온 주소를 브라우저 주소창에서 여세요. 첫 화면이 자동으로 표시됩니다. 브라우저에서 자동 재생을 제한하면 처음 터치한 뒤부터 컴퓨터에서 재생하는 소리가 들립니다.
+3. 외부 사이트에서 연 링크와 일부 미리보기는 **연결하기**가 표시됩니다. 컴퓨터 이름을 확인하고 누르세요. 연결 중에는 **연결 취소**를, 종료한 뒤에는 **다시 연결**을 누를 수 있습니다.
 
-![모바일 연결과 예시 QR 코드](Tests/link-0.8.1.png)
+#### 포트 번호 없이 여는 방법
+
+컴퓨터에서 **포트 없는 HTTPS 주소 사용**을 켭니다. [MagicDNS](https://tailscale.com/docs/features/magicdns)와 [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve)를 사용할 수 있고 HTTPS를 지원하는 네트워크가 필요합니다. 이 옵션은 기본으로 꺼져 있습니다. 켜면 443으로 접근할 수 있는 기기도 제어할 수 있으므로 Tailscale 정책을 먼저 확인하세요.
+
+| 컴퓨터에 표시된 주소 | 휴대폰에서 여는 방법 |
+| --- | --- |
+| HTTPS 주소 | `https://`로 시작하는 전체 이름을 사용합니다. 북마크해 두면 다시 열기 쉽습니다. |
+| 숫자 주소도 함께 표시됨 | `http://` 다음에 해당 Tailscale IPv4 주소를 입력하세요. IPv6만 사용할 때는 HTTPS 주소를 사용하세요. 80번 포트에서 인증서가 있는 HTTPS 이름으로 이동합니다. 숫자 IP에 직접 `https://`를 붙이지 마세요. |
+| 포트가 붙은 기본 링크 | `http://`로 시작하고 `:47831/`로 끝나는 주소 전체를 사용하세요. HTTPS가 준비되지 않아도 사용할 수 있습니다. |
+
+다른 서비스가 443을 사용하면 기본 링크를 유지합니다. 80만 사용 중이면 HTTPS 주소는 사용할 수 있습니다. 다른 서비스를 변경하거나 인터넷에 포트를 열 필요가 없습니다.
+
+![모바일 연결과 예시 QR 코드](Tests/link-0.8.2.png)
 
 <p align="center">
-  <img src="Tests/mobile-0.8.1.png" width="30%" alt="연결할 컴퓨터 확인">
-  <img src="Tests/mobile-session-0.8.1.png" width="30%" alt="테스트 화면과 터치 도구">
-  <img src="Tests/mobile-keyboard-0.8.1.png" width="30%" alt="문자 입력과 편집 키">
+  <img src="Tests/mobile-0.8.2.png" width="30%" alt="연결할 컴퓨터 확인">
+  <img src="Tests/mobile-session-0.8.2.png" width="30%" alt="테스트 화면과 터치 도구">
+  <img src="Tests/mobile-keyboard-0.8.2.png" width="30%" alt="문자 입력과 편집 키">
 </p>
 
 | 원하는 동작 | 휴대폰에서 |
@@ -132,8 +144,8 @@ Remote Rium 0.6.0 이상이 설치된 컴퓨터와 Tailscale을 연결한 휴대
 | 연결 종료 | **연결 종료**를 누릅니다. 다른 탭으로 이동하거나 페이지가 숨겨져도 연결이 종료됩니다. |
 
 - 커맨드 모드와 시스템 단축키는 양쪽이 데스크톱 앱일 때 사용하세요. 모바일 브라우저에서는 터치, 확정된 글자와 기본 편집 키를 지원합니다.
-- 연결되지 않으면 같은 기기에 대한 Tailscale 접근 권한과 TCP 47831, 컴퓨터의 수신 상태를 확인하세요. 다른 기기에서 이미 제어 중이면 먼저 그 연결을 종료합니다. 컴퓨터의 Tailscale 주소가 바뀌었다면 새 링크를 여세요.
-- QR 코드는 앱 안에서 만듭니다. 링크는 Tailscale 전용 숫자 주소와 포트로 구성됩니다. 인터넷에서 바로 접속할 수 있는 공개 주소가 아닙니다. 브라우저에서 HTTP 연결로 표시되는 이유와 주의할 점은 [보안 안내](SECURITY.md#모바일-접속-링크)를 확인하세요.
+- 연결되지 않으면 같은 기기에 대한 Tailscale 접근 권한과 해당 포트(HTTPS 443 또는 기본 47831), 컴퓨터의 수신 상태를 확인하세요. 다른 기기에서 이미 제어 중이면 먼저 그 연결을 종료합니다. 컴퓨터의 Tailscale 주소가 바뀌었다면 새 링크를 여세요.
+- QR 코드는 앱에서 직접 만듭니다. 기본 링크와 HTTPS 주소의 제어 범위는 [보안 안내](SECURITY.md#모바일-접속-링크)를 확인하세요.
 
 ## 원격 컴퓨터에서 나는 소리
 
@@ -155,11 +167,11 @@ Remote Rium 0.6.0 이상이 설치된 컴퓨터와 Tailscale을 연결한 휴대
 
 짧게 누르기는 0.28초 안에 단독으로 눌렀다 떼는 동작입니다. 오른쪽 Option·Alt나 F18을 길게 누르거나 해당 옵션을 끄면 원래 키를 보냅니다. 예를 들어 Windows에서 Alt + Tab을 누르면 원격 앱 전환을 요청합니다. 키보드가 오른쪽 Alt 자체를 한영 키로 보고하는 경우에는 전용 한영 키 규칙을 따릅니다.
 
-![원격 한영 전환의 기본 설정](Tests/keyboard-0.8.1.png)
+![원격 한영 전환의 기본 설정](Tests/keyboard-0.8.2.png)
 
 ## 시스템 단축키
 
-[키별 대응표](Tests/KeyboardMatrix-0.8.1.md)에서 접속하는 컴퓨터가 보낼 수 있는 키와 제어받는 컴퓨터가 처리할 수 있는 키를 확인할 수 있습니다. Windows의 Help와 숫자 패드 Clear도 원격 Mac으로 보냅니다. 반대로 Mac의 Fn과 방향키는 원격 Windows의 Home·End·Page Up·Page Down으로 변환합니다. Fn 단독, 원격 Mac의 F21–F24와 Print Screen 등에는 대응 키가 없습니다.
+[키별 대응표](Tests/KeyboardMatrix-0.8.2.md)에서 접속하는 컴퓨터가 보낼 수 있는 키와 제어받는 컴퓨터가 처리할 수 있는 키를 확인할 수 있습니다. Windows의 Help와 숫자 패드 Clear도 원격 Mac으로 보냅니다. 반대로 Mac의 Fn과 방향키는 원격 Windows의 Home·End·Page Up·Page Down으로 변환합니다. Fn 단독, 원격 Mac의 F21–F24와 Print Screen 등에는 대응 키가 없습니다.
 
 **Ctrl + Shift + I**는 양쪽 운영체제에서 커맨드 모드 전환에만 씁니다. Ctrl과 Shift를 누른 채 I만 다시 눌러도 꺼집니다. 창을 벗어나면 눌린 키를 해제합니다. 돌아온 뒤 커맨드 모드가 필요하면 다시 켜세요.
 
@@ -187,7 +199,7 @@ Command와 Windows 키, Option과 Alt가 서로 대응합니다. Control은 양�
 | 마우스 | 기본 5버튼, 동시 누름, 드래그, 두 축 휠을 처리합니다. `입력 설정`에서 포인터 고정과 앱이 수신한 버튼 6–10의 F13–F17 변환을 설정합니다. |
 | MX Master 4·3S | 엄지 휠과 부가 버튼은 운영체제가 넘겨주는 이벤트에 따라 달라집니다. 입력 테스트에 나타나지 않는 버튼은 사용 중인 Logitech 프로필에서 키 조합으로 할당해 확인합니다. 장치 자체의 햅틱, 휠 모드, 전용 제스처의 완전한 재현은 보장하지 않습니다. |
 
-![동시 키와 마우스 조합을 확인하는 입력 테스트](Tests/input-0.8.1.png)
+![동시 키와 마우스 조합을 확인하는 입력 테스트](Tests/input-0.8.2.png)
 
 ## 연결 상태별 확인 방법
 

@@ -16,7 +16,7 @@ if command -v dotnet >/dev/null; then
   dotnet "$out/app/WindowsCore.dll" Tests/inventory.json
   dotnet "$out/app/WindowsCore.dll" --check-release "$out"
   swiftc -swift-version 5 -D RIUM_TESTWIRE -warnings-as-errors -parse-as-library -import-objc-header Core/Rium.h \
-    macOS/{Network,Wire,Browser,Input,Peer,Desktop,Motion,SystemAudio,Korean}.swift Tests/Interop.swift Tests/Admission.swift Tests/Video.swift "$out/librium.a" -o "$out/inter"
+    macOS/{Network,Wire,Browser,MobileServe,Input,Peer,Desktop,Motion,SystemAudio,Korean}.swift Tests/Interop.swift Tests/Admission.swift Tests/Video.swift "$out/librium.a" -o "$out/inter"
   python3 Tests/KeyboardMatrix.py "$out/inter" "$out/app/WindowsCore.dll"
   swiftc -swift-version 5 -parse-as-library -warnings-as-errors Tests/MobileWebKit.swift -o "$out/phone"
   swiftc -swift-version 5 -parse-as-library -warnings-as-errors Tests/Motion.swift -o "$out/motion"

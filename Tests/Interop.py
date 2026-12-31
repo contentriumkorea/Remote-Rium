@@ -16,6 +16,7 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.run([*engines[".NET"],"admission",tmp],check=True,timeout=15)
     if len(optional)>1:
         marker=Path(tmp)/"mobile-port"
+        total=0
         for label,server in engines.items():
             print(f'Host {label} / Viewer WebKit',flush=True)
             with subprocess.Popen([*server,'mobile',tmp]) as proc:
@@ -26,13 +27,16 @@ with tempfile.TemporaryDirectory() as tmp:
                     n=int(marker.read_text())
                     marker.unlink()
                     if not 1024<=n<=65535: raise ValueError("mobile port")
-                    subprocess.run([optional[1],str(n)],check=True,timeout=19)
+                    result=subprocess.run([optional[1],str(n)],stdout=subprocess.PIPE,text=True,timeout=19)
+                    print(result.stdout,end="",flush=True)
+                    result.check_returncode()
+                    total+=sum(line.startswith("PASS WebKit mobile ") for line in result.stdout.splitlines())
                     if proc.wait(timeout=5)!=0: raise RuntimeError("mobile host checks failed")
                 finally:
                     if proc.poll() is None:
                         proc.terminate()
                         proc.wait(timeout=5)
-        print("OK 14 mobile WebKit checks with Swift and .NET hosts",flush=True)
+        print(f"OK {total} mobile WebKit checks with Swift and .NET hosts",flush=True)
     for source,server in engines.items():
         for destination,client in engines.items():
             print(f'Host {source} / Viewer {destination}',flush=True)

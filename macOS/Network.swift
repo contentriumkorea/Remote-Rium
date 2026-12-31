@@ -56,6 +56,7 @@ struct Inventory {
     let peers: [Machine]
     var sharees: Int = 0
     var incoming: [Machine] = []
+    var httpsName: String? = nil
     func candidate(_ address: String) -> Machine? {
         guard running, let me, me.accessible, !me.addresses.contains(address) else { return nil }
         let hits = incoming.filter { $0.accessible && $0.addresses.contains(address) }
@@ -151,7 +152,10 @@ struct Inventory {
         return Inventory(
             running: running, state: state, dns: dns, me: me, peers: all,
             sharees: raw.filter { $0["ShareeNode"] as? Bool == true }.count,
-            incoming: all.filter { $0.address != nil && $0.user != 0 })
+            incoming: all.filter { $0.address != nil && $0.user != 0 },
+            httpsName: dns ? me?.host.flatMap { name in
+                (j["CertDomains"] as? [String] ?? []).contains(where:{hostname($0)==name}) ? name : nil
+            } : nil)
     }
 }
 
@@ -209,7 +213,7 @@ enum Network {
         guard address(ip) == ip, let data = try? cli(["whois", "--json", ip]) else { return false }
         return identity(device, address: ip, data: data)
     }
-    private static func cli(_ args: [String]) throws -> Data {
+    static func cli(_ args: [String]) throws -> Data {
         guard let exe = binaries.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else {
             throw LookupError.missing
         }
@@ -294,6 +298,7 @@ struct PeerChecks {
 struct Access: Codable, Equatable {
     var owner = ""
     var paused = false
+    var mobileHTTPS: Bool? = nil
     func enabled(_ me: Machine?) -> Bool {
         guard let me else { return false }
         return !paused && me.local && me.user != 0 && owner == me.account
