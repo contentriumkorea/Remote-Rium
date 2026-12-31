@@ -30,9 +30,9 @@
     if(!message) {
       message=document.createElement('div');
       message.setAttribute('role','status');
-      message.style.cssText='pointer-events:none;position:fixed;z-index:2147483647;top:22px;left:50%;transform:translateX(-50%);background:#17151fec;border-radius:20px;width:164px;height:36px;text-align:center;font:600 14px/36px "Segoe UI",sans-serif;';
+      message.style.cssText='pointer-events:none;position:fixed;z-index:2147483647;top:22px;left:50%;transform:translateX(-50%);background:#151517ec;border-radius:20px;width:164px;height:36px;text-align:center;font:600 14px/36px "Segoe UI",sans-serif;';
     }
-    message.style.color=on?'#cabbff':'#fff';
+    message.style.color=on?'#80ccff':'#fff';
     message.textContent=on?'커맨드 모드 ON':'커맨드 모드 OFF';
     document.documentElement.appendChild(message);
     timer=setTimeout(()=>message.remove(),1350)
@@ -89,7 +89,15 @@
       if(!directsInput())return;
       stop(e);
       const code=e.key==='HangulMode'?'Lang1':e.key==='HanjaMode'?'Lang2':e.code;
-      if(code)send({op:'input',basic:!command,kind:type,code,repeat:e.repeat,caps:e.getModifierState('CapsLock')})
+      if(!code)return;
+      const event={op:'input',basic:!command,kind:type,code,repeat:e.repeat,caps:e.getModifierState('CapsLock')};
+      // IME drivers may supply only a keydown for 한/영 and 한자. Mirror the
+      // native command handler: one complete pulse, with no lingering owner.
+      if(code==='Lang1'||code==='Lang2'){
+        if(type==='keydown'&&!e.repeat){send(event);send({...event,kind:'keyup'})}
+        return
+      }
+      send(event)
     },true);
   }
   for(const type of ['mousedown','mouseup','mousemove','wheel']){

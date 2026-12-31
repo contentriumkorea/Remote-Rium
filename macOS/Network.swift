@@ -263,6 +263,34 @@ enum Network {
     }
 }
 
+// Presentation only. Opening a session still requires a fresh inventory and identity check.
+// Keep the scheduling timestamp even after a label expires so a slow first group
+// cannot starve later devices when the next inventory refresh interrupts a scan.
+struct PeerChecks {
+    private var entries = [String: (result: Network.Check, at: TimeInterval)]()
+    mutating func record(_ id: String, _ result: Network.Check, at: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        entries[id] = (result, at)
+    }
+    func status(_ id: String, now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Network.Check? {
+        guard let entry = entries[id], now >= entry.at, now - entry.at < 30 else { return nil }
+        return entry.result
+    }
+    mutating func refresh(_ current: Inventory, previous: Inventory?) -> [Machine] {
+        guard current.running, let me = current.me, me.accessible else { entries.removeAll(); return [] }
+        let targets = current.peers.filter { me.route(to: $0) != nil }
+        if let previous, previous.running, previous.me?.matches(me) == true {
+            let prior = Dictionary(previous.peers.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            var retained = [String: (result: Network.Check, at: TimeInterval)]()
+            for p in targets {
+                if let before = prior[p.id], p.matches(before), p.platform == before.platform, before.canOpen,
+                   let record = entries[p.id] { retained[p.id] = record }
+            }
+            entries = retained
+        } else { entries.removeAll() }
+        return targets.sorted { (entries[$0.id]?.at ?? -1) < (entries[$1.id]?.at ?? -1) }
+    }
+}
+
 struct Access: Codable, Equatable {
     var owner = ""
     var paused = false

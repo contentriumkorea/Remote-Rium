@@ -38,19 +38,19 @@ Tests/run-app.sh "$out"
 
 ## 검증 범위
 
-0.7.1에서 서로 다른 임시 환경으로 두 번 빌드해 서명 전 결과가 일치하는지 확인했습니다. 중복 실행한 검사를 합산하지 않았습니다.
+0.8.0의 검증에는 가상 기기와 로컬 연결을 사용했습니다. 반복 검사는 합산하지 않았습니다.
 
 | 대상 | 확인한 내용 |
 | --- | --- |
 | Rust | 20개 단위 검사. 접근 조건, 입력 상태, 기기 분류, 파일 정보와 버전 정책을 포함합니다. |
-| Swift 및 .NET | Swift 57개, .NET 60개 기본 검사. 한쪽에서만 공유된 기기가 표시되고 역방향 연결이나 상태 조회는 차단되는지 확인했습니다. |
+| Swift 및 .NET | Swift 63개, .NET 66개 기본 검사. 계정별 고정, 상태 확인 순서와 만료, 주소 변경을 검사했습니다. 한쪽에서만 공유된 기기가 표시되고 역방향 연결이나 상태 조회는 차단되는지 확인했습니다. |
 | 설치와 로그인 | [Mac](macOS/Startup.swift)과 [Windows](Windows/Startup.cs)의 네 가지 선택 조합, 재설치·업데이트 구분, 연결 대기 취소, 일반 실행과 백그라운드 실행 구분을 시험했습니다. Mac 로그인 이벤트는 합성한 Apple 이벤트로 확인했습니다. 마지막 창을 닫을 때 메뉴와 업데이트 처리가 유지되는지, 종료 시 메뉴가 제거되는지 검사했습니다. |
-| 키보드 | [163개 키 대응표](Tests/KeyboardMatrix-0.7.1.md). 물리 키를 합성 이벤트로 변환해 입력 직전까지 검사했습니다. |
+| 키보드 | [163개 키 대응표](Tests/KeyboardMatrix-0.8.0.md). 물리 키를 합성 이벤트로 변환해 입력 직전까지 검사했습니다. |
 | 통신 | Swift와 .NET의 보내는 쪽과 받는 쪽을 바꾼 네 조합을 로컬 루프백으로 시험했습니다. 별도 승인 없이 다른 소유자의 기기에서 연결하는 과정, 신원 확인 실패, 중복 연결과 수신 중단도 검사했습니다. |
-| 화면 | 실제 WKWebView와 AppKit 82개, 헤드리스 Chromium 82개 검사. 가상 기기로 설치와 권한 확인, 창 크기, 기기 목록, 단축키, 포인터 처리를 확인했습니다. |
+| 화면 | 실제 WKWebView와 AppKit 98개, 헤드리스 Chromium 100개 검사. 라이트·다크 전환, 445×386 창, 91대 목록, 긴 한글 이름, IPv6 주소, 공유 방향, 초성 검색과 목록 고정, 조합 중인 한글과 목록 선택, 일반 모드 한영·한자 반복 입력과 화면 경계에서의 포인터 동작을 확인했습니다. |
 | 모바일 | [WebKit](Tests/MobileWebKit.swift) 12개와 [Chromium](Tests/Mobile.mjs) 24개. 가상의 Tailscale 기기와 로컬 소켓에서 두 수신 코드의 HTTP 연결, WebSocket, 프레임 표시, 재생 예약, 터치와 한글 입력, 종료를 확인했습니다. Mac의 QR 판독기로 IPv4와 IPv6 주소가 복원되는지도 확인했습니다. |
 | 업데이트 | 임시 키로 만든 동일한 데이터를 두 구현에서 확인했습니다. 다른 키와 저장소, 이전 버전, 크기와 내용이 바뀐 파일을 거부했습니다. 임시 파일 교체 후 검증 실패 시 원본 복구도 확인했습니다. |
-| 배포 파일 | Mac 앱은 두 아키텍처의 서명과 공증, DMG의 읽기 전용 마운트와 설치 경로, ZIP 재추출과 Gatekeeper 검사를 거쳤습니다. Windows 실행 파일은 x64 PE와 내장 Rust DLL, WebView2 로더, Authenticode 서명과 해시를 검사했습니다. 실제 릴리스 쌍으로 업데이트 서명 및 파일 검증을 실행했습니다. |
+| 설치 파일 | Mac용 Apple Silicon·Intel 두 아키텍처와 DMG의 설치 경로, 읽기 전용 마운트, Windows의 x64 PE, 내장 Rust DLL, WebView2 로더와 실제 화면 파일을 검사합니다. 개발 빌드로 공개 서명이나 공증 여부를 판정하지 않습니다. |
 
 소리 전송은 합성 스테레오 패킷으로 방향과 내용을 비교하였으며, 첫 화면에서의 예약 재생은 가상 출력으로 확인했습니다. 모바일 환경은 Mac에서 구동한 WebKit 및 Chromium으로 재현했습니다. 실제 휴대폰 브라우저, 기기 사이의 음량과 지연은 측정하지 않았습니다.
 
@@ -64,7 +64,7 @@ Tests/run-app.sh "$out"
 
 ## 정식 배포
 
-1. 앱 버전과 Mac 빌드 번호를 올리고 [배포 채널](Core/UpdateChannel.txt)과 버전을 확인합니다. `python3 Tests/ReadmeArt.py`로 소개 이미지를 만들고 새 화면과 안내 링크를 확인합니다.
+1. 앱 버전과 Mac 빌드 번호를 올리고 [배포 채널](Core/UpdateChannel.txt)과 버전을 확인합니다. 새 버전의 컴퓨터 목록 화면을 준비한 뒤 `python3 Tests/ReadmeArt.py`로 소개 이미지를 만들고 새 화면과 안내 링크를 확인합니다.
 2. Mac은 [아카이브 생성 코드](macOS/Archive.py)로 임시 Xcode 프로젝트를 만들고, 권한을 가진 팀에서 Developer ID Application 서명과 공증을 마친 후 공증 티켓을 확인합니다. [Finder 설치 창](macOS/DiskImage.py)은 서명된 앱과 응용 프로그램 링크를 배치합니다. 자동 업데이트용 ZIP은 최상위에 `Remote Rium.app`을 담습니다.
 3. Windows용 [테스트 서명 도구](Windows/Sign.py)는 프로젝트 바깥의 사용자별 키체인과 암호화된 키 저장소를 사용합니다. 지정한 Jsign 파일의 해시를 확인합니다. 기존 릴리스용 키가 없으면 중지합니다. 별도 포크에서 테스트 인증서를 처음 만들 때만 입력과 출력 경로 뒤에 `--initialize-test-identity`를 붙입니다. 공개 배포용 신뢰 인증서가 준비되면 인증서 정책과 [검증 코드](Tests/VerifySignature.java)를 함께 갱신해야 합니다.
 4. 승인된 릴리스 Mac에서 `swift SignUpdate.swift check`로 키를 확인합니다. 서명한 `Remote Rium.app`, `Remote Rium.dmg`, `Remote Rium macOS.zip`, `Remote Rium.exe`가 있는 폴더를 [Release.py](Release.py)에 전달합니다. `JAVA_HOME`에 Java 경로, `JSIGN`에 확인한 Jsign 7.7 JAR 경로를 지정하세요. `--windows-certificate`에는 별도로 확인한 인증서의 공개 SHA-256 지문을 씁니다. `DMGPY`는 ds-store, mac-alias가 준비된 Python 실행 파일입니다. 기본값은 python3입니다.

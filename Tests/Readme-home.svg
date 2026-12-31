@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="260" height="52" viewBox="0 0 260 52" role="img">
 <title>콘텐츠리움 홈페이지 바로가기</title>
 <g font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Apple SD Gothic Neo, Malgun Gothic, sans-serif">
-<rect width="260" height="52" rx="12" fill="#201d2c"/>
-<text x="25" y="32" font-size="18.5" font-weight="700" fill="#f6f5fe" letter-spacing="-.7">Contentrium<tspan fill="#c7a6ff">.</tspan></text>
-<text x="151" y="31" font-size="13" fill="#c7a6ff" font-weight="550">홈페이지</text>
-<path d="M222 32l12-12m-11 0h11v11" fill="none" stroke="#c7a6ff" stroke-linecap="round" stroke-width="2"/></g>
+<rect width="260" height="52" rx="12" fill="#eef4fb"/>
+<text x="25" y="32" font-size="18.5" font-weight="700" fill="#1d1d1f" letter-spacing="-.7">Contentrium<tspan fill="#006ad8">.</tspan></text>
+<text x="151" y="31" font-size="13" fill="#006ad8" font-weight="550">홈페이지</text>
+<path d="M222 32l12-12m-11 0h11v11" fill="none" stroke="#006ad8" stroke-linecap="round" stroke-width="2"/></g>
 </svg>

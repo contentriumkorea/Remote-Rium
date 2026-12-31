@@ -276,7 +276,13 @@
       if(Number.isFinite(f.x)&&Number.isFinite(f.y)){
         const {clientX,clientY}=coords(f);
         const x=(clientX-area.left)/Math.max(1,area.width-1),y=(clientY-area.top)/Math.max(1,area.height-1);
-        if((x<0||x>1||y<0||y>1)&&['mousedown','wheel','gesturechange'].includes(f.kind))continue;
+        // Test the painted rectangle before normalizing to the last addressable
+        // pixel. At fractional scales a valid last row can normalize past 1.
+        const outside=clientX<area.left||clientX>=area.left+area.width||
+                      clientY<area.top||clientY>=area.top+area.height;
+        if(f.kind==='mouseup'&&!pressedButtons.has(f.button))continue;
+        if(outside&&(f.kind==='mousedown'||f.kind==='wheel'||f.kind==='gesturechange'||
+           (f.kind==='mousemove'&&!pressedButtons.size)))continue;
         route({...f,x:clamp(x),y:clamp(y)},pending)
       }else route(f,pending)
     }

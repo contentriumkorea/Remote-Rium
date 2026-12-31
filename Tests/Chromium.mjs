@@ -99,7 +99,7 @@ try {
   await send('Page.enable');await send('Runtime.enable');
   await send('Emulation.setFocusEmulationEnabled',{enabled:true});
   await send('Emulation.setDeviceMetricsOverride',{width:920,height:654,deviceScaleFactor:1,mobile:false});
-  await page(read('Web/Home.html').replace('##RIUM_ART##',readFileSync('Web/Connection.jpg').toString('base64')),false);
+  await page(read('Web/Home.html'),false);
   check((await js('queue[0].op'))==='ready','Windows home ready, no login');
   const example={id:'t',name:'편집실 1',os:'Windows',computer:true,host:'edit.example.ts.net',ips:['100.80.32.11'],open:true,ok:true,online:true,status:'연결 가능'};
   const cards=Array.from({length:90},(_,i)=>({...example,id:'x'+i,name:'컴퓨터 '+i,host:'edit'+i+'.example.ts.net',ips:[]}));
@@ -107,7 +107,7 @@ try {
   const setupDemo={...model,setup:{show:true,installed:false,idle:true,version:"0.7.0",tailscale:true},
     sharing:{possible:true,enabled:false},update:{ready:false,automatic:true,idle:true}};
   await js('window.fixture='+JSON.stringify(setupDemo)+';render(fixture);true');
-  check(await js("$('setup').open && $('setupGo').textContent==='설치하고 시작' && getComputedStyle(document.querySelector('.hero')).backgroundImage.includes('base64,/9j/')"),'Windows installer loads bundled art');
+  check(await js("$('setup').open && $('setupGo').textContent==='설치하고 시작' && !document.querySelector('.hero') && !!$('setup').querySelector('.setupIcon svg')"),'Windows installer uses the compact setup sheet');
   await js("$('setupLater').click()");await pump();
   check(homeSent.at(-1)?.op==='cancelInstall' && await js("$('setup').open && $('setupLater').textContent==='취소'"),'A downloaded EXE cannot proceed to a portable viewer');
   await js("$('setupGo').click()");await pump();
@@ -137,7 +137,15 @@ try {
   check(homeSent.at(-1)?.op==='host'&&homeSent.at(-1)?.value===false,'Cancel a pending connection before login');
   await js("fixture.setup.installed=true;fixture.sharing={...fixture.sharing,enabled:true,ready:true};render(fixture);true");
   check(await js("!$('setup').open && !$('tips').open && $('count').innerText==='91' && $('receiveState').innerText.includes('접속 대기 중')"),'Installed Windows app opens the list with an accurate online count');
-  await js("$('help').click();$('login').click();true");await pump();
+  const requestsBeforeMenu=homeSent.filter(m=>m.op==='checkUpdate').length;
+  await js("homeShortcut('updates');true");await pump();
+  check(await js("$('tips').open&&!$('updates').hidden")&&homeSent.filter(m=>m.op==='checkUpdate').length===requestsBeforeMenu+1,
+    'Tray menu opens Updates and requests one user-initiated check when idle');
+  await js("render({...model,update:{ready:true,idle:false}});homeShortcut('updates');true");await pump();
+  check(await js("$('help').classList.contains('available')&&$('applyUpdate').disabled")&&
+    homeSent.filter(m=>m.op==='checkUpdate').length===requestsBeforeMenu+1&&!homeSent.some(m=>m.op==='applyUpdate'),
+    'Prepared update stays visible without starting a restart or second download');
+  await js("$('shareClose').click();render(fixture);$('help').click();$('login').click();true");await pump();
   check(homeSent.at(-1)?.op==='launchAtLogin'&&homeSent.at(-1)?.value===true, 'User controls the Windows login item');
   await js("$('updateTab').click();render({...fixture,setup:{...fixture.setup,show:false},update:{automatic:true,ready:true,idle:false}});true");
   check(await js("!$('setup').open && $('applyUpdate').disabled"),'Pending update is blocked while a connection is active');
@@ -165,6 +173,28 @@ try {
     await key('Enter',13);
   }
   check(homeSent.filter(m=>m.op==='open').length===opened,'Unlisted addresses and credentials cannot open a peer');
+  await js("render({...model,devices:[{...model.devices[0],alias:'100.80.32.1'}]});$('query').focus()");
+  for(const q of ['100','100.','100.80','100.80.32.1']){
+    await js("$('query').value="+JSON.stringify(q)+";filter()");
+    await key('Enter',13);
+  }
+  check(await js('current.length===1')&&homeSent.filter(m=>m.op==='open').length===opened,'A partial IP cannot open a longer address or a numeric alias');
+  await js("render({...model,devices:[{...model.devices[0],name:'편집실 1'},{...model.devices[0],name:'편집실 2',id:'other',open:false,online:false}]});$('query').value='ㅍㅈㅅ';filter();$('query').focus()");
+  await key('Enter',13);
+  check(await js('current.length===2')&&homeSent.filter(m=>m.op==='open').length===opened,'Ambiguous Korean initials never pick one machine implicitly');
+  await js("$('query').value='ㅍㅈㅅ1';filter();$('query').focus()");
+  await key('Enter',13);
+  check(homeSent.filter(m=>m.op==='open').length===opened+1&&homeSent.at(-1).id==='t','Korean initials plus a number open the exact displayed machine');
+  await js("$('listButton').click();render(fixture);document.querySelectorAll('.more')[1].click();$('pinPeer').click();$('saveAlias').click();true");await pump();
+  check(homeSent.at(-1)?.op==='alias'&&homeSent.at(-1).localID==='me'&&homeSent.at(-1).id==='x0'&&homeSent.at(-1).pinned,'Save an owner-scoped favorite from device details');
+  check(await js(`render({...model,devices:[model.devices[0],{...model.devices[1],pinned:true,open:false,inboundOnly:true}]});
+    current[0].id==='x0'&&document.querySelector('.device.pinned').disabled&&!document.querySelector('.device.pinned .cta')`),'Pinned incoming shares stay read-only and show no connect action');
+  check(await js(`document.querySelector('.more').click();const checkedPin=$('pinPeer').checked;
+    render({...model,self:{...model.self,id:'different'}});checkedPin&&!$('details').open`),'Account change closes the previous computer details');
+  check(await js(`render(fixture);const retained=document.querySelector('.device');retained.focus();
+    render({...model,devices:[...model.devices.slice(0,-1),{...model.devices.at(-1),ok:false}]});
+    document.activeElement===retained&&retained===document.querySelector('.device')&&current.length===91`),'A probe for another computer preserves the selected row in a 91-device list');
+  await js("render(fixture);true");
   for(const [width,height,deviceScaleFactor] of [[1920,1080,2],[1440,810,1.5],[620,456,1],[540,408,1.75],[445,386,1],[784,692,1.25],[1280,720,3],[3840,2160,1]]){
     await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor,mobile:false});
     check(await js('document.documentElement.scrollWidth<=innerWidth && document.querySelector("header").getBoundingClientRect().width<=innerWidth && document.querySelector("footer").getBoundingClientRect().bottom<=innerHeight+1'),'Responsive list '+width+' at '+deviceScaleFactor+'x')
@@ -176,6 +206,22 @@ try {
   check(homeSent.at(-1)?.op==='copyLink'&&homeSent.at(-1)?.id==='me','Native app owns link copying without an address from JavaScript');
   await js('render({...model,devices:[{...model.devices[0],id:"off",online:false,open:false,ok:false},model.devices[0],{...model.devices[1],open:false,ok:false}]})');
   check(await js('document.querySelector(".device").dataset.key==="t" && document.querySelector(".cta").textContent==="연결"'),'Ready computers and a named Connect action appear first');
+  await js("$('listButton').click();homeShortcut('find');true");
+  await key('ArrowDown',40);await key('ArrowDown',40,false);
+  check(await js("document.activeElement.dataset.key==='t'"),'Down from search selects the first usable computer');
+  await key('ArrowDown',40);await key('ArrowDown',40,false);
+  check(await js("document.activeElement.dataset.key==='x0'"),'Keyboard selection follows the displayed order');
+  await key('ArrowUp',38);await key('ArrowUp',38,false);
+  const beforeReturn=homeSent.length;
+  await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',text:'\r',windowsVirtualKeyCode:13});
+  await key('Enter',13,false);
+  check(homeSent.length===beforeReturn+1&&homeSent.at(-1)?.op==='open'&&homeSent.at(-1)?.id==='t','Return on a selected row opens only that device');
+  await js("homeShortcut('find');true");
+  await key('ArrowUp',38);await key('ArrowUp',38,false);
+  check(await js("document.activeElement.classList.contains('more')&&document.activeElement.dataset.key==='off'"),
+    'Non-connectable computers offer information via arrow navigation');
+  await key('Escape',27);await key('Escape',27,false);
+  check(await js("document.activeElement===$('query')"),'Escape returns row focus to the search field');
   await js('$("onlinePeers").click()');check(await js('current.length===2'),'Online filter keeps unready computers visible');
   await js('$("readyPeers").click()');check(await js('current.length===1 && current[0].id==="t"'),'Ready filter selects immediately available computers only');
   await js('$("allPeers").click();true');
@@ -213,7 +259,7 @@ try {
   await toggle(true);
   check(frames.filter(f=>f.kind==='begin').length===1 && await js('document.documentElement.textContent.includes("커맨드 모드 ON")'),'Ctrl Shift I once, repeat ignored');
   await key('ControlRight',17,true,2);await key('KeyC',67,true,2);
-  check(await js(text('pressed')+'==="ControlRight + KeyC"'),'Right Control + C');
+  check(await js(text('pressed')+'==="R Control + C"'),'Right Control + C');
   await mouse('mousePressed',{button:'left',buttons:1,clickCount:1});
   await mouse('mousePressed',{button:'right',buttons:3,clickCount:1});
   await mouse('mouseMoved',{button:'left',buttons:3,x:250,y:240});
@@ -292,6 +338,28 @@ try {
     basic[3].buttons===1&&basic.at(-1).code==='KeyA'&&basic[5].dy===15&&
     await js('!document.querySelector("[role=status]")?.textContent?.includes("커맨드 모드")&&!document.pointerLockElement'),
     'Hover, drag, scroll and typing before the first toggle, without a toast or lock');
+  const borderStart=sent.length;
+  await mouse('mouseMoved',{x:300,y:12});
+  await mouse('mousePressed',{x:300,y:12,button:'left',buttons:1,clickCount:1});
+  await mouse('mouseReleased',{x:300,y:12,button:'left',buttons:0});
+  const borderEvents=sent.slice(borderStart).flatMap(m=>m.wire||[]);
+  check(borderEvents.length===0,'Black bar hover and button-up cannot move the remote cursor or release an unmatched button');
+  const dragStart=sent.length;
+  const bottomPixel=await js('Math.ceil((innerHeight+innerWidth*9/16)/2)-1');
+  await mouse('mousePressed',{x:380,y:bottomPixel,button:'left',buttons:1,clickCount:1});
+  await mouse('mouseMoved',{x:461,y:14,button:'left',buttons:1});
+  await mouse('mouseReleased',{x:461,y:14,button:'left',buttons:0});
+  const dragOut=sent.slice(dragStart).flatMap(m=>m.wire||[]);
+  check(dragOut.map(f=>f.kind).join(' ')==='mousedown mousemove mouseup'&&dragOut[0].y>.99&&dragOut[1].buttons===1&&dragOut[2].y===0,
+    'Last fractional content pixel is clickable and drags release over the letterbox');
+  const pulseStart=sent.length;
+  await key('Lang1',21);await key('Lang1',21);await key('Lang1',21,false);
+  await key('Lang2',25);await key('Lang2',25,true,0,true);await key('Lang2',25);await key('Lang2',25,false);
+  const pulses=sent.slice(pulseStart).flatMap(m=>m.wire||[]);
+  check(pulses.filter(f=>f.code==='Lang1'&&f.korean).map(f=>f.kind).join(' ')==='keydown keyup keydown keyup',
+    'Windows ordinary Korean key works twice even if the first keyup is missing');
+  check(pulses.filter(f=>f.code==='Lang2').map(f=>f.kind).join(' ')==='keydown keyup keydown keyup',
+    'Windows ordinary Hanja key ignores auto-repeat and a late keyup');
   const elevated=sent.length;
   await toggle();
   await key('ControlRight',17,true,2);await key('KeyC',67,true,2);

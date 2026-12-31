@@ -2,35 +2,51 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'">
 <title>Remote Rium · 입력 테스트</title>
 <style>
-:root{color-scheme:dark;--ink:#f2f6f7;--muted:#b2afc3;--on:#bf9bff;--b:#3e374e}
+:root{
+ color-scheme:light dark;font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI","Apple SD Gothic Neo",sans-serif;
+ --bg:#f5f5f7;--ink:#1c1c1e;--muted:#60646b;--accent:#0069d8;--line:#00000019;--group:white;
+ --key:#f4f4f6;--grid:#c2c7d1;--focus:#007aff66
+}
+@media(prefers-color-scheme:dark){
+ :root{--bg:#1e1e20;--ink:#f5f5f7;--muted:#b5b5ba;--accent:#64afff;--line:#ffffff20;--group:#2c2c2e;--key:#3a3a3c;--grid:#5c5c61}
+}
 *{box-sizing:border-box}
-body{background:radial-gradient(ellipse at top left,#29213e,#121219 56%);color:var(--ink);font:14px -apple-system,sans-serif;margin:0;user-select:none;-webkit-user-select:none}
+body{background:var(--bg);color:var(--ink);margin:0;user-select:none;-webkit-user-select:none}
 #stage{min-height:100vh;padding:clamp(16px,3.5vw,40px);outline:none}
 main{max-width:1020px;margin:auto}
-h1{font-size:26px;letter-spacing:-.04em;margin:0 0 8px}
-p{color:var(--muted);line-height:1.55;word-break:keep-all;margin:0}
-header,.row{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
-small{color:#82ddeb;font-size:12px}
-.grid{margin:20px 0 14px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-section{border:1px solid var(--b);box-shadow:inset 1px 1px 1px #d0caff28,0 8px 18px -8px #000a;background:linear-gradient(148deg,#282635,#17171f 67%);padding:18px;border-radius:14px;min-width:0}
+h1{font-size:20px;letter-spacing:-.025em;margin:0}
+p{color:var(--muted);line-height:1.55;word-break:keep-all;margin:0;font-size:13px}
+header,.row{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+header{margin-bottom:12px}
+small{color:var(--muted);font-size:12px}
+.grid{margin:20px 0 14px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}
+section{border:1px solid var(--line);background:var(--group);padding:18px;border-radius:15px;min-width:0}
 h2{font-size:15px;margin:0}
 .keys{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}
-.key{border-radius:7px;border:1px solid #403c51;background:#282634;padding:7px 9px;font:13px -apple-system;color:#e9e6f1;white-space:nowrap}
-.key.on{color:#1f1137;background:linear-gradient(140deg,#e7d7ff,#ae80fc);border-color:var(--on);box-shadow:0 0 10px #ac82ff33}
-#pressed{font-size:17px;min-height:52px;overflow-wrap:anywhere;line-height:1.45;color:var(--on);padding-top:15px}
-#point{height:110px;position:relative;background:radial-gradient(#403d52 1px,transparent 1px) 0 0 / 13px 13px,#12111b;margin:14px 0;border-radius:8px;overflow:hidden}
-#spot{position:absolute;top:50%;left:50%;background:var(--on);border-radius:20px;width:11px;height:11px;transform:translate(-50%,-50%);box-shadow:0 0 0 5px #ac81fa38}
-.foot{border-top:1px solid var(--b);padding-top:14px;font-size:13px}
-output{display:block;color:#82ddeb;font:14px ui-monospace,monospace;margin:10px 0}
-@media(max-width:760px){.grid{gap:8px;margin-top:10px}section{padding:12px}.key{padding:5px 6px;font-size:11px}p{font-size:12px}#point{height:80px}h1{font-size:21px}}
+.key{border-radius:6px;border:1px solid var(--line);background:var(--key);box-shadow:0 1px 0 var(--line);padding:6px 9px;font-size:12.5px;font-weight:500;white-space:nowrap}
+.key.on{color:white;background:#0071e3;border-color:transparent;box-shadow:none}
+#mod,#buttons,#fn{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+#mod .key,#fn .key,#buttons .key{text-align:center;padding-inline:2px;white-space:normal;overflow-wrap:anywhere}
+#mod #Fn,#mod #CapsLock{grid-column:span 2}
+#fn{grid-template-columns:repeat(10,minmax(0,1fr));font-variant-numeric:tabular-nums}
+#fn:has(#F24){grid-template-columns:repeat(8,minmax(0,1fr))}
+#buttons{grid-template-columns:repeat(5,minmax(0,1fr))}
+@media(min-width:596px) and (max-width:699px){#fn{grid-template-columns:repeat(5,minmax(0,1fr))}#fn:has(#F24){grid-template-columns:repeat(6,minmax(0,1fr))}}
+#pressed{font-size:17px;min-height:52px;overflow-wrap:anywhere;line-height:1.45;color:var(--accent);padding-top:15px}
+#point{height:110px;position:relative;background:radial-gradient(var(--grid) .8px,transparent 1px) 0 0 / 13px 13px,var(--bg);margin:14px 0;border-radius:9px;overflow:hidden}
+#spot{position:absolute;top:50%;left:50%;background:var(--accent);border-radius:20px;width:11px;height:11px;transform:translate(-50%,-50%);box-shadow:0 0 0 4px var(--focus)}
+.foot{margin:12px 2px;font-size:12px}
+output{display:block;color:var(--muted);font:13px ui-monospace,monospace;margin:12px 0 4px}
+@media(max-width:760px){.grid{gap:8px;margin-top:10px}section{padding:12px}.key{padding:5px 6px;font-size:11.5px}p{font-size:12px}#point{height:80px}h1{font-size:18px}}
 @media(max-width:595px){.grid{grid-template-columns:minmax(0,1fr)}#stage{padding:15px}#pressed{min-height:35px;padding-top:7px}#point{height:62px}}
-#backToList{font:600 13px -apple-system,"Segoe UI",sans-serif;cursor:pointer;padding:8px 12px;border-radius:16px;color:#d3baff;border:1px solid #4a405e;background:linear-gradient(150deg,#39304d,#231d33);box-shadow:0 3px 10px #0005}
-#backToList:hover{color:white;border-color:var(--on)}
-#backToList:focus-visible{outline:2px solid var(--on)}
+#backToList{display:flex;align-items:center;gap:3px;font:inherit;font-weight:500;font-size:13px;padding:6px 11px 6px 8px;border-radius:16px;color:var(--ink);border:1px solid var(--line);background:var(--group);box-shadow:0 1px 2px #0000000c}
+#backToList::before{content:'';border-left:1.8px solid;border-bottom:1.8px solid;transform:rotate(45deg);width:6px;height:6px;margin:0 1px 0 3px}
+#backToList:hover{background:var(--key)}
+#backToList:focus-visible{outline:3px solid var(--focus)}
 </style></head>
 <body id="rrLab"><div id="stage" tabindex="0"><main>
-<header><div class="row"><button id="backToList" type="button">‹ 기기 목록</button><h1>입력 테스트</h1></div><small>이 컴퓨터에서만 작동 · 전송 및 기록 없음</small></header>
-<p>Ctrl + Shift + I를 누른 후 여러 키와 버튼을 함께 누르세요. 손을 떼면 표시가 사라집니다.</p>
+<header><div class="row"><button id="backToList" type="button">기기 목록</button><h1>입력 테스트</h1></div><small>이 컴퓨터에서만 테스트합니다.</small></header>
+<p>Ctrl + Shift + I로 커맨드 모드를 켜고 키나 마우스 버튼을 누르세요. 손을 떼면 표시가 사라집니다.</p>
 <div class="grid"><section><div class="row"><h2>키보드</h2><small id="keysCount">0개</small></div>
 <div id="pressed">누른 키 없음</div><div class="keys" id="mod"></div><div class="keys" id="fn"></div><output id="caps">Caps Lock · —</output></section>
 <section><div class="row"><h2>마우스 · 트랙패드</h2><small id="buttonsCount">0개</small></div>
@@ -51,7 +67,8 @@ for(let i=1;i<=(onWindows?24:20);i++)add('fn','F'+i,'F'+i);
 const stage=$('stage');
 function draw(){
  for (const e of document.querySelectorAll('.key'))e.classList.toggle('on',keys.has(e.id)||buttons.has(e.id));
- $('pressed').textContent=[...keys].join(' + ')||'누른 키 없음';
+ const labels=[...keys].map(k=>$(k)?.classList.contains('key')?$(k).textContent:k.replace(/^Key([A-Z])$/, '$1').replace(/^Digit([0-9])$/, '$1'));
+ $('pressed').textContent=labels.join(' + ')||'누른 키 없음';
  $('keysCount').textContent=keys.size+'개';$('buttonsCount').textContent=buttons.size+'개';
 }
 for(const t of ['keydown','keyup'])stage.addEventListener(t,e=>{

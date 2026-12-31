@@ -139,6 +139,24 @@ var guest = inv.Candidate("100.82.42.102")!;
 Assert(inv.Peers.Contains(guest) && !guest.CanCheck && !me.Routes(guest).Any(),
     "Share recipients appear without a reverse route or probe");
 Assert(me.Routes(pc with { IPs = [.. pc.IPs, "fd7a:115c:a1e0::42"] }).Count() == 2, "Dual stack, no non-Tailscale route");
+var history = new PeerChecks();
+var more = pc with { Id = "more", IPs = ["100.80.32.44"] };
+history.Record(pc.Id, Check.Ready, 100_000);
+var pair = inv with { Peers = [pc, more] };
+var next = history.Refresh(inv with { Peers = [pc, more, guest, inv.Candidate("100.80.32.12")!] }, inv);
+Assert(next.SequenceEqual([more, pc]) && history.Status(pc.Id, 110_000) == Check.Ready,
+    "Keep the list stable and check unseen computers first");
+Assert(history.Status(pc.Id, 130_000) == Check.Pending, "Do not display stale readiness after 30 seconds");
+history.Record(more.Id, Check.Busy, 125_000);
+Assert(history.Refresh(pair, pair).SequenceEqual([pc, more]), "Oldest completed probe gets the first free slot");
+_ = history.Refresh(inv with { Peers = [pc with { IPs = ["100.80.32.29"] }] }, inv);
+Assert(history.Status(pc.Id, 111_000) == Check.Pending, "Address change drops old status");
+history.Record(pc.Id, Check.Ready, 100_000);
+_ = history.Refresh(inv with { Self = me with { User = me.User + 1 } }, inv);
+Assert(history.Status(pc.Id, 110_000) == Check.Pending, "Local account change clears status");
+history.Record(pc.Id, Check.Ready, 100_000);
+Assert(history.Refresh(inv with { Peers = [pc with { InboundOnly = true }] }, inv).Length == 0 &&
+    history.Status(pc.Id, 110_000) == Check.Pending, "One-way shares cannot retain an outbound state");
 var grant = new Access(me.Account);
 Assert(me.Route(pc) == ("100.80.32.10", "100.80.32.11") && !guest.CanOpen, "Numeric addresses and one-way shares");
 Assert(!Access.Disabled.Allows(me, pc, true) && grant.Allows(me, pc, true) && grant.Allows(me, guest, true), "Direct access for verified Tailscale peers");

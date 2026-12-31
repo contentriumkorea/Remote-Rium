@@ -1,7 +1,6 @@
 using System;
 using System.Diagnostics;
 using System.IO;
-using System.Reflection;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading;
@@ -22,20 +21,13 @@ internal sealed partial class Client
     private bool CanReplace => !Done && !installing && !asleep && !screenLocked && session == null &&
         opening == "" && host.Viewer == "" && !closing;
     private static string TrayPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Tailscale", "tailscale-ipn.exe");
-    private static string HomeDocument()
-    {
-        using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("Web.Connection.jpg") ?? throw new IOException();
-        using var memory = new MemoryStream();
-        stream.CopyTo(memory);
-        return FileText("Home.html").Replace("##RIUM_ART##", Convert.ToBase64String(memory.ToArray()));
-    }
     private void SavePreferences()
     {
         Directory.CreateDirectory(AppDir);
         string path = Path.Combine(AppDir, "preferences.json");
         string tmp = path + "." + Guid.NewGuid().ToString("N");
         File.WriteAllText(tmp, JsonSerializer.Serialize(new { lockPointer, extraButtons, autoCommand,
-            rightLang, f18Lang, capsLang, shiftLang, aliases, automaticUpdates }));
+            rightLang, f18Lang, capsLang, shiftLang, aliases, pinnedDevices, automaticUpdates }));
         File.Move(tmp, path, true);
     }
     private object SetupModel() => new

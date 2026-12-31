@@ -15,7 +15,7 @@
     <Nullable>enable</Nullable>
     <AssemblyName>Remote Rium</AssemblyName>
     <RootNamespace>RemoteRium</RootNamespace>
-    <Version>0.7.1</Version>
+    <Version>0.8.0</Version>
     <Company>Contentrium</Company>
     <Product>Remote Rium</Product>
     <ApplicationIcon Condition="'$(RiumIcon)' != ''">$(RiumIcon)</ApplicationIcon>
@@ -37,7 +37,7 @@
       <HintPath>$(PkgMicrosoft_Web_WebView2)/lib_manual/netcoreapp3.0/Microsoft.Web.WebView2.WinForms.dll</HintPath>
     </Reference>
     <Content Include="$(PkgMicrosoft_Web_WebView2)/runtimes/win-x64/native/WebView2Loader.dll" Link="WebView2Loader.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="false" />
-    <EmbeddedResource Include="../Web/*" Exclude="../Web/Gesture.js" LogicalName="Web.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../Web/*.html;../Web/Bridge.js" LogicalName="Web.%(Filename)%(Extension)" />
     <EmbeddedResource Include="WindowsInput.js" LogicalName="Web.WindowsInput.js" />
     <EmbeddedResource Include="$(PkgMicrosoft_Web_WebView2)/LICENSE.txt" LogicalName="Notices.WebView2" />
     <EmbeddedResource Include="$(PkgMicrosoft_Web_WebView2)/NOTICE.txt" LogicalName="Notices.WebView2.ThirdParty" />

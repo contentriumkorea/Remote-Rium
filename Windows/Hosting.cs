@@ -90,19 +90,27 @@ internal sealed partial class Client
     private ToolStripMenuItem? shareStatus, pauseItem, quickConnect;
     private EventWaitHandle? wake;
     private RegisteredWaitHandle? wakeRegistration;
-    private Dictionary<string, string> aliases = new();
+    private readonly Dictionary<string, string> aliases = new();
+    private readonly HashSet<string> pinnedDevices = new(StringComparer.Ordinal);
+    private bool IsFavorite(Machine peer) => inventory?.Self is Machine me && !peer.Local &&
+        pinnedDevices.Contains(me.Account + "/" + peer.Account);
     private string? Alias(Machine machine) => inventory?.Self is Machine me && !machine.Local
         ? aliases.GetValueOrDefault(me.Account + "/" + machine.Account) : null;
     private string DisplayNameFor(Machine machine) => Alias(machine) ?? machine.Name;
     private void RenamePeer(JsonElement e)
     {
         if (inventory?.Self is not Machine me || inventory.Peers.FirstOrDefault(p => p.Id == e.Text("id")) is not Machine device ||
+            (e.Item("localID").ValueKind == JsonValueKind.String && e.Text("localID") != me.Id) ||
             e.Item("value").ValueKind != JsonValueKind.String || e.Text("value").Length > 512) return;
         string alias = Inventory.Clean(e.Text("value"));
         string key = me.Account + "/" + device.Account;
+        bool pin = e.Item("pinned").ValueKind is JsonValueKind.True or JsonValueKind.False ? e.Flag("pinned") : pinnedDevices.Contains(key);
+        if ((alias != "" && aliases.Count >= 1024 && !aliases.ContainsKey(key)) ||
+            (pin && pinnedDevices.Count >= 1024 && !pinnedDevices.Contains(key)))
+        { error = "저장할 수 있는 기기 수를 초과했습니다."; Render(); return; }
         if (alias == "") aliases.Remove(key);
-        else if (aliases.Count < 1024 || aliases.ContainsKey(key)) aliases[key] = string.Concat(alias.EnumerateRunes().Take(48));
-        else { error = "저장할 수 있는 별칭 수를 초과했습니다."; Render(); return; }
+        else aliases[key] = string.Concat(alias.EnumerateRunes().Take(48));
+        if (pin) pinnedDevices.Add(key); else pinnedDevices.Remove(key);
         SavePreferences();
         Render();
     }
@@ -139,6 +147,12 @@ internal sealed partial class Client
             OpenWindow();
             if (loaded && session == null) _ = home.ExecuteScriptAsync("showPreferences()");
         });
+        var updates = menu.Items.Add("업데이트 확인…", null, (_, _) =>
+        {
+            if (!loaded || Done || installing || showSetup || session != null || opening != "" || screenLocked || asleep) return;
+            OpenWindow();
+            _ = home.ExecuteScriptAsync("homeShortcut('updates')");
+        });
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Remote Rium 종료", null, (_, _) =>
         {
@@ -152,6 +166,8 @@ internal sealed partial class Client
             string name = host.Viewer;
             bool receiving = access.Enabled(inventory?.Self) || access.WaitingForNetwork(inventory?.Self) || name != "";
             shareStatus.Text = (name != "" ? name + " 접속 중" : TrayState()).Replace("&", "&&");
+            updates.Enabled = loaded && !installing && !showSetup && session == null && opening == "" && !screenLocked && !asleep;
+            updates.Text = updateReady ? "새 버전 준비 완료…" : "업데이트 확인…";
             pauseItem.Text = receiving ? "수신 일시 중지" : "수신 시작";
             pauseItem.Enabled = !installing && (receiving || (inventory?.Self?.Accessible == true && session == null && opening == ""));
             while (quickConnect.DropDownItems.Count > 0)
@@ -162,9 +178,9 @@ internal sealed partial class Client
             }
             if (session == null && name == "" && opening == "" && !installing && inventory?.Self is Machine self)
             {
-                foreach (var item in inventory.Peers.Where(p => self.Route(p) != null).Take(10))
+                foreach (var item in inventory.Peers.Where(p => self.Route(p) != null).OrderByDescending(IsFavorite).Take(10))
                 {
-                    var text = (DisplayNameFor(item) + "   " + item.Address).Replace("&", "&&");
+                    var text = ((IsFavorite(item) ? "★ " : "") + DisplayNameFor(item) + "   " + item.Address).Replace("&", "&&");
                     quickConnect.DropDownItems.Add(text, null, async (_, _) => { OpenWindow(); await Open(item.Id); });
                 }
             }

@@ -121,7 +121,7 @@ def create(app, disk):
             run('/usr/bin/ditto','--norsrc','--noextattr','--noacl',app,volume / APP)
             (volume / 'Applications').symlink_to('/Applications',target_is_directory=True)
             (volume / ART).parent.mkdir()
-            run('swift',ROOT / 'InstallerArt.swift',volume / ART,ROOT / 'Web/Connection.jpg')
+            run('swift',ROOT / 'InstallerArt.swift',volume / ART)
             alias = Alias.for_file(str(volume / ART))
             alias.volume.posix_path = ('/Volumes/' + NAME).encode()
             with DSStore.open(str(volume / '.DS_Store'), 'w+') as ds:

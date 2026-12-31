@@ -68,7 +68,7 @@ internal sealed partial class Client : Form
     private readonly CancellationTokenSource life = new();
     private readonly System.Windows.Forms.Timer tick = new() { Interval = 500 };
     private CancellationTokenSource? probes;
-    private readonly Dictionary<string, Check> checks = new();
+    private PeerChecks checks = new();
     private readonly Input input = new();
     private Inventory? inventory;
     private WebView2? session;
@@ -103,10 +103,10 @@ internal sealed partial class Client : Form
     internal Client()
     {
         AutoScaleMode = AutoScaleMode.Dpi;
-        Text = "Remote Rium"; BackColor = Color.FromArgb(19, 18, 26);
+        Text = "Remote Rium"; BackColor = SystemColors.Window;
         StartPosition = FormStartPosition.CenterScreen;
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-        ClientSize = new Size(764, 652); MinimumSize = new Size(462, 425);
+        ClientSize = new Size(880, 606); MinimumSize = new Size(462, 425);
         try
         {
             using var prefs = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppDir, "preferences.json")));
@@ -115,6 +115,10 @@ internal sealed partial class Client : Form
                 foreach (var item in stored.EnumerateObject().Take(1024))
                     if (item.Value.ValueKind == JsonValueKind.String && item.Value.GetString() is string value && value.Length > 0)
                         aliases[item.Name] = Inventory.Clean(value);
+            if (prefs.RootElement.Item("pinnedDevices") is { ValueKind: JsonValueKind.Array } pins)
+                foreach (var item in pins.EnumerateArray().Take(1024))
+                    if (item.ValueKind == JsonValueKind.String && item.GetString() is { Length: > 0 and <= 600 } key)
+                        pinnedDevices.Add(key);
             lockPointer = prefs.RootElement.Flag("lockPointer");
             autoCommand = prefs.RootElement.Flag("autoCommand");
             rightLang = prefs.RootElement.Item("rightLang").ValueKind != JsonValueKind.False;
@@ -126,7 +130,7 @@ internal sealed partial class Client : Form
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { }
         showSetup = !Installation.Installed;
         Activated += (_, _) => { if (Installation.Installed && loaded && session == null && !Done && !busy && opening == "" && !installing) _ = RefreshList(); };
-        var status = new Label { Text = "Remote Rium   ·   Tailscale 확인 중", ForeColor = Color.FromArgb(194, 166, 255), Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, Font = new Font("Segoe UI", 13) };
+        var status = new Label { Text = "Remote Rium   ·   Tailscale 확인 중", ForeColor = SystemColors.WindowText, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, Font = new Font("Segoe UI", 13) };
         Controls.Add(status);
         home = MakeView();
         home.Visible = false;
@@ -151,7 +155,7 @@ internal sealed partial class Client : Form
                 home.CoreWebView2.NavigationStarting += (_, e) => e.Cancel = e.Uri != "about:blank";
                 home.CoreWebView2.WebMessageReceived += HomeMessage;
                 home.CoreWebView2.ProcessFailed += (_, _) => { if (!Done) { loaded = false; status.Text = "목록을 열 수 없습니다. 앱을 다시 실행하세요."; home.Visible = false; } };
-                home.NavigateToString(HomeDocument());
+                home.NavigateToString(FileText("Home.html"));
             }
             catch
             {
@@ -165,7 +169,7 @@ internal sealed partial class Client : Form
                 }
                 status.Text = "WebView2 런타임을 설치하거나 복구한 후 앱을 다시 실행하세요.";
                 var runtime = new Button { Text = "Microsoft WebView2 다운로드 페이지 열기", Dock = DockStyle.Bottom,
-                    Height = 48, BackColor = Color.FromArgb(194,166,255), ForeColor = Color.Black };
+                    Height = 48, BackColor = SystemColors.Highlight, ForeColor = SystemColors.HighlightText };
                 runtime.Click += (_, _) =>
                 {
                     try
@@ -206,7 +210,7 @@ internal sealed partial class Client : Form
     private static WebView2 MakeView() => new()
     {
         Dock = DockStyle.Fill,
-        DefaultBackgroundColor = Color.FromArgb(19, 18, 26),
+        DefaultBackgroundColor = SystemColors.Window,
         CreationProperties = new CoreWebView2CreationProperties
         {
             UserDataFolder = Path.Combine(AppDir, "WebView2"),
@@ -324,9 +328,9 @@ internal sealed partial class Client : Form
         if (inv is { Running: true, Sharees: > 0 }) detail = $"이 컴퓨터를 공유받은 기기 {inv.Sharees}대는 반대 방향으로 접속할 수 없습니다. 대상 컴퓨터를 이쪽에 공유하거나 같은 Tailscale 네트워크에 연결하세요.";
         object Card(Machine p)
         {
-            Check check = checks.GetValueOrDefault(p.Id);
+            Check check = checks.Status(p.Id);
             string status = !p.Online ? "오프라인" : !p.Computer ? "온라인 · 원격 미지원" : !p.Accessible ? "주소 확인 필요" : check.Label();
-            return new { id = p.Id, name = p.Name, alias = Alias(p) ?? "", os = p.Os, host = p.HiddenName ? "" : p.Host, hiddenName = p.HiddenName, ips = p.IPs, online = p.Online, computer = p.Computer, open = inv?.Self?.Route(p) != null && host.Viewer == "", ok = !p.InboundOnly && p.Online && check == Check.Ready, inboundOnly = p.InboundOnly, status };
+            return new { id = p.Id, name = p.Name, alias = Alias(p) ?? "", pinned = IsFavorite(p), os = p.Os, host = p.HiddenName ? "" : p.Host, hiddenName = p.HiddenName, ips = p.IPs, online = p.Online, computer = p.Computer, open = inv?.Self?.Route(p) != null && host.Viewer == "", ok = !p.InboundOnly && p.Online && check == Check.Ready, inboundOnly = p.InboundOnly, status };
         }
         var model = new
         {
@@ -373,6 +377,7 @@ internal sealed partial class Client : Form
             if (Done) return;
             var previous = inventory;
             inventory = inv;
+            var targets = checks.Refresh(inv, previous);
             if (access.Pending && inv.Running && inv.Self is Machine self && self.Accessible) SetAccess(new Access(self.Account));
             Reconcile();
             if (previous?.State != inv.State) error = "";
@@ -383,11 +388,10 @@ internal sealed partial class Client : Form
             }
             else if (session == null)
             {
-                checks.Clear();
-                if (inv.Running && Visible && WindowState != FormWindowState.Minimized)
+                if (inv.Running && opening == "" && Visible && WindowState != FormWindowState.Minimized && targets.Length > 0)
                 {
                     probes?.Dispose(); probes = CancellationTokenSource.CreateLinkedTokenSource(life.Token);
-                    _ = CheckList(inv, probes.Token);
+                    _ = CheckList(inv, targets, probes.Token);
                 }
             }
         }
@@ -395,29 +399,35 @@ internal sealed partial class Client : Form
         {
             if (Done) return;
             inventory = null;
+            checks = new();
             host.Stop(); ShowSharing();
             error = ex is FileNotFoundException ? "Tailscale을 기본 경로에 설치해 주세요." : "Tailscale 상태를 확인하지 못했습니다. 연결 후 새로고침하세요.";
             if (peer != null) Finish(error);
         }
         finally { busy = false; Render(); }
     }
-    private async Task CheckList(Inventory inv, CancellationToken token)
+    private async Task CheckList(Inventory inv, Machine[] targets, CancellationToken token)
     {
         if (inv.Self is not Machine me) return;
-        var targets = inv.Peers.Where(p => me.Route(p) != null);
-        foreach (var chunk in targets.Chunk(6))
+        async Task<(string Id, Check Result)> Probe(Machine p) => (p.Id, await Network.Probe(me, p, token));
+        var pending = new List<Task<(string Id, Check Result)>>();
+        int next = 0;
+        long lastDraw = Environment.TickCount64 - 120;
+        while (!token.IsCancellationRequested)
         {
-            if (token.IsCancellationRequested) return;
-            var pending = chunk.Select(async p => (p.Id, Result: await Network.Probe(me, p, token))).ToList();
-            while (pending.Count > 0)
+            while (pending.Count < 6 && next < targets.Length) pending.Add(Probe(targets[next++]));
+            if (pending.Count == 0) return;
+            var task = await Task.WhenAny(pending);
+            pending.Remove(task);
+            var item = await task;
+            if (token.IsCancellationRequested || Done || session != null || opening != "" || !ReferenceEquals(inv, inventory)) return;
+            checks.Record(item.Id, item.Result);
+            long now = Environment.TickCount64;
+            if (now - lastDraw >= 120 || (pending.Count == 0 && next == targets.Length))
             {
-                var task = await Task.WhenAny(pending);
-                pending.Remove(task);
-                var item = await task;
-                if (token.IsCancellationRequested || Done || session != null || inv != inventory) return;
-                checks[item.Id] = item.Result;
+                lastDraw = now;
+                Render();
             }
-            Render();
         }
     }
     private async Task Open(string id)
@@ -435,8 +445,8 @@ internal sealed partial class Client : Form
             if (current == null || !me.Matches(fresh.Self)) { error = "기기 상태가 바뀌었습니다. 목록을 새로고침해 주세요."; return; }
             var (result, wire) = await Wire.Dial(me, current, false, life.Token);
             if (Done || generation != openGeneration || opening != id || !Visible || session != null || screenLocked || asleep || !me.Matches(inventory?.Self) ||
-                inventory?.Peers.Any(p => p.Matches(current)) != true) { wire?.Dispose(); return; }
-            if (wire == null) { checks[id] = result; error = DisplayNameFor(current) + " · " + result.Reason(); }
+                inventory?.Peers.Any(p => p.Matches(current) && p.CanOpen) != true) { wire?.Dispose(); return; }
+            if (wire == null) { checks.Record(id, result); error = DisplayNameFor(current) + " · " + result.Reason(); }
             else { link = new ViewerLink(wire); await StartSession(current); }
         }
         catch { if (generation == openGeneration) error = Check.Unreachable.Reason(); }

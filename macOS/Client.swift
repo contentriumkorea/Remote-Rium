@@ -32,7 +32,7 @@ final class Client: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     var home: WKWebView!
     var web: WKWebView?
     var inventory: Inventory?
-    var checks = [String: Network.Check]()
+    var checks = PeerChecks()
     var destination: Destination?
     var opening: String?
     var openGeneration = 0
@@ -78,6 +78,7 @@ final class Client: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     var statusItem: NSStatusItem?
     var pendingReceive = false
     var aliases: [String:String] = [:]
+    var favorites = Set<String>()
     var loginLaunch = false
     func applicationWillFinishLaunching(_ notification: Notification) {
         if !testMode { loginLaunch = InstallPreferences.loginEvent(NSAppleEventManager.shared().currentAppleEvent) }
@@ -92,15 +93,19 @@ final class Client: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         let app = NSApp as! RemoteApplication
         app.controller = self
         setupMenu()
+        let area = NSScreen.main?.visibleFrame.size ?? NSSize(width: 880, height: 650)
+        let size = NSSize(width: min(880, area.width), height: min(606, max(386, area.height - 54)))
         window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 754, height: 646),
+            contentRect: NSRect(origin: .zero, size: size),
             styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
         window.title = "Remote Rium"
         window.contentMinSize = NSSize(width: 445, height: 386)
         window.isReleasedWhenClosed = false
         window.delegate = self
-        window.appearance = NSAppearance(named:.darkAqua)
-        window.backgroundColor = NSColor(srgbRed:0.08,green:0.08,blue:0.11,alpha:1)
+        // Follow the user's effective appearance, including changes while open.
+        window.titlebarAppearsTransparent = true
+        window.titlebarSeparatorStyle = .none
+        window.backgroundColor = .textBackgroundColor
         window.acceptsMouseMovedEvents = true
         parent = window.contentView!
         let conf = WKWebViewConfiguration()
@@ -111,9 +116,8 @@ final class Client: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         home.navigationDelegate = self
         home.underPageBackgroundColor = window.backgroundColor
         parent.addSubview(home)
-        if let html = resource("Home", "html"), let image = Bundle.main.url(forResource:"Connection", withExtension:"jpg"),
-           let bytes = try? Data(contentsOf:image) {
-            home.loadHTMLString(html.replacingOccurrences(of:"##RIUM_ART##",with:bytes.base64EncodedString()), baseURL: nil)
+        if let html = resource("Home", "html") {
+            home.loadHTMLString(html, baseURL: nil)
         } else {
             fatalError("Home.html missing")
         }
@@ -161,6 +165,13 @@ final class Client: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
             withTitle: "Remote Rium 정보", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
             keyEquivalent: "")
         appMenu.addItem(.separator())
+        let preferences = appMenu.addItem(withTitle: "설정…", action: #selector(homeAction(_:)), keyEquivalent: ",")
+        preferences.representedObject = "settings"
+        preferences.target = self
+        let updates = appMenu.addItem(withTitle: "업데이트 확인…", action: #selector(homeAction(_:)), keyEquivalent: "")
+        updates.representedObject = "updates"
+        updates.target = self
+        appMenu.addItem(.separator())
         appMenu.addItem(
             withTitle: "Remote Rium 가리기", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         appMenu.addItem(
@@ -175,8 +186,23 @@ final class Client: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         ] {
             edit.addItem(withTitle: name, action: NSSelectorFromString(action), keyEquivalent: key)
         }
+        edit.addItem(.separator())
+        let find = edit.addItem(withTitle: "컴퓨터 검색", action: #selector(homeAction(_:)), keyEquivalent: "f")
+        find.representedObject = "find"
+        find.target = self
         editRoot.submenu = edit
         menu.addItem(editRoot)
+        let viewRoot = NSMenuItem()
+        let view = NSMenu(title: "보기")
+        let refreshList = view.addItem(withTitle: "새로고침", action: #selector(homeAction(_:)), keyEquivalent: "r")
+        refreshList.representedObject = "refresh"
+        refreshList.target = self
+        let side = view.addItem(withTitle: "사이드바 전환", action: #selector(homeAction(_:)), keyEquivalent: "s")
+        side.keyEquivalentModifierMask = [.command, .option]
+        side.representedObject = "sidebar"
+        side.target = self
+        viewRoot.submenu = view
+        menu.addItem(viewRoot)
         let wr = NSMenuItem()
         let win = NSMenu(title: "윈도우")
         win.addItem(withTitle: "최소화", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
@@ -384,12 +410,12 @@ final class Client: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
             detail = "Tailscale에서 연결한 후 새로고침하세요."
         }
         func card(_ p: Machine) -> [String: Any] {
-            let check = checks[p.id]
+            let check = checks.status(p.id)
             let title =
                 !p.online
                 ? "오프라인" : !p.computer ? "온라인 · 원격 미지원" : !p.accessible ? "주소 확인 필요" : (check?.rawValue ?? "온라인")
             return [
-                "id": p.id, "name": p.name, "alias": alias(p) ?? "", "os": p.platform,
+                "id": p.id, "name": p.name, "alias": alias(p) ?? "", "pinned": isFavorite(p), "os": p.platform,
                 "host": p.hiddenName ? "" : (p.host ?? ""), "hiddenName": p.hiddenName,
                 "ips": p.ips, "online": p.online, "computer": p.computer,
                 "open": inv?.me?.route(to: p) != nil && hostService.name == nil,
@@ -432,7 +458,7 @@ final class Client: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
                 let old = self.inventory
                 self.inventory = inv
                 self.reconcileHost()
-                self.checks.removeAll()
+                let targets = self.checks.refresh(inv, previous: old)
                 if old == nil || old?.state != inv.state { self.homeError = "" }
                 if let p = self.destination?.peer {
                     if !inv.running || old?.me.map({ inv.me?.matches($0) == true }) != true
@@ -440,11 +466,12 @@ final class Client: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
                     {
                         self.finish("Tailscale 연결 또는 대상 기기 상태가 변경되어 접속을 종료했습니다.")
                     }
-                } else if self.destination == nil && inv.running && self.window.isVisible && !self.window.isMiniaturized {
-                    self.startChecks(inv, generation)
+                } else if self.destination == nil && self.opening == nil && inv.running && self.window.isVisible && !self.window.isMiniaturized {
+                    self.startChecks(inv, generation, targets)
                 }
             case .failure(let e):
                 self.inventory = nil
+                self.checks = PeerChecks()
                 self.hostService.stop()
                 self.sharingNotice()
                 self.homeError = e.localizedDescription
@@ -453,26 +480,32 @@ final class Client: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
             self.renderHome()
         }
     }
-    func startChecks(_ inv: Inventory, _ generation: Int) {
-        guard let me = inv.me else { return }
-        let candidates = inv.peers.filter { me.route(to: $0) != nil }
+    func startChecks(_ inv: Inventory, _ generation: Int, _ candidates: [Machine]) {
+        guard let me = inv.me, !candidates.isEmpty else { return }
         probeTask = Task { @MainActor [weak self] in
-            for i in stride(from: 0, to: candidates.count, by: 6) {
-                if Task.isCancelled { return }
-                await withTaskGroup(of: (String, Network.Check).self) { group in
-                    for p in candidates[i..<min(candidates.count, i + 6)] {
-                        group.addTask { (p.id, await Wire.probe(me, p)) }
+            // Refill each slot as it completes. Don't wait for the slowest host in a batch.
+            await withTaskGroup(of: (String, Network.Check).self) { group in
+                var next = 0
+                var lastDraw = -1.0
+                var completed = 0
+                while !Task.isCancelled {
+                    while next < candidates.count && next - completed < 6 {
+                        let peer = candidates[next]
+                        next += 1
+                        group.addTask { (peer.id, await Wire.probe(me, peer)) }
                     }
-                    for await (id, status) in group {
-                        guard let self, !Task.isCancelled, self.serial == generation, self.destination == nil
-                        else {
-                            group.cancelAll()
-                            return
-                        }
-                        self.checks[id] = status
+                    guard let (id, status) = await group.next() else { return }
+                    guard let self, !Task.isCancelled, self.serial == generation, self.destination == nil,
+                          self.opening == nil else { group.cancelAll(); return }
+                    completed += 1
+                    self.checks.record(id, status)
+                    let now = ProcessInfo.processInfo.systemUptime
+                    if now - lastDraw >= 0.12 || completed == candidates.count {
+                        lastDraw = now
+                        self.renderHome()
                     }
                 }
-                self?.renderHome()
+                group.cancelAll()
             }
         }
     }
@@ -501,10 +534,13 @@ final class Client: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
             }
             self.opening = nil
             guard let wire = result.1, !self.sleeping, !self.screenLocked, self.inventory?.me?.matches(me) == true,
-                self.inventory?.peers.contains(where: { $0.matches(peer) }) == true
+                self.inventory?.peers.contains(where: { $0.matches(peer) && $0.canOpen }) == true
             else {
                 result.1?.stop()
-                self.checks[id] = result.0
+                if self.inventory?.me?.matches(me) == true,
+                   self.inventory?.peers.contains(where: { $0.matches(peer) && $0.canOpen }) == true, result.0 != .ready {
+                    self.checks.record(id, result.0)
+                }
                 self.homeError = self.label(peer) + " · " + result.0.reason
                 self.reconcileHost()
                 self.renderHome()
@@ -513,5 +549,20 @@ final class Client: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
             self.link = ViewerLink(wire)
             self.startSession(Destination(peer: peer))
         }
+    }
+}
+
+// Keep list key equivalents inactive during remote control and first-run setup.
+extension Client: NSMenuItemValidation {
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        guard item.action == #selector(homeAction(_:)) else { return true }
+        guard loaded, destination == nil, !distribution.setup, !distribution.installing, window.isKeyWindow,
+              !sleeping, !screenLocked else { return false }
+        return item.representedObject as? String != "sidebar" || home.bounds.width > 700
+    }
+    @objc func homeAction(_ sender: NSMenuItem) {
+        guard validateMenuItem(sender), let action = sender.representedObject as? String else { return }
+        if action == "find" { window.makeFirstResponder(home) }
+        home.callAsyncJavaScript("homeShortcut(action)", arguments: ["action": action], in: nil, in: .page, completionHandler: nil)
     }
 }

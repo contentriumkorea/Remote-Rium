@@ -3,44 +3,41 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,height=device-height,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
-<meta name="theme-color" content="#101016">
+<meta name="theme-color" content="#f5f5f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1c1c1e" media="(prefers-color-scheme: dark)">
 <title>Remote Rium · 모바일 연결</title>
 <style nonce="##NONCE##">
-:root{color-scheme:dark;font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;--fg:#f8f6ff;--muted:#afaebc;--mint:#65ead4;--glow:#b69aff;--edge:#383641}
+:root{color-scheme:light dark;font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;--bg:#f5f5f7;--fg:#1d1d1f;--muted:#626269;--button:#fff;--accent:#006acb;--edge:#00000018;--blue-bg:#e2efff;--red:#c52b24;--red-bg:#ffebe9}
+@media(prefers-color-scheme:dark){:root{--bg:#1c1c1e;--fg:#f5f5f7;--muted:#b7b7be;--button:#343437;--accent:#69b3ff;--edge:#ffffff17;--blue-bg:#1e3d5d;--red:#ff918b;--red-bg:#482927}}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-body{margin:0;color:var(--fg);background:#101016;overflow:hidden;overscroll-behavior:none;user-select:none;-webkit-user-select:none;letter-spacing:-.02em}
+body{margin:0;color:var(--fg);background:var(--bg);overflow:hidden;overscroll-behavior:none;user-select:none;-webkit-user-select:none;letter-spacing:-.02em}
 html,body,#app{width:100%;height:100%;height:100dvh}
 #app{position:fixed;inset:0;display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
 button,input{font:inherit;color:inherit;min-width:0}
-button{cursor:pointer;border:1px solid #ffffff10;min-height:44px;background:#262531;border-radius:14px;display:inline-flex;gap:6px;align-items:center;justify-content:center;font-size:14px;font-weight:600;white-space:nowrap;padding:0 14px;touch-action:manipulation}
-button:active{background:#37354c;transform:translateY(1px)}
-button:focus-visible,input:focus-visible{outline:3px solid #b99ffa;outline-offset:1px}
-button:disabled{cursor:default;color:#c3bccf;background:#34333f}
-button.primary{background:#b99aff;color:#21143f;box-shadow:0 5px 22px #8e61df28;border-color:#ddccff66}
-button.primary:active{background:#ab8cf8}
-button.primary:disabled{color:#c3bccf;background:#34333f}
+button{cursor:pointer;border:1px solid var(--edge);min-height:44px;background:var(--button);border-radius:15px;display:inline-flex;gap:6px;align-items:center;justify-content:center;font-size:14px;font-weight:600;white-space:nowrap;padding:0 14px;touch-action:manipulation}
+button:active{filter:brightness(.9)}
+button:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+button.primary{background:#0071e3;color:#fff;border-color:transparent}
+button:disabled{opacity:.55}
 [hidden]{display:none!important}
 svg{display:block;flex-shrink:0;width:20px;height:20px;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.7}
 header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 19px}
-.brand{font-size:21px;letter-spacing:-.055em;font-weight:730;white-space:nowrap}.brand b{color:var(--glow);font-weight:inherit}
-.network{font-size:12px;color:var(--muted);display:flex;gap:7px;align-items:center;white-space:nowrap}
-.network:before{content:"";width:7px;height:7px;background:var(--mint);border-radius:10px;box-shadow:0 0 9px #49e4be66}
-#home{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;background:radial-gradient(110% 80% at 50% 28%,#30274680,transparent 65%)}
+.brand{font-size:18px;font-weight:650;white-space:nowrap;letter-spacing:-.025em}
+.network{font-size:13px;color:var(--muted)}
+#home{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column}
 #landing{position:relative;text-align:center;width:min(100%,420px);margin:auto;padding:18px 24px 26px;display:flex;align-items:center;flex-direction:column}
-#emblem{width:130px;height:114px;display:grid;place-items:center;position:relative;color:#b69cff;margin-bottom:14px}
-#emblem:before{content:"";position:absolute;width:110px;aspect-ratio:1;border-radius:35px;background:linear-gradient(145deg,#393348,#201e2c 70%);border:1px solid #55486e;box-shadow:inset 1px 1px 1px #ffffff20,0 12px 22px #0007}
-#emblem svg{position:relative;width:62px;height:62px;stroke-width:1.2;filter:drop-shadow(0 3px 10px #c2a2ff31)}
-#emblem:after{content:"";position:absolute;right:8px;bottom:5px;width:16px;height:16px;border-radius:50%;background:var(--mint);border:5px solid #1e1a29}
-.eyebrow{color:#c3addf;font-size:13px;font-weight:600}
+#emblem{width:116px;height:90px;display:grid;place-items:center;color:var(--accent);margin-bottom:15px}
+#emblem svg{width:100%;height:100%;stroke:none;filter:drop-shadow(0 3px 3px #0001)}
+.eyebrow{font-size:13px;font-weight:500;color:var(--muted)}
 h1{font-size:clamp(22px,6.6vw,31px);line-height:1.26;letter-spacing:-.04em;margin:6px 0 12px;overflow-wrap:anywhere;max-width:100%}
-#message{color:#c7c4d1;max-width:310px;margin:0 0 28px;font-size:14px;word-break:keep-all}
-#connect{width:100%;height:55px;font-size:17px;gap:9px}
+#message{color:var(--muted);max-width:310px;margin:0 0 28px;font-size:14px;word-break:keep-all}
+#connect{width:100%;height:51px;border-radius:26px;font-size:17px;gap:9px}
 #tip{font-size:13px;color:var(--muted);margin:18px 0 0;word-break:keep-all}
-#privacy{font-size:12px;text-align:center;line-height:1.65;color:#9996a8;margin:18px 16px 22px;word-break:keep-all}
+#privacy{font-size:12px;text-align:center;line-height:1.65;color:var(--muted);margin:18px 16px 22px;word-break:keep-all}
 #remote{display:flex;flex:1;min-height:0;flex-direction:column}
 #topbar{display:flex;align-items:center;justify-content:space-between;padding:7px 10px 7px 14px;gap:12px}
-#topbar span{font-size:13px;color:var(--mint);min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;display:block}
-#leave{min-height:37px;font-size:13px;color:#ffb6c3;background:#392531;border:0;border-radius:12px}
+#topbar span{font-size:13px;color:var(--fg);min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;display:block}
+#leave{min-height:37px;font-size:13px;color:var(--red);background:var(--red-bg);border:0;border-radius:12px}
 #stage{position:relative;flex:1;min-width:0;min-height:0;overflow:hidden;touch-action:none;background:#08080b;-webkit-touch-callout:none;outline:none}
 #screen{position:absolute;display:block;pointer-events:none;transform-origin:0 0}
 #hint{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);padding:7px 14px;color:#f7f4ff;background:#16141fe0;border-radius:16px;font-size:12px;width:max-content;max-width:94%;text-align:center;pointer-events:none}
@@ -48,10 +45,10 @@ h1{font-size:clamp(22px,6.6vw,31px);line-height:1.26;letter-spacing:-.04em;margi
 #tools button{flex:1;max-width:156px}
 #keys{padding-bottom:0}
 #keys button{flex:1;padding:0 5px;max-width:80px}
-#composer{padding-bottom:0}#composer input{background:#08080d;border:1px solid var(--edge);border-radius:12px;padding:9px 12px;flex:1;min-width:0;font-size:16px;user-select:text;-webkit-user-select:text}
+#composer{padding-bottom:0}#composer input{background:var(--button);border:1px solid var(--edge);border-radius:12px;padding:9px 12px;flex:1;min-width:0;font-size:16px;user-select:text;-webkit-user-select:text}
 #composer button{flex-shrink:0}
 #keys.open,#composer.open{display:flex}
-#keyboard[aria-pressed=true]{color:#dec8ff;background:#463364}
+#keyboard[aria-pressed=true]{color:var(--accent);background:var(--blue-bg)}
 @media(max-width:390px){#tools button{font-size:13px;padding:0 8px;gap:5px}#tools svg{width:17px}header{padding:12px}#keys{gap:5px}}
 @media(max-width:340px){#tools svg{display:none}#tools,#keys{gap:4px;padding-inline:6px}#tools button{font-size:12px;padding:0 7px}}
 @media(orientation:landscape) and (max-height:580px){
@@ -72,16 +69,27 @@ h1{font-size:clamp(22px,6.6vw,31px);line-height:1.26;letter-spacing:-.04em;margi
 <body>
 <div id="app">
 <section id="home">
-<header><div class="brand">Remote <b>Rium</b></div><span class="network">Tailscale</span></header>
+<header><div class="brand">Remote Rium</div><span class="network">Tailscale</span></header>
 <main id="landing">
- <div id="emblem"><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="2" y="4" width="28" height="19" rx="3"/><path d="M16 23v5m-6 0h12M11 15l4-4m-4 4 4 4m-4-4h10"/></svg></div>
+ <div id="emblem" aria-hidden="true"><svg viewBox="0 0 72 54">
+  <defs>
+   <linearGradient id="panel" x2=".85" y2="1"><stop stop-color="#9fefff"/><stop offset=".6" stop-color="#3c9ff9"/><stop offset="1" stop-color="#154bc3"/></linearGradient>
+   <linearGradient id="stand" x2="0" y2="1"><stop stop-color="#858991"/><stop offset="1" stop-color="#d1d3da"/></linearGradient>
+  </defs>
+  <path fill="url(#stand)" d="M30 39h12l1.6 9H28.4Z"/><path stroke="#b8bbc4" stroke-width="2.4" d="M24.5 49h23"/>
+  <rect x="4" y="4.5" width="64" height="37.5" rx="3.4" fill="#202127" stroke="#8b919c" stroke-width=".65"/>
+  <rect x="6.5" y="7" width="59" height="32.5" rx="1.4" fill="url(#panel)"/>
+  <path fill="#c4f2ff" d="M6.5 29C25 33 27 10 48 7H57C35 10 31 39 6.5 36Z"/>
+  <path fill="#2867eb" d="M6.5 33C33 33 29 9 65.5 8v30Q65.5 39.5 64 39.5H8q-1.5 0-1.5-1.5Z"/>
+  <path fill="#1937b8" d="M18 39.5C35 36 45 19 65.5 21v17Q65.5 39.5 64 39.5Z"/>
+ </svg></div>
  <span class="eyebrow">연결할 컴퓨터</span>
  <h1 id="machine">##DEVICE##</h1>
- <p id="message" role="status">이 기기에서 원격 화면을 보고 조작할 수 있어요.<br>컴퓨터에서 재생되는 소리도 함께 들립니다.</p>
+ <p id="message" role="status">화면을 보며 컴퓨터를 제어하고<br>재생 중인 소리를 들을 수 있습니다.</p>
  <button id="connect" class="primary"><span id="action">연결하기</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></button>
  <p id="tip">한 번 탭하면 클릭, 길게 누르면 우클릭</p>
 </main>
-<p id="privacy">원격 컴퓨터와 이 기기 사이에서만 연결됩니다.<br>앱이나 추가 로그인 없이 사용할 수 있어요.</p>
+<p id="privacy">휴대폰에 Remote Rium을 설치할 필요가 없습니다.</p>
 </section>
 <section id="remote" hidden>
  <div id="topbar"><span id="label">##DEVICE##</span><button id="leave">연결 종료</button></div>

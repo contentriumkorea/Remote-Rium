@@ -72,7 +72,8 @@ for name in ('Core','WinForms'):
     read('Microsoft.Web.WebView2.'+name+'.dll',1)
 assert 'Microsoft.Web.WebView2.Wpf.dll' not in entries
 client=read('Remote Rium.dll',1)
-for resource in ['Connection.jpg','Home.html','Mobile.html','Lab.html','Viewer.html','Bridge.js','WindowsInput.js']:
+assert b'Web.Connection.jpg' not in client
+for resource in ['Home.html','Mobile.html','Lab.html','Viewer.html','Bridge.js','WindowsInput.js']:
     src=Path(('Windows/' if resource=='WindowsInput.js' else 'Web/')+resource)
     assert src.read_bytes() in client,resource
 for notice in [b'Notices.WebView2',b'Notices.DotNet',b'Notices.WindowsDesktop']:

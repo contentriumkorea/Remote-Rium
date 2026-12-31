@@ -4,12 +4,40 @@ using System.Threading.Tasks;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Collections.Generic;
 using System.Text;
 using System.Text.Json;
 
 namespace RemoteRium;
 
 internal enum Check { Pending, Ready, Denied, Busy, Missing, Unreachable }
+// For display and scheduling only. A real connection always re-reads Tailscale status.
+internal sealed class PeerChecks
+{
+    private readonly Dictionary<string, (Check Result, long At)> entries = new();
+    internal void Record(string id, Check result, long? at = null) => entries[id] = (result, at ?? Environment.TickCount64);
+    internal Check Status(string id, long? now = null)
+    {
+        if (!entries.TryGetValue(id, out var item)) return Check.Pending;
+        long elapsed = (now ?? Environment.TickCount64) - item.At;
+        return elapsed is >= 0 and < 30_000 ? item.Result : Check.Pending;
+    }
+    internal Machine[] Refresh(Inventory current, Inventory? previous)
+    {
+        if (!current.Running || current.Self is not Machine me || !me.Accessible) { entries.Clear(); return []; }
+        var targets = current.Peers.Where(p => me.Route(p) != null).ToArray();
+        if (previous is { Running: true } && me.Matches(previous.Self))
+        {
+            var prior = previous.Peers.ToDictionary(p => p.Id);
+            var retain = targets.Where(p => prior.TryGetValue(p.Id, out var old) && p.Matches(old) &&
+                p.Os == old.Os && old.CanOpen).Select(p => p.Id).ToHashSet();
+            foreach (var id in entries.Keys.Where(id => !retain.Contains(id)).ToArray()) entries.Remove(id);
+        }
+        else entries.Clear();
+        // The oldest check goes first even if its label has already expired.
+        return targets.OrderBy(p => entries.TryGetValue(p.Id, out var item) ? item.At : -1L).ToArray();
+    }
+}
 internal static class Network
 {
     internal static async Task<Inventory> Status(CancellationToken token) =>

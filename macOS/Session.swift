@@ -94,7 +94,7 @@ extension Client {
         guard let notice = toast, !closing else { return }
         toastWork?.cancel()
         notice.stringValue = on ? "커맨드 모드 ON" : "커맨드 모드 OFF"
-        notice.textColor = on ? .systemMint : .white
+        notice.textColor = on ? NSColor(srgbRed: 0.50, green: 0.80, blue: 1, alpha: 1) : .white
         notice.needsDisplay = true
         notice.isHidden = false
         let task = DispatchWorkItem { [weak notice] in notice?.isHidden = true }

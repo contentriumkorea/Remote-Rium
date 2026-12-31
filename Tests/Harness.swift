@@ -16,7 +16,7 @@ final class Harness {
         tests += 1
     }
     func start() {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 35) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 45) {
             print("timeout")
             exit(3)
         }
@@ -59,7 +59,7 @@ final class Harness {
             id: "self", name: "Studio Mac mini", os: "macOS", host: Inventory.hostname("local.example.ts.net"),
             online: true, local: true, ips: ["100.80.32.10"], user: 10)
         c.inventory = Inventory(running: true, state: "Running", dns: true, me: host, peers: [])
-        c.checks = ["self": .ready]
+        c.checks.record("self", .ready)
         c.renderHome()
         try await wait()
         let initial = try await c.home.evaluateJavaScript("document.body.innerText")
@@ -78,8 +78,8 @@ final class Harness {
                 online: false, local: false, ips: ["100.80.32.13"], user: 10),
         ]
         c.inventory = Inventory(running: true, state: "Running", dns: true, me: host, peers: peers)
-        c.checks["studio"] = .ready
-        c.checks["edit"] = .ready
+        c.checks.record("studio", .ready)
+        c.checks.record("edit", .ready)
         c.renderHome()
         try await wait()
         let count = try await c.home.evaluateJavaScript(
@@ -91,7 +91,50 @@ final class Harness {
             true
             """)
         try await wait(710)
-        try await snap(c.home, "devices")
+        // Drive appearance within the invisible fixture only. Never change the Mac setting.
+        let original = c.window.appearance
+        for (theme, label) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
+            c.window.appearance = NSAppearance(named:theme)
+            try await wait(320)
+            let painted = try await c.home.evaluateJavaScript("""
+                (()=>{const names=Array.from(document.querySelectorAll('.device .name'));
+                return matchMedia('(prefers-color-scheme: \(label))').matches &&
+                  names.length===4 && names.every(el=>el.scrollWidth<=el.clientWidth+1) &&
+                  $('sidebar').getBoundingClientRect().right<$('devices').getBoundingClientRect().left &&
+                  document.querySelectorAll('.device .art use').length===4 &&
+                  getComputedStyle($('devices')).overflowY==='auto'})()
+                """)
+            expect(painted as? Bool == true,"Native appearance and list layout: "+label)
+            try await snap(c.home, label == "light" ? "devices" : "devices-dark")
+        }
+        c.window.appearance = original
+        try await wait(280)
+        let fold = try await c.home.evaluateJavaScript("""
+            homeShortcut('sidebar');
+            const folded=$('sidebar').getBoundingClientRect().width===0 &&
+              $('sidebarToggle').getAttribute('aria-expanded')==='false';
+            homeShortcut('sidebar');homeShortcut('find');
+            folded && document.activeElement===$('query') && $('sidebar').getBoundingClientRect().width>100
+            """)
+        expect(fold as? Bool == true,"Sidebar collapses and search receives focus within the home view")
+        let nav = try await c.home.evaluateJavaScript("""
+            (()=>{
+              const press=(key,isComposing=false)=>document.activeElement.dispatchEvent(
+                new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true,isComposing}));
+              press('ArrowDown',true);
+              if(document.activeElement!==$('query'))return false;
+              press('ArrowDown');press('ArrowDown');
+              const second=document.activeElement;
+              render({...model,loading:true});
+              if(document.activeElement!==second||second.dataset.key!=='studio')return false;
+              press('ArrowUp');
+              if(document.activeElement.dataset.key!=='edit')return false;
+              press('Escape');
+              if(document.activeElement!==$('query'))return false;
+              $('query').blur();render({...model,loading:false});return true
+            })()
+            """)
+        expect(nav as? Bool == true,"Search navigation respects IME composition and retains selection on refresh")
         let qrCheck = try await c.home.evaluateJavaScript("""
             $('mobileButton').click();
             $('mobile').open && !$('qr').hidden &&
@@ -117,7 +160,7 @@ final class Harness {
             $('devices').getBoundingClientRect().top < $('self').getBoundingClientRect().top &&
               $('devices').querySelector('.cta')?.textContent==='연결' && !$('dial')
             """)
-        expect(grid as? Bool == true, "Computer cards and direct actions precede local status")
+        expect(grid as? Bool == true, "Computer rows and direct actions precede local status")
         _ = try await c.home.evaluateJavaScript("""
             window.demo=JSON.parse(JSON.stringify(model));
             window.wizard=(opts={},share={},other={})=>{
@@ -130,9 +173,9 @@ final class Harness {
         let canInstall = try await c.home.evaluateJavaScript("""
             $('setup').open && !$('checklist').hidden && !$('setupScreen').disabled && !$('setupControl').disabled &&
             $('setupTail').disabled && $('setupLater').hidden &&
-            document.querySelector('#setup .hero') && getComputedStyle(document.querySelector('#setup .hero')).backgroundImage.includes('base64,/9j/')
+            !document.querySelector('#setup .hero') && document.querySelector('#setup .setupIcon svg')!==null
             """)
-        expect(canInstall as? Bool == true, "First launch checks Tailscale and both Mac permissions with embedded illustration")
+        expect(canInstall as? Bool == true, "First launch checks Tailscale and both Mac permissions in the compact setup sheet")
         try await snap(c.home, "install")
         let selected = try await c.home.evaluateJavaScript("""
             $('initialReceive').checked&&$('initialLogin').checked&&!$('setupDefaults').hidden&&
@@ -209,6 +252,26 @@ final class Harness {
                 $('devices').textContent.includes('수신 전용') && !$('devices').querySelector('.cta') && $('count').textContent==='1'
             """)
         expect(direction as? Bool == true, "One-way shares display separately and have no open action")
+        let incomingList = try await c.home.evaluateJavaScript("""
+            window.sharedList=Array.from({length:7},(_,i)=>({...sharee,id:'guest'+i,
+             ips:['100.80.32.'+(75+i)],name:['디자인팀','촬영팀','공유 기기','편집팀','편집팀','공유 기기','디자인팀'][i]+' · 32.'+(75+i), online:i<5,ok:false}));
+            render({...demo,devices:sharedList});
+            $('incomingPeers').click();
+            $('direction').textContent.includes('공유')&&$('incomingCount').textContent==='7'&&
+              $('devices').querySelectorAll('.more').length===7&&!$('devices').querySelector('.device:enabled')
+            """)
+        expect(incomingList as? Bool == true,"Seven shared devices can be inspected without offering an outbound connection")
+        try await wait(240)
+        try await snap(c.home,"incoming")
+        let changed = try await c.home.evaluateJavaScript("""
+            $('allPeers').click();render({...demo,devices:[...demo.devices,...sharedList]});
+            $('readyPeers').click();const readyOnly=current.length===3;
+            $('incomingPeers').click();const incomingOnly=current.length===7;
+            $('onlinePeers').click();const onlineOnly=current.length===8;
+            $('allPeers').click();render({...demo,devices:[sharee]});
+            readyOnly && incomingOnly && onlineOnly && current.length===1
+            """)
+        expect(changed as? Bool == true,"Ready, incoming and online filters track connection direction")
         let info = try await c.home.evaluateJavaScript("""
             $('devices').querySelector('.more').click();
             $('details').open&&$('peerNote').textContent.includes('기기 이름')&&$('peerInfo').textContent.includes('32.75')
@@ -223,12 +286,50 @@ final class Harness {
         let nativeName = try await c.home.evaluateJavaScript("$('query').value='회의실 PC';filter();current.length===1&&current[0].id==='edit'")
         expect(saved as? Bool == true && nativeName as? Bool == true && c.label(peers[0]) == "회의실 PC",
             "Native alias round trip and search")
+        let initials = try await c.home.evaluateJavaScript("""
+            $('query').value='ㅎㅇㅅ';filter();
+            current.length===1 && current[0].id==='edit'
+            """)
+        expect(initials as? Bool == true, "Korean initials find a saved local alias")
         c.rename(["id":"edit","value":""])
+        _ = try await c.home.evaluateJavaScript("""
+            $('listButton').click();$('devices').querySelectorAll('.more')[1].click();
+            $('pinPeer').click();$('saveAlias').click();true
+            """)
+        try await wait()
+        let pinned = try await c.home.evaluateJavaScript("""
+            current[0].id==='studio' && $('devices').querySelector('.device').classList.contains('pinned')
+            """)
+        expect(pinned as? Bool == true && c.isFavorite(peers[1]), "Persist local pin and move it to the top")
+        try await wait()
+        try await snap(c.home, "pinned")
+        let pinInfo = try await c.home.evaluateJavaScript("""
+            $('devices').querySelector('.more').click();
+            $('pinPeer').checked && $('saveAlias').getBoundingClientRect().bottom<=innerHeight
+            """)
+        expect(pinInfo as? Bool == true, "Device sheet reflects the pin without losing access to Save")
+        try await wait(260)
+        try await snap(c.home, "device-details")
+        _ = try await c.home.evaluateJavaScript("$('infoClose').click();true")
+        var switched = host
+        switched.user += 1
+        c.inventory = Inventory(running:true, state:"Running", dns:true, me:switched, peers:peers)
+        expect(!c.isFavorite(peers[1]), "A pin never crosses local Tailscale accounts")
+        c.inventory = Inventory(running:true, state:"Running", dns:true, me:host, peers:peers)
+        c.rename(["id":"studio","value":"","pinned":false])
+        expect(!c.isFavorite(peers[1]), "Unpin restores normal ordering")
         let update = try await c.home.evaluateJavaScript("""
             $('query').value='';render({...demo,update:{automatic:true,ready:true,idle:false}});showPreferences('updates');
             !$('applyUpdate').hidden&&$('applyUpdate').disabled&&$('automaticUpdates').checked
             """)
         expect(update as? Bool == true, "Updating is deferred during a remote session")
+        let updateShortcut = try await c.home.evaluateJavaScript("""
+            $('shareClose').click();render({...demo, setup:{...demo.setup,installed:true,show:false},update:{ready:true,idle:true}});
+            homeShortcut('updates');
+            $('help').classList.contains('available') && $('tips').open && !$('updates').hidden &&
+              !$('applyUpdate').hidden && !$('applyUpdate').disabled
+            """)
+        expect(updateShortcut as? Bool == true, "Mac app and status menus open staged update details without applying it")
         _ = try await c.home.evaluateJavaScript("$('shareClose').click();render(demo);true")
         try await wait()
         try await snap(c.home, "setup")
@@ -239,7 +340,7 @@ final class Harness {
         expect(malicious as? Bool == true, "Device names and aliases are text only")
         _ = try await c.home.evaluateJavaScript("render(demo);true")
         for q in [
-            "편집실", "100.80.32.11", "https://edit01.example.ts.net:7443/",
+            "편집실", "ㅍㅈㅅ", "ᄑᄌᄉ", "ㅍㅈㅅ01", "100.80.32.11", "https://edit01.example.ts.net:7443/",
             "https://edit01.example.ts.net:7443/display/main",
         ] {
             let filtered = try await c.home.callAsyncJavaScript(
@@ -261,6 +362,20 @@ final class Harness {
             document.documentElement.scrollWidth <= innerWidth && document.querySelector('footer').getBoundingClientRect().bottom <= innerHeight + 1
             """)
         expect(minimum as? Bool == true, "Footer and search fit at minimum Mac window size")
+        let many = try await c.home.evaluateJavaScript("""
+            const longTitle='색 보정 작업실 외부 디스플레이 '.repeat(6);
+            render({...demo,devices:[{...demo.devices[0],name:longTitle,host:'',ips:['fd7a:115c:a1e0:abcd:1234:1234:1234:abcd']},...sharedList]});
+            const first=document.querySelector('.device .meta');
+            const elements=[first,$('filters'),$('devices'),$('self'),$('sidebar')];
+            elements.every(n=>n.scrollWidth<=n.clientWidth+1) &&
+              $('filters').getBoundingClientRect().right<=$('tools').getBoundingClientRect().left &&
+              first.getBoundingClientRect().right < document.querySelector('.device .state').getBoundingClientRect().left &&
+              $('devices').scrollHeight>$('devices').clientHeight
+            """)
+        expect(many as? Bool == true,"Long names, IPv6 and four filters fit a small window")
+        try await wait(140)
+        try await snap(c.home,"long-name")
+        _ = try await c.home.evaluateJavaScript("render(demo);true")
         let compact = try await c.home.evaluateJavaScript("""
             wizard({installed:true,directSetup:true},{enabled:false,possible:true,screen:false,control:false},{trusted:false});
             $('setup').scrollWidth <= $('setup').clientWidth && $('setupGo').getBoundingClientRect().bottom<=innerHeight &&
@@ -320,7 +435,7 @@ final class Harness {
         expect(key(55, .flagsChanged, [.command]) && key(8, .keyDown, [.command]), "AppKit command shortcut")
         try await wait()
         let combo = try await w.evaluateJavaScript("document.getElementById('pressed').textContent") as? String
-        expect(combo == "MetaLeft + KeyC", "Command C reached the viewer once")
+        expect(combo == "L Cmd + C", "Command C reached the viewer once")
         _ = key(8, .keyUp, [.command])
         _ = key(55, .flagsChanged, [])
         _ = key(57, .flagsChanged, [.capsLock])

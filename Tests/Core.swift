@@ -116,6 +116,34 @@ struct Verify {
         check(
             me.routes(to: both).count == 2 && me.routes(to: both).last?.1 == "fd7a:115c:a1e0::42",
             "Dual stack, no non-Tailscale route")
+        var history = PeerChecks()
+        history.record(other.id, .ready, at: 100)
+        let more = Machine(id:"more", name:"More", os:other.os, host:nil, online:true, local:false,
+                           ips:["100.80.32.44"], user:other.user)
+        func updated(_ peers: [Machine], local: Machine = me) -> Inventory {
+            Inventory(running:true, state:"Running", dns:true, me:local, peers:peers)
+        }
+        let next = history.refresh(updated([other, more, guest, phone]), previous:inv)
+        check(next.map(\.id) == [more.id, other.id] && history.status(other.id, now:110) == .ready,
+              "Keep a verified row during refresh and schedule unseen hosts before slow repeats")
+        check(history.status(other.id, now:130) == nil, "Never display a 30 second old probe")
+        history.record(more.id, .busy, at:125)
+        let pair = updated([other, more])
+        check(history.refresh(pair, previous:pair).map(\.id) == [other.id, more.id],
+              "Probe the least recently checked computer first")
+        _ = history.refresh(updated([both]), previous:inv)
+        check(history.status(other.id, now:111) == nil, "An address change invalidates the previous result")
+        var changedMe = me
+        changedMe.user += 1
+        history.record(other.id, .ready, at:100)
+        _ = history.refresh(updated([other], local:changedMe), previous:inv)
+        check(history.status(other.id, now:110) == nil, "Changing the local account clears readiness")
+        var oneWay = other
+        oneWay.inboundOnly = true
+        history.record(other.id, .ready, at:100)
+        let restricted = history.refresh(updated([oneWay]), previous:inv)
+        check(restricted.isEmpty && history.status(other.id, now:110) == nil,
+              "Never retain an outbound state after a one-way share change")
         let identity = Data(#"{"Node":{"User":10,"StableID":"target","Addresses":["100.80.32.11/32"]}}"#.utf8)
         check(
             Network.identity(other, address: "100.80.32.11", data: identity)
