@@ -226,6 +226,23 @@ async function quality(){
       check(await picture(rrd('pane-'+mode+'-1')) && await js(illuminated) && beforeNotice!==await js(inner),
         'Video continues under the adjacent PNG '+mode);
       check(await picture(rrd('mark-'+mode+'-2'))&&!await js(illuminated),'Notification removed '+mode);
+      const markBits=`[[88,52],[3360,1650],[308,1940]].reduce((mask,[x,y],i)=>{
+        const p=document.getElementById('screen').getContext('2d').getImageData(x,y,1,1).data;
+        return Math.abs(p[0]-162)<4&&Math.abs(p[1]-222)<4&&Math.abs(p[2]-121)<4?mask|1<<i:mask
+      },0)`;
+      check(await js(markBits)===0,'Three clear locations beside movie '+mode);
+      for(const wave of [1,2]){
+        for(const [index,x] of [80,3344,304].entries()){
+          const on=(1<<(index+1))-1,mask=wave===1?on:7^on,old=await js(inner);
+          check(await picture(rrd('multi-'+mode+'-'+wave+'-'+x))&&await js(markBits)===mask&&old===await js(inner),
+            'Independent mark beside movie '+mode+' '+wave+' '+x)
+        }
+        if(wave===1){
+          const old=await js(inner);
+          check(await picture(rrd('pane-'+mode+'-2'))&&old!==await js(inner)&&await js(markBits)===7,
+            'Movie continues under three separate PNGs '+mode)
+        }
+      }
       check(await picture(rrd(mode+'-0')),'Full motion after clip '+mode)
     }
     const bad=rrd(mode+'-1');bad[18]=70;

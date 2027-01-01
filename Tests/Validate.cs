@@ -252,6 +252,24 @@ finally { System.Runtime.InteropServices.Marshal.FreeHGlobal(memory); }
         Assert(Core.rr_video_step(ref s,w,h,delta,110,99,out p)==1 && p.Mode==5 && previousPixels[(w*224+904)*4]==3 &&
             Core.rr_video_step(ref s,w,h,0,131,10,out p)==1 && p.Mode==2 && p.X==896 && s.Pending==0,
             "Windows retains the most recent pixels of a deferred mark");
+        // The same Rust state crosses the Windows ABI with three pending slots.
+        current[0]=7;current[4*(w*624+16)]=8;
+        delta=Both(4);
+        Assert(Core.rr_video_step(ref s,w,h,delta,143,97,out p)==1 && p.Mode==2 && p.X==0 && p.Y==0 &&
+            s.Pending==area && s.Pending2!=0 && s.Pending3!=0 && Core.rr_video_followup(ref s,145,2)==0,
+            "Windows keeps the movie and two remaining marks ordered behind the first one");
+        current[0]=9;current[4*(w*624+16)]=10;
+        delta=Both(5);
+        Assert(Core.rr_video_step(ref s,w,h,delta,172,91,out p)==1 && p.Mode==5 && p.Width==512 &&
+            previousPixels[0]==9 && previousPixels[4*(w*624+16)]==10 && previousPixels[4*(w*224+904)]==5,
+            "Windows refreshes the clipped movie before a second change can starve it");
+        var pending=new System.Collections.Generic.List<(uint,uint)>();
+        for(uint i=0;i<3;i++) {
+            if(Core.rr_video_step(ref s,w,h,0,178+i,3,out p)==1 && p.Mode==2) pending.Add((p.X,p.Y));
+        }
+        Assert(pending.SequenceEqual(new (uint,uint)[]{(896,224),(16,624),(0,0)}) &&
+               (s.Pending|s.Pending2|s.Pending3)==0 && s.Clip==area,
+            "Windows redraws all three waiting marks in order without resetting the running video");
     }
     finally {System.Runtime.InteropServices.Marshal.FreeHGlobal(addr);}
 }

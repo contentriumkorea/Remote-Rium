@@ -138,6 +138,27 @@ import WebKit
                       "Video after PNG retains notification and decoder "+mode)
                 check(try await run("return await present(raw)&&!lit()&&requests.length===1","mark-"+mode+"-2"),
                       "Notification clears without video renegotiation "+mode)
+                check(try await run("""
+                    window.markBits=()=>[[88,52],[3360,1650],[308,1940]].reduce((mask,[x,y],i)=>{
+                        const p=canvas.getContext('2d').getImageData(x,y,1,1).data;
+                        return Math.abs(p[0]-162)<4&&Math.abs(p[1]-222)<4&&Math.abs(p[2]-121)<4?mask|1<<i:mask
+                    },0);
+                    return markBits()===0
+                    """),"Three clean marker locations "+mode)
+                for wave in 1...2 {
+                    for (index,x) in [80,3344,304].enumerated() {
+                        let on=(1<<(index+1))-1
+                        let mask=wave==1 ? on:7^on
+                        check(try await run("""
+                            const old=inside();
+                            return await present(raw)&&markBits()===\(mask)&&inside()===old&&requests.length===1
+                            ""","multi-\(mode)-\(wave)-\(x)"),"Independent PNG \(mode) \(wave) \(x)")
+                    }
+                    if wave==1 {
+                        check(try await run("const old=inside();return await present(raw)&&inside()!==old&&markBits()===7","pane-"+mode+"-2"),
+                              "Video continues without flicker under three marks "+mode)
+                    }
+                }
                 check(try await run("return await present(raw)&&requests.length===1",mode+"-0"),
                       "Decoder returns from cropped to full video "+mode)
             }

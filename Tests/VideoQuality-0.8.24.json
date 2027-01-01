@@ -34,7 +34,7 @@
       "firstBytes": 696452,
       "frames": 32,
       "mode": "avc",
-      "seconds": 0.9837541250162758,
+      "seconds": 1.0552555000176653,
       "source": "synthetic 4K typography translated 8 pixels per step"
     },
     {
@@ -44,7 +44,7 @@
       "firstBytes": 771516,
       "frames": 32,
       "mode": "both",
-      "seconds": 0.574818208348006,
+      "seconds": 0.5630292499554344,
       "source": "synthetic 4K typography translated 8 pixels per step"
     }
   ],
@@ -66,6 +66,52 @@
       "regions": 4,
       "source": "Separated marks on settled 4K typography with no new capture during drain",
       "wholeJPEGBytes": 2748627
+    }
+  ],
+  "multipleBesideVideo": [
+    {
+      "bytes": 233587,
+      "encodedPixels": 37601280,
+      "frames": 72,
+      "keys": 1,
+      "locations": 2,
+      "marks": 12,
+      "mode": "avc",
+      "refreshBytes": 193709,
+      "source": "Synthetic 4K, 18 x 20 marks every 12 frames, 3 ms per additional send credit"
+    },
+    {
+      "bytes": 189464,
+      "encodedPixels": 37601280,
+      "frames": 72,
+      "keys": 1,
+      "locations": 2,
+      "marks": 12,
+      "mode": "both",
+      "refreshBytes": 193709,
+      "source": "Synthetic 4K, 18 x 20 marks every 12 frames, 3 ms per additional send credit"
+    },
+    {
+      "bytes": 235405,
+      "encodedPixels": 37601280,
+      "frames": 72,
+      "keys": 1,
+      "locations": 3,
+      "marks": 18,
+      "mode": "avc",
+      "refreshBytes": 193709,
+      "source": "Synthetic 4K, 18 x 20 marks every 12 frames, 3 ms per additional send credit"
+    },
+    {
+      "bytes": 191282,
+      "encodedPixels": 37601280,
+      "frames": 72,
+      "keys": 1,
+      "locations": 3,
+      "marks": 18,
+      "mode": "both",
+      "refreshBytes": 193709,
+      "source": "Synthetic 4K, 18 x 20 marks every 12 frames, 3 ms per additional send credit"
     }
   ],
   "nativeRGBError": 1.3702677408854167,

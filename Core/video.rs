@@ -44,6 +44,16 @@ impl Region {
         self.right==0 || (x+48>=self.left && y+48>=self.top &&
             x<=self.right+48 && y<=self.bottom+48)
     }
+    fn contains(self,r:Self)->bool {
+        r.left>=self.left && r.top>=self.top && r.right<=self.right && r.bottom<=self.bottom
+    }
+    fn overlaps(self,r:Self)->bool {
+        self.left<r.right && r.left<self.right && self.top<r.bottom && r.top<self.bottom
+    }
+    fn separate(self,r:Self)->bool {
+        self.right+16<=r.left || r.right+16<=self.left ||
+        self.bottom+16<=r.top || r.bottom+16<=self.top
+    }
     fn aligned(self,w:u32,h:u32)->Self {
         Self{left:self.left&!15,top:self.top&!15,
             right:(self.right.div_ceil(16)*16).min(w),bottom:(self.bottom.div_ceil(16)*16).min(h)}
@@ -84,7 +94,7 @@ impl Sparse {
             area+=a.area();
             if area>65_536 || area*4>full.area() {return full.pack();}
             for b in &self.regions[..i] {
-                if a.right>b.left && b.right>a.left && a.bottom>b.top && b.bottom>a.top {
+                if a.overlaps(*b) {
                     return full.pack();
                 }
             }
@@ -99,43 +109,69 @@ impl Sparse {
     }
 }
 
-// Once a decoder is pinned to a window, a caret or clock elsewhere on the
-// screen should not force a new full-screen encoder. Keep only coordinates.
-// The older outstanding patch wins if a second send credit is slow.
-#[derive(Default)]
+// Track up to three small, distant changes around a pinned decoder region.
+// Each pending slot owns coordinates only. Never keep a second pixel buffer.
 struct PaneChanges {
     pane:Region,
-    outside:Region,
     inside:Region,
-    owed_video:bool,
+    marks:Sparse,
+    inside_slot:Option<usize>,
+    waiting:usize,
 }
 impl PaneChanges {
+    fn new(pane:Region)->Self {
+        Self{pane,inside:Region::default(),inside_slot:None,waiting:0,
+             marks:Sparse{regions:[Region::default();MAX_REGIONS],used:0,remaining:16_385}}
+    }
+    fn restore(&mut self,r:Region)->bool {
+        if self.pane.contains(r) {
+            if self.inside_slot.is_some() {return false;}
+            self.inside=r;
+            self.inside_slot=Some(self.waiting);
+        } else {
+            if !r.separate(self.pane) || r.area()>65_536 {return false;}
+            self.marks.regions[self.waiting]=r;
+            self.waiting+=1;
+            self.marks.used=self.waiting;
+        }
+        true
+    }
     fn record(&mut self,x:u32,y:u32,end:u32) {
         if x>=self.pane.left && end<=self.pane.right && y>=self.pane.top && y<self.pane.bottom {
             self.inside.include(x,y,end);
-        } else {
-            self.outside.include(x,y,end);
+        } else if self.marks.remaining!=0 {
+            self.marks.add(x,y,end);
         }
     }
-    fn pair(self,all:Region,w:u32,h:u32,s:&mut VideoState)->Option<u64> {
-        if self.outside.right==0 || self.inside.area()<=65_536 {return None;}
+    fn select(&mut self,w:u32,h:u32,s:&mut VideoState)->Option<u64> {
+        let n=self.marks.used;
+        if n==0 || n>=MAX_REGIONS || self.marks.remaining==0 {return None;}
         if s.preview==0 && self.inside.area()<=196_608 {return None;}
-        let mark=self.outside.aligned(w,h);
-        let r=self.pane;
-        // A border expanding past the old video region is ordinary motion.
-        // Avoid a redundant crop when the union itself is small.
-        if mark.area()>65_536 || all.aligned(w,h).area()<r.area()+mark.area() ||
-           !(mark.right+16<=r.left || r.right+16<=mark.left ||
-             mark.bottom+16<=r.top || r.bottom+16<=mark.top) {
-            return None;
+        // A change on the edge of the movie may be an expanding window.
+        // Bound the total PNG area, even with three simultaneous marks.
+        let mut pixels=0;
+        for i in 0..n {
+            let a=self.marks.regions[i].aligned(w,h);
+            pixels+=a.area();
+            if pixels>65_536 || !a.separate(self.pane) ||
+               self.marks.regions[..i].iter().any(|&b|a.overlaps(b)) {return None;}
+            self.marks.regions[i]=a;
         }
-        if self.owed_video || s.preview==0 {
-            s.pending=mark.pack();
-            Some(s.clip)
-        } else {
-            s.pending=s.clip;
-            Some(mark.pack())
+        // Preserve the order of outstanding work, including a deferred movie.
+        // If the movie is already running, let the first new mark go before
+        // a new frame. A new movie must start before its first overlay.
+        let mut order=[0u64;MAX_REGIONS];
+        let slot=self.inside_slot.unwrap_or(if s.preview==0 {0} else {self.waiting.max(1)});
+        let present=self.inside.right!=0;
+        if present {
+            let box_in=self.inside.aligned(w,h);
+            order[slot]=if box_in.area()>65_536 {s.clip} else {box_in.pack()};
         }
+        for i in 0..n {
+            order[i+usize::from(present && i>=slot)]=self.marks.regions[i].pack();
+        }
+        [s.pending,s.pending2,s.pending3]=[order[1],order[2],order[3]];
+        Some(order[0])
     }
 }
 
@@ -156,16 +192,17 @@ pub unsafe extern "C" fn rr_regions(source:*const u8, bytes:u32, pitch:u32, w:u3
     let track=same && (s.preview==2 || candidate) && s.clip!=0;
     let mut all=Region::default();
     let mut sparse=Sparse{regions:[Region::default();MAX_REGIONS],used:0,remaining:if split{8193}else{0}};
-    let mut changes=PaneChanges::default();
+    let mut changes=PaneChanges::new(Region::default());
     if track {
         let Some(r)=Region::unpack(s.clip,w,h) else {return u64::MAX;};
-        if !clip_ok(r,w,h) || s.pending2!=0 || s.pending3!=0 {return u64::MAX;}
+        if !clip_ok(r,w,h) {return u64::MAX;}
         changes.pane=r;
-        if s.pending!=0 {
-            let Some(owed)=Region::unpack(s.pending,w,h) else {return u64::MAX;};
-            all=owed;
-            if s.pending==s.clip {changes.inside=r;changes.owed_video=true;}
-            else {changes.outside=owed;}
+        let mut gap=false;
+        for value in [s.pending,s.pending2,s.pending3] {
+            if value==0 {gap=true;continue;}
+            let Some(owed)=Region::unpack(value,w,h) else {return u64::MAX;};
+            if gap || !changes.restore(owed) {return u64::MAX;}
+            all=if all.right==0 {owed} else {join(all,owed)};
         }
     }
     if split {
@@ -214,7 +251,7 @@ pub unsafe extern "C" fn rr_regions(source:*const u8, bytes:u32, pitch:u32, w:u3
         }
         if end!=0 { all.include(start,y,end); }
     }
-    if track && let Some(first)=changes.pair(all,w,h,s) {return first;}
+    if track && let Some(first)=changes.select(w,h,s) {return first;}
     sparse.select(all,w,h,s)
 }
 
@@ -256,13 +293,30 @@ fn from_region(r:Region,mode:u32)->VideoPlan {
 }
 fn settle(s:&mut VideoState,now:u32,full:VideoPlan,changed:Region)->VideoPlan {
     let prior=s.clip;
-    if s.pending==prior {s.pending=0;}
     s.clip=0;s.preview=0;s.next_row=0;s.part=0;s.refined_at=now;
-    // A new small change may arrive outside the clip on exactly this turn.
-    // Repaint their union so a delayed cursor can never be lost.
     if prior!=0 && let Some(r)=Region::unpack(prior,full.width,full.height) {
-        return from_region(join(r,changed),JPEG);
+        // The refresh supersedes any waiting movie. Keep the remaining
+        // changes in order, including a small new one on this very turn.
+        let mut q=[0u64;3];
+        let mut used=0;
+        for value in [s.pending,s.pending2,s.pending3] {
+            if value!=0 && Region::unpack(value,full.width,full.height).is_some_and(|b|!r.contains(b)) {
+                q[used]=value;
+                used+=1;
+            }
+        }
+        let mut area=join(r,changed);
+        // With no other waiting work keep the one-shot repaint contract:
+        // the very last frame must contain an isolated final cursor.
+        if s.pending!=0 && used<3 && changed.right!=0 && changed.area()<=65_536 && r.separate(changed) {
+            q.rotate_right(1);
+            q[0]=changed.pack();
+            area=r;
+        }
+        [s.pending,s.pending2,s.pending3]=q;
+        return from_region(area,JPEG);
     }
+    s.pending=0;s.pending2=0;s.pending3=0;
     full
 }
 
@@ -385,7 +439,7 @@ fn schedule(s:&mut VideoState,w:u32,h:u32,dirty:u64,now:u32,delay:u32) -> Option
 
 // The host calls this once after obtaining its next normal send credit,
 // before changing its retained surface. A quick turn can finish the other
-// half of a video/marker pair or spend one credit refining static text.
+// waiting video or marker or spend one credit refining static text.
 // Every new diff/plan cancels the offer. No second surface or queue.
 fn followup(s:&mut VideoState,now:u32,delay:u32)->bool {
     let offered=core::mem::take(&mut s.followup_at);
@@ -565,6 +619,137 @@ mod tests {
         let dirty=compare(s,&src,old,CLIP_TEST_W,CLIP_TEST_H);
         assert_eq!(old,src);
         schedule(s,CLIP_TEST_W,CLIP_TEST_H,dirty,t,d).unwrap()
+    }
+    const MARKS:[(usize,usize);4]=[(0,0),(968,80),(864,608),(16,624)];
+    fn change_set(s:&mut VideoState,old:&mut [u8],value:u8,n:usize,moving:bool)->u64 {
+        let mut src=old.to_vec();
+        if moving {
+            for (x,y) in [(64,64),(575,463)] {src[(y*1024+x)*4]=value;}
+        }
+        for &(x,y) in &MARKS[..n] {src[(y*1024+x)*4]=value;}
+        compare(s,&src,old,1024,640)
+    }
+    #[test]
+    fn three_marks_and_movie_rotate_oldest_first_in_four_normal_credits() {
+        let mut s=pane_state();
+        let mut old=vec![0;1024*640*4];
+        let order=[rect(0,0,16,16),s.clip,rect(960,80,16,16),rect(864,608,16,16)];
+        for j in 0..96 {
+            let first=change_set(&mut s,&mut old,1+j as u8,3,true);
+            assert_eq!([first,s.pending,s.pending2,s.pending3],core::array::from_fn(|k|order[(j+k)%4]));
+            let plan=schedule(&mut s,1024,640,first,24+j as u32*31,93).unwrap();
+            assert_eq!(plan.mode,if j%4==1 {MOTION}else{EXACT});
+            assert_eq!(rect(plan.x,plan.y,plan.width,plan.height),order[j%4]);
+            assert!(!followup(&mut s,27+j as u32*31,3));
+            for &(x,y) in &MARKS[..3] {assert_eq!(old[4*(1024*y+x)],1+j as u8);}
+        }
+        for (j,expected) in order[..3].iter().enumerate() {
+            let p=schedule(&mut s,1024,640,0,3000+j as u32,2).unwrap();
+            assert_eq!(rect(p.x,p.y,p.width,p.height),*expected);
+        }
+        assert_eq!(s.pending|s.pending2|s.pending3,0);
+    }
+    #[test]
+    fn first_movie_starts_and_three_marker_credits_drain_once() {
+        let mut s=pane_state();s.preview=0;
+        let mut old=vec![0;1024*640*4];
+        let first=change_set(&mut s,&mut old,3,3,true);
+        assert_eq!(first,s.clip);
+        let p=schedule(&mut s,1024,640,first,24,3).unwrap();
+        assert_eq!((p.mode,p.width),(MOTION,512));
+        for (i,(x,y)) in [(0,0),(960,80),(864,608)].into_iter().enumerate() {
+            let t=27+3*i as u32;
+            assert!(followup(&mut s,t,3));
+            assert!(!followup(&mut s,t,3));
+            let p=schedule(&mut s,1024,640,0,t,3).unwrap();
+            assert_eq!((p.mode,p.x,p.y),(EXACT,x,y));
+        }
+        assert!(!followup(&mut s,36,3));
+        assert_eq!(s.pending|s.pending2|s.pending3,0);
+    }
+    #[test]
+    fn ending_movie_keeps_marks_compact_and_clears_their_old_pixels() {
+        let mut s=pane_state();
+        let mut old=vec![0;1024*640*4];
+        let start=change_set(&mut s,&mut old,17,3,true);
+        let sent=schedule(&mut s,1024,640,start,32,5).unwrap();
+        assert_eq!(sent.mode,EXACT);
+        // Wait until the movie takes its turn to stop, with other work behind it.
+        let stop=schedule(&mut s,1024,640,0,300,5).unwrap();
+        assert_eq!((stop.mode,stop.x,stop.width,s.clip),(JPEG,64,512,0));
+        assert_ne!(s.pending,0);assert_ne!(s.pending2,0);assert_eq!(s.pending3,0);
+        // Unsent marks have already disappeared. Source pixels, never old bytes, win.
+        let clear=change_set(&mut s,&mut old,0,3,false);
+        for (i,(x,y)) in [(960u32,80u32),(864,608),(0,0)].into_iter().enumerate() {
+            let p=schedule(&mut s,1024,640,if i==0 {clear}else{0},310+i as u32,3).unwrap();
+            assert_eq!((p.x,p.y,p.mode),(x,y,EXACT));
+            assert_eq!(old[4*(1024*y+x) as usize],0);
+        }
+        assert_eq!(s.pending|s.pending2|s.pending3,0);
+        assert_eq!(change_set(&mut s,&mut old,0,0,false),0);
+    }
+    #[test]
+    fn mixed_motion_and_disappearing_marks_never_lose_unpainted_pixels() {
+        let (w,h)=(1024,640);
+        let locations=[(64u32,64u32),(575,463),(0,0),(968,80),(864,608),(16,624),(388,265)];
+        let mut s=pane_state();
+        let mut src=vec![0u8;1024*640*4];
+        let mut old=src.clone();
+        let mut seen=[0u8;7];
+        let mut now=30u32;
+        let mut seed=117u32;
+        for i in 1..=420u32 {
+            now+=if i%43==0 {275}else{17};
+            let delay=if i%11<4 {95}else{2};
+            seed=seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            if i<=416 {
+                for (j,&(x,y)) in locations.iter().enumerate() {
+                    let toggled=match j {
+                        0|1=>i%37<32,5=>i%47==0,_=>seed&(1<<j)!=0
+                    };
+                    if toggled {src[(4*(y*w+x)) as usize]^=0x7f;}
+                }
+            }
+            let dirty=compare(&mut s,&src,&mut old,w,h);
+            let mut send=|q:&VideoState,p:VideoPlan| {
+                let changed=Region{left:p.x,top:p.y,right:p.x+p.width,bottom:p.y+p.height};
+                for (j,&(x,y)) in locations.iter().enumerate() {
+                    let a=Region{left:x,top:y,right:x+1,bottom:y+1};
+                    let value=src[(4*(y*w+x)) as usize];
+                    if changed.contains(a) {seen[j]=value;}
+                    if seen[j]!=value {
+                        assert!([q.pending,q.pending2,q.pending3].into_iter()
+                            .any(|v|Region::unpack(v,w,h).unwrap().contains(a)),"lost {x},{y} at {i}");
+                    }
+                }
+            };
+            let p=schedule(&mut s,w,h,dirty,now,delay).unwrap();
+            send(&s,p);
+            for k in 1..=seed%4 {
+                if !followup(&mut s,now+k*3,delay) {break;}
+                let more=schedule(&mut s,w,h,0,now+k*3,delay).unwrap();
+                send(&s,more);
+            }
+        }
+        assert_eq!(s.pending|s.pending2|s.pending3,0);
+    }
+    #[test]
+    fn fourth_mark_falls_back_and_orientation_change_discards_all_waiting_slots() {
+        let mut s=pane_state();
+        let mut old=vec![0;1024*640*4];
+        let a=change_set(&mut s,&mut old,1,3,true);
+        assert_eq!(schedule(&mut s,1024,640,a,24,4).unwrap().mode,EXACT);
+        let b=change_set(&mut s,&mut old,2,4,true);
+        let p=schedule(&mut s,1024,640,b,41,4).unwrap();
+        assert_eq!((p.mode,p.width,p.height),(MOTION,1024,640));
+        assert_eq!(s.clip|s.pending|s.pending2|s.pending3,0);
+        s=pane_state();
+        let d=change_set(&mut s,&mut old,3,3,true);
+        assert_eq!(schedule(&mut s,1024,640,d,45,4).unwrap().mode,EXACT);
+        assert_ne!(s.pending3,0);
+        let rotated=schedule(&mut s,640,1024,0,50,0).unwrap();
+        assert_eq!((rotated.width,rotated.height),(640,1024));
+        assert_eq!(s.clip|s.pending|s.pending2|s.pending3,0);
     }
     #[test]
     fn simultaneous_blink_does_not_break_the_first_video_or_consume_extra_credits(){
