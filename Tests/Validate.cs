@@ -270,6 +270,27 @@ finally { System.Runtime.InteropServices.Marshal.FreeHGlobal(memory); }
         Assert(pending.SequenceEqual(new (uint,uint)[]{(896,224),(16,624),(0,0)}) &&
                (s.Pending|s.Pending2|s.Pending3)==0 && s.Clip==area,
             "Windows redraws all three waiting marks in order without resetting the running video");
+        Array.Clear(current);Array.Clear(previousPixels);
+        s=new Core.VideoState{Width=w,Height=h,Codec=0x103};
+        for(int y=64;y<464;y++) Array.Fill(current,(byte)5,4*(y*w+64),4*512);
+        current[4*(w*224+704)]=5;current[4*(w*592+24)]=5;
+        delta=Both(5);
+        Assert(delta==area && Core.rr_video_step(ref s,w,h,delta,300,3,out p)==1 && p.Mode==1 && p.Width==512 &&
+               s.Clip==area && s.Pending!=0 && s.Pending2!=0 && s.Pending3!=0,
+            "Windows starts with one still and keeps all three distant marks including those on the same row");
+        pending.Clear();
+        for(uint t=303;t<=309;t+=3) {
+            if(Core.rr_video_followup(ref s,t,3)==1 && Core.rr_video_step(ref s,w,h,0,t,3,out p)==1 && p.Mode==2)
+                pending.Add((p.X,p.Y));
+        }
+        Assert(pending.Count==3 && pending.Contains((704,224)) && pending.Contains((896,224)) &&
+               pending.Contains((16,592)) && Core.rr_video_followup(ref s,312,3)==0,
+            "Windows consumes one normal transmission per startup patch");
+        Array.Clear(current);
+        delta=Both(0);
+        Assert(Core.rr_video_step(ref s,w,h,delta,317,2,out p)==1 && p.Mode==5 && p.X==64 && p.Width==512 &&
+               s.Clip==area && s.Pending3!=0,
+            "A single startup notice cannot enlarge the following Windows video");
     }
     finally {System.Runtime.InteropServices.Marshal.FreeHGlobal(addr);}
 }

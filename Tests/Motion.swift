@@ -127,6 +127,17 @@ import WebKit
                     }
                     window.priorPixels=null;return insideDelta>0 && outsideDelta===0
                     """),"All 7772160 surrounding pixels unchanged "+mode)
+                // The stop and startup stills have the same source pixels. Put a
+                // different frame between them so a skipped draw cannot pass.
+                check(try await run("""
+                    window.priorStill=inside();window.preStart=sample();
+                    return await present(raw)&&inside()!==priorStill&&sample()===preStart
+                    ""","pane-"+mode+"-0"),"Distinct movie frame before the first still "+mode)
+                check(try await run("""
+                    const image=rrBox(rrUnpack(raw)),before=inside();
+                    return image.codec===1&&image.x===1280&&image.y===256&&image.w===960&&image.h===544&&
+                        await present(raw)&&before!==inside()&&inside()===priorStill&&sample()===preStart&&requests.length===1
+                    ""","start-"+mode),"First still of a movie with simultaneous notices preserves nearby text "+mode)
                 check(try await run("""
                     window.lit=()=>{const p=canvas.getContext('2d').getImageData(3360,1650,1,1).data;
                         return Math.abs(p[0]-162)<4&&Math.abs(p[1]-222)<4&&Math.abs(p[2]-121)<4};

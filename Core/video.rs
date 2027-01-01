@@ -85,6 +85,46 @@ impl Sparse {
         self.regions[self.used].include(x,y,end);
         self.used+=1;
     }
+    // Before a decoder has a position, one blinking caret can make the
+    // first rectangle as big as the desktop. Join nearby changed runs,
+    // keeping the ordinary sparse diff and its complete fallback intact.
+    // Bound the work to four boxes and at most four runs per row on average.
+    fn span(&mut self,left:u32,y:u32,right:u32) {
+        self.remaining-=1;
+        let mut piece=Region{left,top:y,right,bottom:y+1};
+        let mut i=0;
+        while i<self.used {
+            let r=self.regions[i];
+            if piece.right+96<r.left || r.right+96<piece.left ||
+               piece.bottom+64<r.top || r.bottom+64<piece.top {i+=1;continue;}
+            piece=join(piece,r);
+            self.used-=1;
+            self.regions[i]=self.regions[self.used];
+            // A run can bridge two previously separate clusters.
+            i=0;
+        }
+        if self.used==MAX_REGIONS {self.remaining=0;return;}
+        self.regions[self.used]=piece;
+        self.used+=1;
+    }
+    fn first_pane(&self,w:u32,h:u32,changes:&mut PaneChanges,s:&mut VideoState)->Option<u64> {
+        if self.remaining==0 || self.used<2 {return None;}
+        for r in &self.regions[..self.used] {
+            let r=r.aligned(w,h);
+            if r.area()>196_608 {
+                if changes.pane.right!=0 || !clip_ok(r,w,h) {return None;}
+                changes.pane=r;
+                changes.inside=r;
+            } else {
+                let i=changes.marks.used;
+                changes.marks.regions[i]=r;
+                changes.marks.used+=1;
+            }
+        }
+        // The same spacing, overlap, area and credit rules apply as during
+        // playback. The schedule still decides whether motion has continued.
+        changes.select(w,h,s)
+    }
     fn select(mut self,all:Region,w:u32,h:u32,s:&mut VideoState)->u64 {
         let full=all.aligned(w,h);
         if self.remaining==0 || self.used<2 || full.area()<8192 {return full.pack();}
@@ -165,7 +205,7 @@ impl PaneChanges {
         let present=self.inside.right!=0;
         if present {
             let box_in=self.inside.aligned(w,h);
-            order[slot]=if box_in.area()>65_536 {s.clip} else {box_in.pack()};
+            order[slot]=if box_in.area()>65_536 {self.pane.pack()} else {box_in.pack()};
         }
         for i in 0..n {
             order[i+usize::from(present && i>=slot)]=self.marks.regions[i].pack();
@@ -188,8 +228,12 @@ pub unsafe extern "C" fn rr_regions(source:*const u8, bytes:u32, pitch:u32, w:u3
     s.followup_at=0;
     let same=s.width==w && s.height==h;
     let split=same && s.preview==0;
-    let candidate=split && s.burst!=0 && s.pending==0 && matches!(s.codec&!CLIPS,3|4);
-    let track=same && (s.preview==2 || candidate) && s.clip!=0;
+    let candidate=split && s.burst!=0 && matches!(s.codec&!CLIPS,3|4);
+    let mut track=same && (s.preview==2 || candidate) && s.clip!=0;
+    let discover=split && s.clip==0 && s.pending==0 && s.codec&CLIPS!=0 &&
+        matches!(s.codec&!CLIPS,3|4) && (w|h)&1==0 && w*h>393_216;
+    let mut starts=Sparse{regions:[Region::default();MAX_REGIONS],used:0,
+                          remaining:if discover {h*4+1}else{0}};
     let mut all=Region::default();
     let mut sparse=Sparse{regions:[Region::default();MAX_REGIONS],used:0,remaining:if split{8193}else{0}};
     let mut changes=PaneChanges::new(Region::default());
@@ -201,7 +245,15 @@ pub unsafe extern "C" fn rr_regions(source:*const u8, bytes:u32, pitch:u32, w:u3
         for value in [s.pending,s.pending2,s.pending3] {
             if value==0 {gap=true;continue;}
             let Some(owed)=Region::unpack(value,w,h) else {return u64::MAX;};
-            if gap || !changes.restore(owed) {return u64::MAX;}
+            if gap {return u64::MAX;}
+            if !changes.restore(owed) {
+                // Before the first video frame the normal still-image planner
+                // may have queued several edits inside the same candidate.
+                if !split {return u64::MAX;}
+                track=false;
+                all=Region::default();
+                break;
+            }
             all=if all.right==0 {owed} else {join(all,owed)};
         }
     }
@@ -227,13 +279,17 @@ pub unsafe extern "C" fn rr_regions(source:*const u8, bytes:u32, pitch:u32, w:u3
         let src=&current[a..a+row];
         let dst=&mut previous[b..b+row];
         // Fixed-width loads avoid a C runtime dependency in the Windows DLL.
-        let (mut start,mut end)=(w,0);
+        let (mut start,mut end,mut run)=(w,0,0);
         let (pixels,tail)=src.as_chunks::<16>();
         let (old,old_tail)=dst.as_chunks_mut::<16>();
         for (i,(a,b)) in pixels.iter().zip(old.iter_mut()).enumerate() {
             if u128::from_ne_bytes(*a)!=u128::from_ne_bytes(*b) {
                 *b=*a;
                 let x=(i*4) as u32;
+                if x>end+96 && starts.remaining!=0 {
+                    if end!=0 {starts.span(start.max(run),y,end);}
+                    run=x;
+                }
                 start=start.min(x);end=x+4;
                 if track {changes.record(x,y,end);}
                 if sparse.remaining!=0 { sparse.add(x,y,end); }
@@ -245,12 +301,20 @@ pub unsafe extern "C" fn rr_regions(source:*const u8, bytes:u32, pitch:u32, w:u3
         }
         if tail_dirty {
             let x=w&!3;
+            if x>end+96 && starts.remaining!=0 {
+                if end!=0 {starts.span(start.max(run),y,end);}
+                run=x;
+            }
             start=start.min(x);end=w;
             if track {changes.record(x,y,w);}
             if sparse.remaining!=0 { sparse.add(x,y,w); }
         }
-        if end!=0 { all.include(start,y,end); }
+        if end!=0 {
+            all.include(start,y,end);
+            if starts.remaining!=0 {starts.span(start.max(run),y,end);}
+        }
     }
+    if discover && let Some(first)=starts.first_pane(w,h,&mut changes,s) {return first;}
     if track && let Some(first)=changes.select(w,h,s) {return first;}
     sparse.select(all,w,h,s)
 }
@@ -338,7 +402,7 @@ fn schedule(s:&mut VideoState,w:u32,h:u32,dirty:u64,now:u32,delay:u32) -> Option
         s.pending=s.pending2;s.pending2=s.pending3;s.pending3=0;
         first
     } else {dirty};
-    if s.preview==2 && s.clip!=0 && s.pending!=0 {
+    if s.clip!=0 && s.pending!=0 {
         s.followup_at=now|1;
     }
     if delay>=85 {s.throttled=1; s.slow_at=now;}
@@ -359,7 +423,10 @@ fn schedule(s:&mut VideoState,w:u32,h:u32,dirty:u64,now:u32,delay:u32) -> Option
             // A single large repaint can be a window switch. Start the real-time codec
             // only for continuing motion. Never shrink the desktop's coordinate space.
             let capable=matches!(s.codec&!CLIPS,3|4) && (w|h)&1==0 && w.min(h)>=64;
-            let video=capable && s.burst!=0 && age<260;
+            // When discovery has queued small marks for an unpinned pane,
+            // even a recent previous burst must start with a fresh still.
+            let first=s.preview==0 && s.clip==0 && s.pending!=0;
+            let video=capable && !first && s.burst!=0 && age<260;
             s.burst=1;
             if video {
                 let old=s.preview;
@@ -386,6 +453,7 @@ fn schedule(s:&mut VideoState,w:u32,h:u32,dirty:u64,now:u32,delay:u32) -> Option
             }
             if area>196_608 {
                 s.clip=if s.codec&CLIPS!=0 && clip_ok(current,w,h) {dirty} else {0};
+                if s.clip!=0 && s.pending!=0 {s.followup_at=now|1;}
             }
         }
         if area<=196_608 {
@@ -445,7 +513,7 @@ fn followup(s:&mut VideoState,now:u32,delay:u32)->bool {
     let offered=core::mem::take(&mut s.followup_at);
     if offered==0 || (now|1).wrapping_sub(offered)>24 || delay>12 ||
        !valid(s.width,s.height) || s.throttled!=0 {return false;}
-    if s.preview==2 && s.clip!=0 && s.pending!=0 {
+    if s.clip!=0 && s.pending!=0 {
         return (now|1).wrapping_sub(offered)<=12;
     }
     s.preview==0 && s.pending==0 && s.next_row<s.height && now.wrapping_sub(s.movement)>=280 &&
@@ -619,6 +687,82 @@ mod tests {
         let dirty=compare(s,&src,old,CLIP_TEST_W,CLIP_TEST_H);
         assert_eq!(old,src);
         schedule(s,CLIP_TEST_W,CLIP_TEST_H,dirty,t,d).unwrap()
+    }
+    fn start_frame(value:u8)->Vec<u8> {
+        let mut frame=vec![0u8;1024*640*4];
+        for y in 64..464 {frame[4*(1024*y+64)..4*(1024*y+576)].fill(value);}
+        frame[(1024*224+704)*4]=value;
+        frame[(1024*224+992)*4]=value;
+        frame[(1024*592+24)*4]=value;
+        frame
+    }
+    #[test]
+    fn startup_distinguishes_notifications_along_the_same_row() {
+        for codec in [CLIPS|3,CLIPS|4] {
+            for burst in [0,1] {
+                let mut s=VideoState{width:1024,height:640,codec,burst,..VideoState::default()};
+                let mut old=vec![0;1024*640*4];
+                let first=compare(&mut s,&start_frame(1),&mut old,1024,640);
+                assert_eq!(first,rect(64,64,512,400));
+                let image=schedule(&mut s,1024,640,first,40,3).unwrap();
+                assert_eq!((image.mode,image.width,image.height,s.clip),(JPEG,512,400,first));
+                let mut marks=vec![];
+                for t in [43,46,49] {
+                    assert!(followup(&mut s,t,3));
+                    let p=schedule(&mut s,1024,640,0,t,3).unwrap();
+                    assert_eq!((p.mode,p.width,p.height),(EXACT,16,16));
+                    marks.push((p.x,p.y));
+                }
+                marks.sort();
+                assert_eq!(marks,vec![(16,592),(704,224),(992,224)]);
+                assert!(!followup(&mut s,52,3));
+                let next=compare(&mut s,&start_frame(2),&mut old,1024,640);
+                let movie=schedule(&mut s,1024,640,next,57,3).unwrap();
+                assert_eq!((movie.mode,movie.x,movie.width),(MOTION,64,512));
+            }
+        }
+    }
+    #[test]
+    fn delayed_first_marks_recrop_after_they_disappear() {
+        let mut s=VideoState{width:1024,height:640,codec:CLIPS|4,..VideoState::default()};
+        let mut old=vec![0;1024*640*4];
+        let a=compare(&mut s,&start_frame(1),&mut old,1024,640);
+        assert_eq!(schedule(&mut s,1024,640,a,300,93).unwrap().mode,JPEG);
+        assert!(!followup(&mut s,303,2));
+        let mut clean=start_frame(2);
+        let indices=[(1024*224+704)*4,(1024*224+992)*4,(1024*592+24)*4];
+        for i in indices {clean[i]=0;}
+        let b=compare(&mut s,&clean,&mut old,1024,640);
+        let movie=schedule(&mut s,1024,640,b,343,91).unwrap();
+        assert_eq!((movie.mode,movie.width),(MOTION,512));
+        for i in indices {assert_eq!(old[i],0);}
+        for now in [374,405,436] {
+            let dirty=compare(&mut s,&clean,&mut old,1024,640);
+            let p=schedule(&mut s,1024,640,dirty,now,90).unwrap();
+            assert_eq!((p.mode,p.width,p.height),(EXACT,16,16));
+        }
+        assert_eq!(s.pending|s.pending2|s.pending3,0);
+    }
+    #[test]
+    fn first_pane_needs_consent_and_one_clear_winner() {
+        let mut frame=start_frame(1);
+        for codec in [0,3,4,CLIPS] {
+            let mut old=vec![0;frame.len()];
+            let mut s=VideoState{width:1024,height:640,codec,..VideoState::default()};
+            let d=compare(&mut s,&frame,&mut old,1024,640);
+            assert_eq!(d,rect(16,64,992,544));
+            assert_eq!(s.pending|s.pending2|s.pending3,0);
+        }
+        // Two windows with similar areas are not a single video and a badge.
+        frame.fill(0);
+        for y in 0..610 {
+            for a in [0,624] {frame[4*(1024*y+a)..4*(1024*y+a+400)].fill(3);}
+        }
+        let mut old=vec![0;frame.len()];
+        let mut s=VideoState{width:1024,height:640,codec:CLIPS|3,..VideoState::default()};
+        let dirty=compare(&mut s,&frame,&mut old,1024,640);
+        assert_eq!(dirty,rect(0,0,1024,624));
+        assert_eq!(s.pending|s.pending2|s.pending3,0);
     }
     const MARKS:[(usize,usize);4]=[(0,0),(968,80),(864,608),(16,624)];
     fn change_set(s:&mut VideoState,old:&mut [u8],value:u8,n:usize,moving:bool)->u64 {

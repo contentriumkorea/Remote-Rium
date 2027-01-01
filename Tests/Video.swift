@@ -372,7 +372,7 @@ extension Interop {
                      "source":"960 x 544 moving typography in a stationary 3840 x 2160 desktop"])
             }
         }
-        var pairedStats=[[String:Any]](),multiPaneStats=[[String:Any]]()
+        var pairedStats=[[String:Any]](),multiPaneStats=[[String:Any]](),startupStats=[[String:Any]]()
         do {
             let clear=try [8,16,24,32].map(panel)
             let marked=try [8,16,24,32].map(panel)
@@ -429,55 +429,71 @@ extension Interop {
                     }
                     CVPixelBufferUnlockBaseAddress(m,[])
                 }
-                for kind in ["avc","both"] where paneStats.contains(where:{$0["mode"] as? String==kind}) {
-                    let p=MacDesktop();p.video?.enable()
-                    guard p.video?.negotiate(VideoChannel.clipRequest)==true,
-                          p.video?.negotiate(VideoChannel.option(kind)!)==true,
-                          try p.nextFrame(surface,now:1000) != nil else {throw WireFailure.transport}
-                    var bytes=0,frames=0,marks=0,keys=0
-                    let expected=Set([3344,80,304].prefix(count))
-                    for j in 0...72 {
-                        let source=(j/12)%2==1 ? marked:clear
-                        let t=UInt32(3000+17*j)
-                        guard var packet=try p.nextFrame(source[j%4],now:t) else {throw WireFailure.transport}
-                        if j==0 {continue}
-                        var seen=Set<Int>()
-                        let extra=j%12==0 ? count:0
-                        for slot in 0...extra {
-                            if slot>0 {
-                                guard let more=try p.spareFrame(now:t+UInt32(slot*3)) else {throw WireFailure.transport}
-                                packet=more
-                            }
-                            guard valid(packet) else {throw WireFailure.transport}
-                            bytes+=packet.count
-                            let x=Int(word(packet,8))
-                            if packet[16]==2 {
-                                guard expected.contains(x),seen.insert(x).inserted,
-                                      word(packet,12)==32,word(packet,14)==32 else {throw WireFailure.transport}
-                                marks+=1
-                                if count==3 && j<=24 {
-                                    try packet.write(to:dir.appendingPathComponent("multi-\(kind)-\(j/12)-\(x).rrd"))
+                for onStart in [false,true] {
+                    for kind in ["avc","both"] where paneStats.contains(where:{$0["mode"] as? String==kind}) {
+                        let p=MacDesktop();p.video?.enable()
+                        guard p.video?.negotiate(VideoChannel.clipRequest)==true,
+                              p.video?.negotiate(VideoChannel.option(kind)!)==true,
+                              try p.nextFrame(surface,now:1000) != nil else {throw WireFailure.transport}
+                        var bytes=0,frames=0,marks=0,keys=0,first=0
+                        let expected=Set([3344,80,304].prefix(count))
+                        for j in 0...72 {
+                            let show=onStart ? j==0:(j/12)%2==1
+                            let source=show ? marked:clear
+                            let t=UInt32(3000+17*j)
+                            guard var packet=try p.nextFrame(source[j%4],now:t) else {throw WireFailure.transport}
+                            if j==0 && !onStart {continue}
+                            var seen=Set<Int>()
+                            let changed=onStart ? j<2:j%12==0
+                            let extra=changed ? count:0
+                            for slot in 0...extra {
+                                if slot>0 {
+                                    guard let more=try p.spareFrame(now:t+UInt32(slot*3)) else {throw WireFailure.transport}
+                                    packet=more
                                 }
-                            } else {
-                                guard packet[16]>=3,packet[17]&2 != 0,x==1280,word(packet,10)==256,
-                                      word(packet,12)==960,word(packet,14)==544 else {throw WireFailure.transport}
-                                frames+=1
-                                if packet[17]&1 != 0 {keys+=1}
+                                guard valid(packet) else {throw WireFailure.transport}
+                                bytes+=packet.count
+                                let x=Int(word(packet,8))
+                                if onStart && j==0 && slot==0 {
+                                    guard packet[16]==1,x==1280,word(packet,10)==256,
+                                          word(packet,12)==960,word(packet,14)==544 else {throw WireFailure.transport}
+                                    first=packet.count
+                                    if count==3 {try packet.write(to:dir.appendingPathComponent("start-\(kind).rrd"))}
+                                } else if packet[16]==2 {
+                                    guard expected.contains(x),seen.insert(x).inserted,
+                                          word(packet,12)==32,word(packet,14)==32 else {throw WireFailure.transport}
+                                    marks+=1
+                                    if !onStart && count==3 && j<=24 {
+                                        try packet.write(to:dir.appendingPathComponent("multi-\(kind)-\(j/12)-\(x).rrd"))
+                                    }
+                                } else {
+                                    guard packet[16]>=3,packet[17]&2 != 0,x==1280,word(packet,10)==256,
+                                          word(packet,12)==960,word(packet,14)==544 else {throw WireFailure.transport}
+                                    frames+=1
+                                    if packet[17]&1 != 0 {keys+=1}
+                                }
                             }
+                            guard seen.count==extra,try p.spareFrame(now:t+12)==nil else {throw WireFailure.transport}
                         }
-                        guard seen.count==extra,try p.spareFrame(now:t+12)==nil else {throw WireFailure.transport}
+                        guard let stop=try p.nextFrame(nil,now:4650) else {throw WireFailure.transport}
+                        check(frames==72 && marks==(onStart ? 2:6)*count && (1...4).contains(keys) && valid(stop) &&
+                              stop[16]==1 && word(stop,12)==960 && word(stop,14)==544,
+                              "4K keeps 960 x 544 with \(count) markers at "+(onStart ? "startup ":"playback ")+kind)
+                        var row:[String:Any]=["mode":kind,"frames":frames,"marks":marks,"locations":count,
+                            "encodedPixels":frames*960*544,"bytes":bytes,"keys":keys,"refreshBytes":stop.count]
+                        if onStart {
+                            row["firstJPEGBytes"]=first
+                            row["source"]="Synthetic 4K, 18 x 20 marks on first picture only, 3 ms per additional send credit"
+                            startupStats.append(row)
+                        } else {
+                            row["source"]="Synthetic 4K, 18 x 20 marks every 12 frames, 3 ms per additional send credit"
+                            multiPaneStats.append(row)
+                        }
                     }
-                    guard let stop=try p.nextFrame(nil,now:4650) else {throw WireFailure.transport}
-                    check(frames==72 && marks==6*count && (1...4).contains(keys) && valid(stop) &&
-                          stop[16]==1 && word(stop,12)==960 && word(stop,14)==544,
-                          "4K preserves a 960 x 544 movie with \(count) distant markers "+kind)
-                    multiPaneStats.append(["mode":kind,"frames":frames,"marks":marks,"locations":count,
-                        "encodedPixels":frames*960*544,"bytes":bytes,"keys":keys,"refreshBytes":stop.count,
-                        "source":"Synthetic 4K, 18 x 20 marks every 12 frames, 3 ms per additional send credit"])
                 }
             }
         }
-        let stats:[String:Any]=["multipleBesideVideo":multiPaneStats,"paired":pairedStats,"pane":paneStats,"multiple":multiStats,"active":activeStats,"sparse":sparseStats,"mixed":mixedStats,"motion":videoResults,"baselineRGBError":before,"nativeRGBError":firstError,"settledRGBError":after,
+        let stats:[String:Any]=["multipleBesideVideo":multiPaneStats,"marksAtStartup":startupStats,"paired":pairedStats,"pane":paneStats,"multiple":multiStats,"active":activeStats,"sparse":sparseStats,"mixed":mixedStats,"motion":videoResults,"baselineRGBError":before,"nativeRGBError":firstError,"settledRGBError":after,
             "baselineBytes":old.count,"firstNativeBytes":full.count,"losslessRefreshBytes":polishBytes,
             "pointerBytes":patch.count,"refinedRows":rows,"width":cw,"height":ch,"samplePixels":Int(sample.width*sample.height)]
         try JSONSerialization.data(withJSONObject:stats,options:[.prettyPrinted,.sortedKeys])

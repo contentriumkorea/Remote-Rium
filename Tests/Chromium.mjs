@@ -217,6 +217,11 @@ async function quality(){
         check(await picture(rrd('pane-'+mode+'-'+key)) && last!==await js(inner) && outside===await js(scan) &&
           await js('document.getElementById("screen").width===3840'),'Clipped video preserves adjacent 4K text '+mode+' '+key)
       }
+      const priorStill=await js(inner);
+      check(await picture(rrd('pane-'+mode+'-0'))&&priorStill!==await js(inner)&&outside===await js(scan),
+        'Distinct movie frame before testing the first still '+mode);
+      check(await picture(rrd('start-'+mode))&&priorStill===await js(inner)&&outside===await js(scan),
+        'First movie still preserves desktop text despite three initial marks '+mode);
       const illuminated=`(()=>{const p=document.getElementById("screen").getContext("2d").getImageData(3360,1650,1,1).data;
         return Math.abs(p[0]-162)<4&&Math.abs(p[1]-222)<4&&Math.abs(p[2]-121)<4})()`;
       check(await picture(rrd('pane-'+mode+'-0'))&&!await js(illuminated),'New cropped burst '+mode);

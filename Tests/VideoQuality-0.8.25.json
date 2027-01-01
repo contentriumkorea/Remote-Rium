@@ -16,6 +16,56 @@
   "firstNativeBytes": 2746987,
   "height": 2160,
   "losslessRefreshBytes": 583048,
+  "marksAtStartup": [
+    {
+      "bytes": 421204,
+      "encodedPixels": 37601280,
+      "firstJPEGBytes": 193709,
+      "frames": 72,
+      "keys": 1,
+      "locations": 2,
+      "marks": 4,
+      "mode": "avc",
+      "refreshBytes": 193709,
+      "source": "Synthetic 4K, 18 x 20 marks on first picture only, 3 ms per additional send credit"
+    },
+    {
+      "bytes": 377081,
+      "encodedPixels": 37601280,
+      "firstJPEGBytes": 193709,
+      "frames": 72,
+      "keys": 1,
+      "locations": 2,
+      "marks": 4,
+      "mode": "both",
+      "refreshBytes": 193709,
+      "source": "Synthetic 4K, 18 x 20 marks on first picture only, 3 ms per additional send credit"
+    },
+    {
+      "bytes": 421810,
+      "encodedPixels": 37601280,
+      "firstJPEGBytes": 193709,
+      "frames": 72,
+      "keys": 1,
+      "locations": 3,
+      "marks": 6,
+      "mode": "avc",
+      "refreshBytes": 193709,
+      "source": "Synthetic 4K, 18 x 20 marks on first picture only, 3 ms per additional send credit"
+    },
+    {
+      "bytes": 377687,
+      "encodedPixels": 37601280,
+      "firstJPEGBytes": 193709,
+      "frames": 72,
+      "keys": 1,
+      "locations": 3,
+      "marks": 6,
+      "mode": "both",
+      "refreshBytes": 193709,
+      "source": "Synthetic 4K, 18 x 20 marks on first picture only, 3 ms per additional send credit"
+    }
+  ],
   "mixed": {
     "finalRGBError": 0,
     "initialRGBError": 2.30445556640625,
@@ -34,7 +84,7 @@
       "firstBytes": 696452,
       "frames": 32,
       "mode": "avc",
-      "seconds": 1.0552555000176653,
+      "seconds": 0.9621895833406597,
       "source": "synthetic 4K typography translated 8 pixels per step"
     },
     {
@@ -44,7 +94,7 @@
       "firstBytes": 771516,
       "frames": 32,
       "mode": "both",
-      "seconds": 0.5630292499554344,
+      "seconds": 0.56844379164977,
       "source": "synthetic 4K typography translated 8 pixels per step"
     }
   ],
