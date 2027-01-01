@@ -6,9 +6,9 @@
 <key>CFBundleDisplayName</key><string>Remote Rium</string>
 <key>CFBundleName</key><string>Remote Rium</string>
 <key>CFBundleExecutable</key><string>RemoteRium</string>
-<key>CFBundleVersion</key><string>35</string>
+<key>CFBundleVersion</key><string>36</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
-<key>CFBundleShortVersionString</key><string>0.8.22</string>
+<key>CFBundleShortVersionString</key><string>0.8.23</string>
 <key>CFBundleDevelopmentRegion</key><string>ko</string>
 <key>CFBundleLocalizations</key><array><string>ko</string><string>en</string></array>
 <key>CFBundlePackageType</key><string>APPL</string>

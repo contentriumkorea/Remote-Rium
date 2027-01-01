@@ -130,12 +130,12 @@ h1{font-size:clamp(22px,6.6vw,31px);line-height:1.26;letter-spacing:-.04em;margi
 </section>
 <section id="remote" hidden>
  <div id="topbar"><span id="label">##DEVICE##</span><button id="pointMode" aria-pressed="true" aria-label="커서 모드와 직접 터치 전환">커서 모드</button><button id="leave">연결 종료</button></div>
- <div id="stage" tabindex="0" aria-label="원격 컴퓨터 화면" aria-description="외부 키보드의 방향키, 편집 키, Enter를 보냅니다. Tab으로 도구로 이동합니다."><canvas id="screen" width="1" height="1"></canvas><svg id="pointer" hidden viewBox="0 0 20 24" aria-hidden="true"><path fill="white" stroke="#15171a" stroke-width="1.35" d="M1 1 17 13 10 14 14 21 10 23 6 15 1 20Z"/></svg><div id="hint" hidden role="status"></div><div id="composeInfo" role="status" hidden></div></div>
+ <div id="stage" tabindex="0" aria-label="원격 컴퓨터 화면" aria-description="글자를 누르면 초안을 엽니다. 초안이 없을 때 방향키, 편집 키, Enter를 원격에 보냅니다. Tab으로 도구로 이동합니다."><canvas id="screen" width="1" height="1"></canvas><svg id="pointer" hidden viewBox="0 0 20 24" aria-hidden="true"><path fill="white" stroke="#15171a" stroke-width="1.35" d="M1 1 17 13 10 14 14 21 10 23 6 15 1 20Z"/></svg><div id="hint" hidden role="status"></div><div id="composeInfo" role="status" hidden></div></div>
  <div id="keys" hidden>
-  <button data-key="Escape">Esc</button><button data-key="Tab">Tab</button><button data-key="ArrowLeft" aria-label="왼쪽">←</button><button data-key="ArrowUp" aria-label="위">↑</button><button data-key="ArrowDown" aria-label="아래">↓</button><button data-key="ArrowRight" aria-label="오른쪽">→</button><button data-key="Backspace" aria-label="지우기">⌫</button>
+  <button data-key="Escape" aria-label="원격 컴퓨터에 Esc 보내기">Esc</button><button data-key="Tab">Tab</button><button data-key="ArrowLeft" aria-label="왼쪽">←</button><button data-key="ArrowUp" aria-label="위">↑</button><button data-key="ArrowDown" aria-label="아래">↓</button><button data-key="ArrowRight" aria-label="오른쪽">→</button><button data-key="Backspace" aria-label="지우기">⌫</button>
  </div>
  <div id="composer" hidden>
-  <input id="text" type="text" inputmode="text" enterkeyhint="send" placeholder="보낼 글자 입력" aria-label="원격 컴퓨터로 보낼 글자" aria-describedby="composeInfo" autocomplete="off" autocorrect="off" spellcheck="false" autocapitalize="off">
+  <input id="text" type="text" inputmode="text" enterkeyhint="send" placeholder="보낼 글자 입력" aria-label="원격 컴퓨터로 보낼 글자" aria-description="Enter로 글자를 보냅니다. 창 모드에서 Esc로 초안을 닫고 원격 화면으로 돌아갑니다." aria-describedby="composeInfo" autocomplete="off" autocorrect="off" spellcheck="false" autocapitalize="off">
   <button id="commit" class="primary" disabled>보내기</button><button data-key="Enter">Enter</button>
  </div>
  <div id="tools">
@@ -636,6 +636,12 @@ function showKeys(open){
   if(open)textField.focus({preventScroll:true});else textField.blur();
   draftStatus();layout()
 }
+// Only a deliberate close returns control to the screen. Plain showKeys(false)
+// also runs during teardown and must never move focus into a closed session.
+function closeKeys(){
+  showKeys(false);
+  focusStage()
+}
 function draftStatus(note=''){
   const el=$('composeInfo'),value=textField.value;
   const saved=$('composer').hidden&&value.length>0;
@@ -759,6 +765,16 @@ textField.onkeydown=e=>{
   if(!e.repeat)resumeKey='';
   const blocked=editBlocked(e);
   if(blocked)keepEditsLocal();
+  if(e.key==='Escape'){
+    // Never turn local dismissal, IME cancellation or a browser fullscreen
+    // exit into an Escape on the host. Leave the onscreen Esc key explicit.
+    if(e.isTrusted&&!blocked&&!e.defaultPrevented&&!e.repeat&&!immersive&&
+       !document.fullscreenElement&&!document.webkitFullscreenElement&&
+       document.activeElement===textField&&!$('composer').hidden&&active&&ready&&!document.hidden){
+      e.preventDefault();closeKeys()
+    }
+    return
+  }
   if(editKeys.has(e.key))return forwardEdit(e,textField,blocked);
   if(e.key==='Enter'&&!imeBusy(e)){
     e.preventDefault();
@@ -773,7 +789,7 @@ textField.onbeforeinput=e=>{
 };
 $('commit').onpointerdown=e=>e.preventDefault();
 $('commit').onclick=commit;
-$('keyboard').onclick=()=>showKeys($('composer').hidden);
+$('keyboard').onclick=()=>$('composer').hidden?showKeys(true):closeKeys();
 $('right').onclick=()=>{
   if(devicePointer||touches.size)return;
   stopGlide();previousClick=null;

@@ -198,6 +198,26 @@ enum PhoneWebKit {
             }
             ""","composition starts in the field and a supplementary character stays intact")
         try await verify("""
+            {
+            $('keyboard').click();$('text').value='글자';$('text').setSelectionRange(1,1);
+            $('keyboard').focus();$('keyboard').click();
+            const closed=$('composer').hidden&&document.activeElement===stage&&$('keyboardLabel').textContent==='초안';
+            const continued=stageStroke('X')&&document.activeElement===$('text')&&$('text').value==='글X자';
+            $('text').value='';$('keyboard').click();
+            closed&&continued&&document.activeElement===stage&&!$('keyboard').classList.contains('hasDraft')
+            }
+            ""","keyboard close restores focused screen and caret for a subsequent hardware key")
+        try await verify("""
+            {
+            $('keyboard').click();
+            $('text').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape'}));
+            const kept=document.activeElement===$('text')&&!$('composer').hidden;
+            $('keyboard').focus();showKeys(false);
+            const stayed=document.activeElement===$('keyboard');
+            focusStage();kept&&stayed&&document.activeElement===stage
+            }
+            ""","scripted Escape and noninteractive hide do not choose the remote target")
+        try await verify("""
             tap({x:.5,y:.5},0); $("right").click();
             events({kind:'wheel',x:.5,y:.5,dx:0,dy:10});
             $("keyboard").click(); $("text").value='안녕 Remote Rium'; $("text").dispatchEvent(new Event('input')); $("commit").click();

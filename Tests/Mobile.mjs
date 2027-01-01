@@ -125,6 +125,11 @@ async function mobile(label,exe,args){
     check(await js('ops.at(-1).clicks===2'),label+' double tap preserves click count');
     await clear();
     check(await js('document.activeElement===stage && $("composer").hidden'),label+' valid tap moves focus from controls to the screen');
+    // Close from a real touch, without a synthetic stage.focus() or an extra
+    // click on the remote desktop. The first key below should work immediately.
+    await click('#keyboard');await waitFor('document.activeElement===$("text")');
+    await click('#keyboard');await waitFor('$("composer").hidden');
+    check(await js('document.activeElement===stage&&!ops.length'),label+' closing empty keyboard restores screen focus without a click');
     const stageKeys=['Backspace','Delete','ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End','PageUp','PageDown','Enter','NumpadEnter'];
     const stageVks=[8,46,37,39,38,40,36,35,33,34,13,13];
     const stroke=(code,action='down',modifiers=0)=>send('Input.dispatchKeyEvent',{
@@ -157,7 +162,8 @@ async function mobile(label,exe,args){
     await send('Input.insertText',{text:'한글'});
     check(await js('!$("composer").hidden&&document.activeElement===$("text")&&$("text").value==="a한글"&&!ops.length'),
       label+' first hardware letter and subsequent Hangul stay together locally');
-    await hideDraft();
+    await click('#keyboard');await waitFor('$("composer").hidden');
+    check(await js('document.activeElement===stage&&!ops.length'),label+' closing a real draft returns to the screen and sends nothing');
     check(await js('$("keyboard").classList.contains("hasDraft")&&$("keyboardLabel").textContent==="초안"&&$("keyboard").getAttribute("aria-label").includes("초안")&&$("composeInfo").hidden'),
       label+' closed composer shows draft status without its contents');
     await stroke('Backspace');await stroke('Backspace','repeat');await stroke('Backspace','up');
@@ -166,7 +172,39 @@ async function mobile(label,exe,args){
     await hideDraft();await stroke('Enter');await stroke('Enter','repeat');await stroke('Enter','up');
     check(await js('!ops.length&&$("text").value==="a한글"&&document.activeElement===$("text")'),
       label+' holding Enter to resume never sends the local draft');
-    await js('$("text").setSelectionRange(1,1);true');await hideDraft();
+    const escape=async(modifiers=0,autoRepeat=false)=>{
+      await send('Input.dispatchKeyEvent',{type:'rawKeyDown',code:'Escape',key:'Escape',windowsVirtualKeyCode:27,modifiers,autoRepeat});
+      await send('Input.dispatchKeyEvent',{type:'keyUp',code:'Escape',key:'Escape',windowsVirtualKeyCode:27,modifiers})
+    };
+    await js('$("text").setSelectionRange(1,1);$("text").dispatchEvent(new KeyboardEvent("keydown",{key:"Escape"}));true');
+    await escape(8);await escape(0,true);
+    check(await js('document.activeElement===$("text")&&!$("composer").hidden&&!ops.length'),
+      label+' Shift, repeats and scripted Esc do not close the field');
+    await js('immersive=true');await escape();await js('immersive=false');
+    check(await js('document.activeElement===$("text")&&!$("composer").hidden&&!ops.length'),
+      label+' browser fullscreen exit takes priority over dismissing the field');
+    await js('$("text").dispatchEvent(new CompositionEvent("compositionstart"));true');
+    await escape();
+    const imeOpen=await js('composing&&document.activeElement===$("text")&&!$("composer").hidden');
+    await js('$("text").dispatchEvent(new CompositionEvent("compositionend"));true');
+    await escape();
+    check(imeOpen&&await js('!$("composer").hidden&&!ops.length'),label+' IME cancellation and just-ended composition stay in the field');
+    await hold(90);await escape();
+    check(await js('document.activeElement===stage&&$("composer").hidden&&$("keyboardLabel").textContent==="초안"&&!ops.length'),
+      label+' hardware Esc dismisses a draft locally without a remote Escape');
+    await letter('KeyX','x',88);await click('#keyboard');await waitFor('$("composer").hidden');
+    await letter('KeyY','y',89);
+    check(await js('$("text").value==="axy한글"&&$("text").selectionStart===3&&!ops.length'),
+      label+' typing after Escape and touch resumes at the exact caret without a second screen tap');
+    await js('$("text").setRangeText("",1,3,"start");$("keyboard").focus();true');
+    // Buttons activate on the printable Return event in Chromium. A raw
+    // keydown alone never exercises the button's built-in activation.
+    for(const autoRepeat of [false,true]){
+      await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13,text:'\r',autoRepeat})
+    }
+    await stroke('Enter','up');
+    check(await js('document.activeElement===stage&&$("composer").hidden&&!editOwners.size&&!ops.length'),
+      label+' Enter on the keyboard button closes once without leaking a held Return to the host');
     await letter('KeyB','B',66,8);
     check(await js('$("text").value==="aB한글"&&$("text").selectionStart===2&&!ops.length'),
       label+' Shift letter inserts once at the previous caret');
