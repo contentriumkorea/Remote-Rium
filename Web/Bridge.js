@@ -268,6 +268,7 @@
   }
   function route(f,out) {
     const name=f.code,press=f.kind==='keydown',up=f.kind==='keyup';
+    if(name==='CapsLock' && ((press && (f.repeat||physical.has(name))) || (up&&!physical.has(name))))return;
     if(delayed && up && name===delayed.code && (name==='AltRight'||name==='F18')) {
       clearTimeout(tapTimer);delayed=null;
       physical.delete(name);language(out);return

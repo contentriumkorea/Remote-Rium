@@ -683,11 +683,16 @@ final class Harness {
         expect(c.viewScale == 0 && restoredFit as? Bool == true && !c.input.active,
                "Fit removes zoom without starting remote control")
         let firstLock = wireEvents.count
-        expect(key(57,.flagsChanged,[.capsLock]) && key(57,.flagsChanged,[]), "First ordinary Caps Lock edge captured")
+        expect(key(57,.flagsChanged,[.capsLock]) && key(57,.flagsChanged,[.capsLock]) &&
+               key(57,.flagsChanged,[]) && key(57,.flagsChanged,[]), "First ordinary Caps Lock edge captured")
         try await wait()
         expect(sequence(Array(wireEvents.dropFirst(firstLock))) ==
                ["begin","keydown CapsLock","keyup CapsLock","keydown CapsLock","keyup CapsLock"],
                "Initial ordinary Caps Lock changes are complete")
+        let lockFrames=Array(wireEvents.dropFirst(firstLock))
+        expect(lockFrames.first?["caps"] as? Bool == false &&
+               lockFrames.compactMap{$0["mods"] as? Int} == [16,16,0,0],
+               "Duplicate AppKit lock flags keep one press per transition, including the first input")
         c.detach()
         try await wait()
         let basicStart = wireEvents.count

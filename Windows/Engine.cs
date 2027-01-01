@@ -292,12 +292,19 @@ internal sealed class Input
     }
     private object Key(string kind, uint id, bool repeat = false) => new { kind, code = Core.Codes[id], mods = Mods, repeat };
     private object Button(string kind, uint id, int clicks = 1) => new { kind, button = id - Core.Mouse, buttons = Buttons, mods = Mods, x, y, clicks };
+    // The ordinary viewer starts a session on the first input. The OS may
+    // already reflect the *new* lock by then. Begin with the preceding value.
+    internal static bool InitialCaps(JsonElement e, bool current) =>
+        e.Text("kind") == "keydown" && e.Text("code") == "CapsLock" && !e.Flag("repeat")
+            ? !(e.Item("caps").ValueKind is JsonValueKind.True or JsonValueKind.False ? e.Flag("caps") : current)
+            : current;
     internal object? ApplyKey(KeyEdge key)
     {
         if (!Active || key.Exit || !Core.Ids.TryGetValue(key.Code, out uint id)) return null;
-        if (id == 57) Core.rr_caps(state, key.Caps ? 1u : 0u);
         uint edge = Core.rr_event(state, id, (key.Down ? Core.Down : 0) | (key.Repeat ? Core.Repeat : 0), 0);
-        return edge == 0 ? null : Key(key.Down ? "keydown" : "keyup", id, (edge & Core.Repeat) != 0);
+        if (edge == 0) return null;
+        if (id == 57 && key.Down) Core.rr_caps(state, key.Caps ? 1u : 0u);
+        return Key(key.Down ? "keydown" : "keyup", id, (edge & Core.Repeat) != 0);
     }
     internal object? Apply(JsonElement e, bool extra, bool locked)
     {

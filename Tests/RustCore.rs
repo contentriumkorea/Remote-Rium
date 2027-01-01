@@ -191,7 +191,8 @@ fn code_names_and_all_key_lifetimes() {
             assert_eq!(rr_event(s, i, DOWN | REPEAT, 0), 0);
             assert_eq!(rr_event(s, i, DOWN, 0), SENT | DOWN);
             assert_eq!(rr_event(s, i, DOWN, 0), 0);
-            assert_eq!(rr_event(s, i, DOWN | REPEAT, 0), SENT | DOWN | REPEAT);
+            let repeated=if name=="CapsLock" {0} else {SENT|DOWN|REPEAT};
+            assert_eq!(rr_event(s,i,DOWN|REPEAT,0),repeated);
             assert_eq!(rr_held(s, i), 1);
             assert_eq!(rr_event(s, i, 0, 0), SENT);
             assert_eq!(rr_event(s, i, 0, 0), 0);
@@ -220,6 +221,32 @@ fn code_names_and_all_key_lifetimes() {
     }
     for i in 1..=24 {
         assert!(names.contains(format!("F{i}").as_str()))
+    }
+}
+
+#[test]
+fn lock_repeats_cannot_resurrect_a_key_after_release_or_disconnect() {
+    let mut raw=state();
+    let s=raw.as_mut_ptr();
+    unsafe {
+        for initial in [0,1] {
+            rr_begin(s,initial);
+            assert_eq!(rr_event(s,57,DOWN|REPEAT,0),0);
+            assert_eq!(rr_event(s,57,DOWN,0),SENT|DOWN);
+            assert_eq!(rr_caps(s,1-initial),1);
+            assert_eq!(rr_event(s,57,DOWN,5),0);
+            for _ in 0..48 {
+                assert_eq!(rr_event(s,57,DOWN|REPEAT,0)|rr_event(s,57,DOWN|REPEAT,5),0);
+            }
+            assert_eq!(rr_mods(s),(1-initial)<<4);
+            assert_eq!(rr_event(s,57,0,0),0);
+            assert_eq!(rr_event(s,0,DOWN,0),SENT|DOWN);
+            assert_eq!(rr_event(s,0,DOWN|REPEAT,0),SENT|DOWN|REPEAT);
+            assert_eq!(rr_release(s),0);
+            assert_eq!(rr_release(s),57);
+            assert_eq!(rr_release(s),NONE);
+            assert_eq!(rr_held(s,57)|rr_mods(s)|rr_event(s,57,0,5),0);
+        }
     }
 }
 

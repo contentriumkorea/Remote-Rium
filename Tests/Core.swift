@@ -198,6 +198,20 @@ struct Verify {
         check(
             input.key("KeyK", down: true).isEmpty && input.button(1, down: true).isEmpty,
             "Inactive input blocked")
+        for initial in [false,true] {
+            input.begin(capsLock:initial)
+            let newMask=initial ? 0:16
+            check(input.receiveLock(down:true,repeated:true).isEmpty && input.receiveLock(down:false,repeated:false).isEmpty &&
+                  input.mods==16-newMask,"Late Caps Lock events are ignored from either initial state")
+            let edge=input.receiveLock(down:true,repeated:false)
+            check(edge.count==1 && edge[0]["mods"] as? Int==newMask && input.held(57) &&
+                  input.receiveLock(down:true,repeated:true).isEmpty && input.receiveLock(down:true,repeated:false).isEmpty &&
+                  input.mods==newMask,"Remote Caps Lock holds one logical key across duplicates")
+            check(input.receiveLock(down:false,repeated:false).count==1 && input.mods==newMask && !input.held(57) &&
+                  input.receiveLock(down:true,repeated:false).count==1 && input.mods==16-newMask &&
+                  input.end().compactMap{$0["kind"] as? String}==["keyup","end"] && !input.held(57),
+                  "Second press reverses the lock and detach closes it exactly once")
+        }
         input.begin(capsLock: false)
         for k in ["ShiftLeft", "AltRight", "ControlRight", "MetaLeft", "Fn", "KeyF"] {
             _ = input.key(k, down: true)

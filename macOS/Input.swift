@@ -75,6 +75,16 @@ struct InputState {
         guard rr_caps(&buffer, value ? 1 : 0) == 1 else { return [] }
         return key("CapsLock", down: true) + key("CapsLock", down: false)
     }
+    // A remote Windows keyboard can hold Caps Lock down for many packets.
+    // Keep that press in the same ledger as ordinary keys until up or detach.
+    // Local AppKit flagsChanged, in contrast, still uses lock(_:) above.
+    mutating func receiveLock(down: Bool, repeated: Bool) -> [Frame] {
+        if down && !repeated && !held(57) {
+            let next: UInt32 = mods & 16 == 0 ? 1 : 0
+            _ = rr_caps(&buffer, next)
+        }
+        return key("CapsLock", down: down, repeated: down && repeated)
+    }
     func point(_ kind: String) -> Frame {
         ["kind": kind, "x": x, "y": y, "mods": mods, "buttons": mask]
     }

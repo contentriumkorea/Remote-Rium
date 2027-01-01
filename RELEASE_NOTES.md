@@ -1,12 +1,12 @@
-## Remote Rium 0.8.18
+## Remote Rium 0.8.19
 
-작은 창에서 영상을 재생할 때 떨어진 곳에서 커서나 알림이 바뀌어도, 읽고 있던 문서가 다시 흐려지는 일을 줄였습니다.
+Caps Lock을 길게 누르거나 첫 입력으로 사용했을 때 다음 글자의 대소문자가 잘못 바뀌는 문제를 고쳤습니다.
 
 ### 달라진 점
 
-- 같은 곳에서 움직이는 영상과 떨어진 작은 표시는 각각 갱신합니다. 창을 크게 옮기거나 알림과 영상이 겹치면 달라진 범위를 함께 보냅니다.
-- 전송이 밀리면 영상과 작은 표시를 번갈아 보내고, 기다리던 위치에는 가장 최근 내용을 표시합니다.
-- 화면을 보내는 컴퓨터는 0.8.18로 업데이트하세요. 받는 앱은 0.8.17부터 지원하며, 휴대폰에서는 기존 주소를 다시 열면 됩니다.
+- 길게 누른 동안 들어오는 반복 신호를 건너뛰고, 키를 놓은 뒤 다시 누를 때만 잠금 상태를 바꿉니다.
+- Windows에서 첫 입력이 Caps Lock이어도 누르기 전 상태를 기준으로 원격 입력을 시작합니다.
+- 한영 전환에 Caps Lock을 사용하도록 설정한 경우에는 한 번만 전환합니다. 일반 글자 키를 길게 누르면 계속 입력됩니다.
 
 ### 연결과 입력
 
@@ -17,16 +17,16 @@
 
 ### 설치하기
 
-- **[Mac용 DMG](https://github.com/contentriumkorea/Remote-Rium/releases/download/v0.8.18/RemoteRium-macOS.dmg)** · macOS 13 이상, Apple Silicon과 Intel. 앱을 오른쪽 응용 프로그램 폴더로 드래그한 후 설치한 앱을 여세요. 내부 앱에 Apple Developer ID 서명과 공증 티켓이 포함됩니다.
-- **[Windows용 설치 EXE](https://github.com/contentriumkorea/Remote-Rium/releases/download/v0.8.18/RemoteRium-Windows-x64.exe)** · Windows 11 x64. **설치하고 시작**을 누르세요. 테스트용 자체 서명이라 Windows에서 게시자 경고가 표시될 수 있습니다.
+- **[Mac용 DMG](https://github.com/contentriumkorea/Remote-Rium/releases/download/v0.8.19/RemoteRium-macOS.dmg)** · macOS 13 이상, Apple Silicon과 Intel. 앱을 오른쪽 응용 프로그램 폴더로 드래그한 후 설치한 앱을 여세요. 내부 앱에 Apple Developer ID 서명과 공증 티켓이 포함됩니다.
+- **[Windows용 설치 EXE](https://github.com/contentriumkorea/Remote-Rium/releases/download/v0.8.19/RemoteRium-Windows-x64.exe)** · Windows 11 x64. **설치하고 시작**을 누르세요. 테스트용 자체 서명이라 Windows에서 게시자 경고가 표시될 수 있습니다.
 - 데스크톱은 두 운영체제 모두 설치 후 실행합니다. Mac ZIP은 기존 앱의 자동 업데이트에 사용됩니다. 휴대폰은 기존처럼 Tailscale을 연결하고 호스트의 모바일 링크를 여세요.
 
 이미 설치했다면 메뉴 막대나 작업 표시줄에서 **업데이트 확인…**을 누르세요. 수신과 로그인 시 실행 설정은 유지됩니다. 이전 버전과 연결할 때는 기존 이미지 전송 규격을 사용합니다.
 
 ### 검증 범위
 
-Mac에서 합성 4K 영상과 깜빡이는 표시를 H.264와 HEVC로 각각 전송했습니다. WebKit과 Chromium에서 작은 PNG가 그려진 뒤에도 영상 재생이 이어지는지 확인했습니다. Rust와 .NET으로 전송이 밀린 경우와 화면 크기가 바뀐 경우를 검사했습니다. 별도 실물 Windows PC, 휴대폰과 다른 Mac 사이의 원격 입력은 확인이 필요합니다.
+합성 키 입력으로 Caps Lock의 첫 누름, 길게 누름, 두 번째 누름, 한영 옵션, 보조키와 문자 반복, 연결 해제 시 입력 정리를 검사했습니다. 이 검사는 실제 키보드의 표시등이나 운영체제의 대소문자 설정을 바꾸지 않습니다. 별도 실물 Windows PC, 휴대폰과 다른 Mac 사이의 원격 입력은 확인이 필요합니다.
 
 **수신 범위** · Tailscale을 통해 이 컴퓨터의 TCP 47831 또는 선택한 HTTPS의 TCP 443에 접근할 수 있는 다른 계정과 공유 기기도 별도 승인 없이 제어할 수 있습니다. 신뢰하는 기기에만 접근을 허용하세요.
 
-[설치 및 입력 안내](https://github.com/contentriumkorea/Remote-Rium/blob/v0.8.18/GUIDE.md) · [검증 범위와 실기 제한](https://github.com/contentriumkorea/Remote-Rium/blob/v0.8.18/BUILD.md) · [SHA-256](https://github.com/contentriumkorea/Remote-Rium/releases/download/v0.8.18/SHA256SUMS.txt)
+[설치 및 입력 안내](https://github.com/contentriumkorea/Remote-Rium/blob/v0.8.19/GUIDE.md) · [검증 범위와 실기 제한](https://github.com/contentriumkorea/Remote-Rium/blob/v0.8.19/BUILD.md) · [SHA-256](https://github.com/contentriumkorea/Remote-Rium/releases/download/v0.8.19/SHA256SUMS.txt)

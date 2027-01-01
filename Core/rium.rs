@@ -592,7 +592,9 @@ pub unsafe extern "C" fn rr_event(s: *mut u32, id: u32, flags: u32, source: u32)
     let old = a.held[i];
     if flags & DOWN != 0 {
         if old & owner != 0 {
-            return if i < MOUSE && flags & REPEAT != 0 {
+            // Caps Lock changes state on a single physical press. A driver
+            // repeating that make code must not toggle the remote lock again.
+            return if i < MOUSE && id != 57 && flags & REPEAT != 0 {
                 SENT | DOWN | REPEAT
             } else {
                 0

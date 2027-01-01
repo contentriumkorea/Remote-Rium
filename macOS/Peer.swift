@@ -57,8 +57,8 @@ final class InputReceiver {
                     if kind == "keydown", f["repeat"] as? Bool != true { emit(["kind": "language"]) }
                     continue
                 }
-                if code == "CapsLock" && kind == "keydown" && !input.held(57) {
-                    for edge in input.lock((input.mods & 16) == 0) { emit(edge) }
+                if code == "CapsLock" {
+                    input.receiveLock(down: kind == "keydown", repeated: f["repeat"] as? Bool == true).forEach(emit)
                 } else {
                     // Carbon calls key 0x72 Help and key 0x47 KeypadClear. A PC can
                     // report each under two names. Keep both owners until the last release.

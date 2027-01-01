@@ -96,6 +96,36 @@ Assert(Core.rr_capture_size(3840,2160) == (2560u << 16 | 1440u) &&
        Core.rr_capture_size(1280,720) == (1280u << 16 | 720u), "Legacy viewer retains the QHD bound without upscaling");
 Assert(Core.rr_detail_size(3840,2160) == (3840u<<16|2160u) &&
        Core.rr_detail_size(2880,5120) == (2304u<<16|4096u), "Native 4K and bounded portrait sizes through .NET ABI");
+foreach (var wasLocked in new[]{false,true})
+{
+    var testInput = new Input();
+    uint expectedMods=wasLocked ? 0u : 16u;
+    var initialEvent=JsonSerializer.SerializeToElement(new {kind="keydown", code="CapsLock", caps=!wasLocked});
+    Assert(Input.InitialCaps(initialEvent,!wasLocked)==wasLocked && Input.InitialCaps(initialEvent,wasLocked)==wasLocked &&
+           Input.InitialCaps(JsonSerializer.SerializeToElement(new {kind="mousemove"}),wasLocked)==wasLocked,
+           "First Caps Lock in ordinary mode starts with the previous lock");
+    testInput.Begin(wasLocked,false);
+    var toggleKey = new KeyEdge("CapsLock",true,false,!wasLocked);
+    Assert(testInput.ApplyKey(toggleKey with {Repeat=true})==null && testInput.Mods==16-expectedMods &&
+           testInput.ApplyKey(toggleKey)!=null && testInput.ApplyKey(toggleKey with {Caps=wasLocked})==null &&
+           testInput.ApplyKey(toggleKey with {Repeat=true,Caps=wasLocked})==null && testInput.Mods==expectedMods,
+           "Only the first accepted lock press updates Windows modifiers");
+    Assert(testInput.ApplyKey(toggleKey with { Down=false,Caps=wasLocked })!=null &&
+           testInput.ApplyKey(toggleKey with { Down=false,Caps=wasLocked })==null && testInput.Mods==expectedMods &&
+           testInput.End().Count==1,"A stale Windows release never flips the lock back");
+    var capSink = new System.Collections.Generic.List<NativeInput>();
+    var capHost = new WindowsPointer(capSink.Add,k=>k,0,0,1,1,1,1);
+    var capReceiver = new InputReceiver(capHost.Perform);
+    capReceiver.Accept(JsonSerializer.SerializeToUtf8Bytes(new object[] {
+        new {kind="begin",caps=wasLocked}, new {kind="keydown",code="CapsLock",mods=expectedMods},
+        new {kind="keydown",code="CapsLock",repeat=true},new {kind="keydown",code="CapsLock"},
+        new {kind="keydown",code="KeyA"},new {kind="keydown",code="KeyA",repeat=true}
+    }));
+    capReceiver.Reset();
+    Assert(!capReceiver.Active && capSink.Select(i=>i.Key).SequenceEqual(new ushort[]{20,65,65,65,20}) &&
+        capSink.Select(i=>i.KeyFlags&2).SequenceEqual(new uint[]{0,0,0,2,2}),
+        "Windows host keeps letter repeats and releases a held Caps Lock once on disconnect");
+}
 var channel = new VideoChannel();
 Assert(!channel.Negotiate(VideoChannel.Option("avc")!) && channel.ShowCursor, "No video codec before negotiation");
 channel.Detail=true;

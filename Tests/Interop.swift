@@ -311,6 +311,27 @@ enum Interop {
                   synthetic[3].flags.rawValue & 6 == 4 && synthetic[3].type == .leftMouseDown &&
                   synthetic[6].flags.rawValue & 0x207f == 0 && !synthetic[6].flags.contains(.maskShift),
                 "Release one Shift, retain the other for click, then reset all sides on disconnect")
+            for initial in [false,true] {
+                for repeats in [0,1,2,15] {
+                    synthetic.removeAll()
+                    let lock:Frame = ["kind":"keydown","code":"CapsLock"]
+                    let auto:Frame = ["kind":"keydown","code":"CapsLock","repeat":true]
+                    var frames:[Frame]=[["kind":"begin","caps":initial],auto,["kind":"keydown","code":"ControlRight"],lock,lock]
+                    frames+=Array(repeating:auto,count:repeats)
+                    frames += [["kind":"keyup","code":"CapsLock"],auto,["kind":"keydown","code":"KeyA"],
+                               ["kind":"keydown","code":"KeyA","repeat":true],["kind":"keyup","code":"KeyA"],
+                               ["kind":"keyup","code":"ControlRight"],lock]
+                    try keys.accept(JSONSerialization.data(withJSONObject:frames))
+                    keys.reset()
+                    let letters=synthetic.filter{$0.type == .keyDown}
+                    let locks=synthetic.filter{$0.type == .flagsChanged && $0.getIntegerValueField(.keyboardEventKeycode)==57}
+                    check(letters.count==2 && letters.allSatisfy{$0.flags.contains(.maskControl) &&
+                          $0.flags.contains(.maskAlphaShift) != initial} &&
+                          letters[1].getIntegerValueField(.keyboardEventAutorepeat)==1 &&
+                          locks.map{$0.flags.contains(.maskAlphaShift)}==[!initial,!initial,initial,initial] && !keys.active,
+                          "Mac lock flags, repeated letter, and final release initial=\(initial) repeats=\(repeats)")
+                }
+            }
             for (alias, primary, native) in [("NumpadClear","NumLock",kVK_ANSI_KeypadClear),("Help","Insert",kVK_Help)] {
                 synthetic.removeAll()
                 let both: [Frame] = [

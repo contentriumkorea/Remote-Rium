@@ -634,7 +634,7 @@ try {
       !from(mark).some(e=>e.korean),'Windows Alt click preserves the modifier on both mouse edges');
   await toggle();
   mark=sent.length;
-  await inject([{kind:'begin',languageKeys:15},event('CapsLock'),event('CapsLock',false),
+  await inject([{kind:'begin',languageKeys:15},event('CapsLock'),{...event('CapsLock'),repeat:true},event('CapsLock'),event('CapsLock',false),
     event('ShiftLeft',true,1),event('Space',true,1),{...event('Space',true,1),repeat:true},
     event('Space',false,1),event('ShiftLeft',false)]);
   check(edges(from(mark)).join(' ')==='keydown Lang1 keyup Lang1 keydown ShiftLeft keyup ShiftLeft keydown Lang1 keyup Lang1 keydown ShiftLeft keyup ShiftLeft',
@@ -644,6 +644,12 @@ try {
   await inject([{kind:'begin',languageKeys:0},event('AltRight',true,4),event('AltRight',false),event('F18'),event('F18',false),event('CapsLock'),event('CapsLock',false)]);
   check(edges(from(mark)).join(' ')==='keydown AltRight keyup AltRight keydown F18 keyup F18 keydown CapsLock keyup CapsLock',
       'Disabled remapping leaves Alt, F18 and Caps Lock intact');
+  mark=sent.length;
+  await inject([event('CapsLock',false),{...event('CapsLock'),repeat:true},event('CapsLock'),event('CapsLock'),
+    {...event('CapsLock'),repeat:true},event('KeyA'),{...event('KeyA'),repeat:true},event('KeyA',false),
+    event('CapsLock',false),event('CapsLock',false)]);
+  check(edges(from(mark)).join(' ')==='keydown CapsLock keydown KeyA keydown KeyA keyup KeyA keyup CapsLock'&&
+     from(mark).filter(f=>f.repeat).every(f=>f.code==='KeyA'),'Caps Lock presses coalesce without losing letter repeats');
   await inject([{kind:'end'}]);
   mark=sent.length;
   await inject([{kind:'begin',languageKeys:3},event('AltRight',true,4)]);

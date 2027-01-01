@@ -221,7 +221,7 @@ internal sealed partial class Client
                             e.Text("kind") is not ("mousemove" or "mousedown" or "wheel" or "keydown")) return;
                         ++commandGeneration;
                         locked = false;
-                        Send([input.Begin(Control.IsKeyLocked(Keys.CapsLock), false, LanguageKeys, commandGeneration, basic: true)]);
+                        Send([input.Begin(Input.InitialCaps(e, Control.IsKeyLocked(Keys.CapsLock)), false, LanguageKeys, commandGeneration, basic: true)]);
                         if (!CanCapture) return;
                     }
                     // Mapped native events are consumed before WebView2. Keep the DOM
