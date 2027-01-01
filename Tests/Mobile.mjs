@@ -124,6 +124,38 @@ async function mobile(label,exe,args){
     await touch('touchStart',[20,0]);await touch('touchEnd');
     check(await js('ops.at(-1).clicks===2'),label+' double tap preserves click count');
     await clear();
+    check(await js('document.activeElement===stage && $("composer").hidden'),label+' valid tap moves focus from controls to the screen');
+    const stageKeys=['Backspace','Delete','ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End','PageUp','PageDown','Enter','NumpadEnter'];
+    const stageVks=[8,46,37,39,38,40,36,35,33,34,13,13];
+    const stroke=(code,action='down',modifiers=0)=>send('Input.dispatchKeyEvent',{
+      type:action==='up'?'keyUp':'rawKeyDown',code,key:code==='NumpadEnter'?'Enter':code,
+      windowsVirtualKeyCode:stageVks[stageKeys.indexOf(code)],autoRepeat:action==='repeat',modifiers});
+    for(const code of stageKeys){
+      await stroke(code);
+      if(code.endsWith('Enter')){await stroke(code,'repeat');await stroke(code,'repeat')}
+      await stroke(code,'up')
+    }
+    const wanted=stageKeys.flatMap(c=>{const k=c.endsWith('Enter')?'Enter':c;return ['keydown '+k,'keyup '+k]}).join(',');
+    check(await js('ops.map(f=>f.kind+" "+f.code).join()')===wanted && await js('!editOwners.size&&$("composer").hidden'),
+      label+' focused screen delivers ten edit keys and one action per held return');
+    await clear();
+    await stroke('ArrowDown');await stroke('ArrowDown','repeat');
+    await js('$("fit").focus();stage.focus();true');
+    await stroke('ArrowDown','repeat');await stroke('ArrowDown','up');
+    check(await js('ops.length===4&&ops.every(f=>f.code==="ArrowDown")&&!editOwners.size'),
+      label+' leaving screen focus cancels held repetitions');
+    await clear();
+    await stroke('Enter','down',2);await stroke('Enter','up',2);
+    await stroke('Delete','repeat');await stroke('Delete','up');
+    await js('$("text").value="남은 초안";true');
+    await stroke('Backspace');await stroke('Backspace','up');
+    await js('$("text").value="";stage.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",code:"Enter"}));true');
+    check(await js('!ops.length&&!editOwners.size&&document.activeElement===stage'),
+      label+' no remote shortcuts, orphan edits, draft deletion or scripted Enter');
+    await send('Input.dispatchKeyEvent',{type:'rawKeyDown',code:'Tab',key:'Tab',windowsVirtualKeyCode:9});
+    await send('Input.dispatchKeyEvent',{type:'keyUp',code:'Tab',key:'Tab',windowsVirtualKeyCode:9});
+    check(await js('document.activeElement!==stage&&!ops.length'),label+' Tab can always leave the remote screen');
+    await clear();
     // Real Chromium pointer delivery, including button edges that are reported
     // on pointermove. All events go to the same isolated socket as finger input.
     const mouse=async(type,button,buttons,clickCount=1,x=0,y=0)=>{
@@ -131,6 +163,7 @@ async function mobile(label,exe,args){
     };
     const edges=()=>js('ops.filter(o=>o.kind==="mousedown"||o.kind==="mouseup").map(o=>(o.kind==="mousedown"?"+":"-")+o.button+"x"+o.clicks).join(" ")');
     await mouse('mousePressed','left',1);await mouse('mousePressed','right',3);
+    check(await js('document.activeElement===stage'),label+' mouse click restores keyboard focus to the screen');
     await mouse('mouseMoved','right',3,0,12,2);
     await mouse('mouseReleased','left',2,1,12,2);await mouse('mouseReleased','right',0,1,12,2);
     check(await edges()==='+0x1 +2x1 -0x1 -2x1'&&await js('ops.some(o=>o.kind==="mousemove"&&o.x>.5)&&!devicePointer'),

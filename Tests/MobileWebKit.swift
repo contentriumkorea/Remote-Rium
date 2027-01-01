@@ -35,9 +35,15 @@ enum PhoneWebKit {
         let view = WKWebView(frame:.init(x:0,y:0,width:390,height:844),configuration:options)
         func verify(_ script:String,_ title:String, attempts:Int=1) async throws {
             for _ in 0..<attempts {
-                if (try? await view.evaluateJavaScript(script)) as? Bool == true {
-                    print("PASS WebKit mobile",title)
-                    return
+                do {
+                    if try await view.evaluateJavaScript(script) as? Bool == true {
+                        print("PASS WebKit mobile",title)
+                        return
+                    }
+                } catch {
+                    // Keep transient startup retries. On a single-shot test,
+                    // distinguish a bad script from a failed application assertion.
+                    if attempts==1 {print("WebKit test script failed",title);throw error}
                 }
                 try await Task.sleep(nanoseconds:60_000_000)
             }
@@ -129,6 +135,39 @@ enum PhoneWebKit {
             testPointer('pointerdown',32,'pen');testPointer('pointerup',0,'pen');
             !devicePointer && !previousClick && !touches.size
             ""","unassigned eraser is never a left click")
+        try await verify("""
+            {
+            window.stageStroke=(key,action='down',extra={})=>{
+              const e=new KeyboardEvent(action==='up'?'keyup':'keydown',
+                {key,code:key,cancelable:true,repeat:action==='repeat',...extra});
+              if(action==='up')stage.dispatchEvent(e);else stageKey(e);
+              return e.defaultPrevented
+            };
+            const here=document.activeElement===stage;
+            const accepted=Array.from(editKeys).every(k=>{let x=stageStroke(k);stageStroke(k,'up');return x});
+            here && accepted && !editOwners.size && $('composer').hidden
+            }
+            ""","focused screen accepts the ten editing keys after a mouse click")
+        try await verify("""
+            {
+            ['Enter','NumpadEnter'].every(code=>{
+              const a=stageStroke('Enter','down',{code})&&stageStroke('Enter','repeat',{code});
+              stageStroke('Enter','up',{code});return a
+            }) && !editOwners.size
+            }
+            ""","main and keypad Return are consumed just once per press")
+        try await verify("""
+            {
+            const sent=stageStroke('ArrowDown')&&stageStroke('ArrowDown','repeat');
+            stage.dispatchEvent(new FocusEvent('blur'));
+            const late=!stageStroke('ArrowDown','repeat');stageStroke('ArrowDown','up');
+            const local=!stageStroke('Delete','down',{shiftKey:true});stageStroke('Delete','up');
+            $('text').value='안전';
+            const draft=!stageStroke('Backspace');stageStroke('Backspace','up');$('text').value='';
+            const compose=!stageStroke('Enter','down',{isComposing:true});stageStroke('Enter','up');
+            sent && late && local && draft && compose && !stageStroke('Tab') && !editOwners.size
+            }
+            ""","focus loss, modifiers, unfinished text and Tab stay local")
         try await verify("""
             tap({x:.5,y:.5},0); $("right").click();
             events({kind:'wheel',x:.5,y:.5,dx:0,dy:10});

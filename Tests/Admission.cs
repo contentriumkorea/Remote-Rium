@@ -54,7 +54,8 @@ internal static class HostEnvironment
                 "mousedown 0|mousedown 4|mouseup 4|mouseup 0|end") throw new IOException("Mouse release missing");
             Console.WriteLine("PASS Mobile .NET host releases the side and main buttons when the browser closes");
             string whole = "안녕 Remote Rium" + new string('가',127) + "👩‍💻" + new string('나',889) + "🙂끝";
-            string[] editKeys = ["Enter","Backspace","Delete","ArrowLeft","ArrowRight","ArrowUp","ArrowDown",
+            string[] editKeys = ["Backspace","Delete","ArrowLeft","ArrowRight","ArrowUp","ArrowDown","Home","End","PageUp","PageDown","Enter","Enter","ArrowDown","ArrowDown",
+                        "Enter","Backspace","Delete","ArrowLeft","ArrowRight","ArrowUp","ArrowDown",
                                  "Home","End","PageUp","PageDown","ArrowRight","ArrowRight"];
             var expected = new System.Collections.Generic.List<string>();
             foreach (var key in editKeys) { expected.Add("keydown "+key); expected.Add("keyup "+key); }
@@ -64,10 +65,10 @@ internal static class HostEnvironment
             Console.WriteLine("PASS .NET host receives pixel, line and page wheel travel without losing either axis");
             var edits = desktop.History.FindAll(item=>item.StartsWith("keydown ")||item.StartsWith("keyup "));
             if (!System.Linq.Enumerable.SequenceEqual(expected,edits)) throw new IOException("Unexpected editing keys");
-            Console.WriteLine("PASS .NET host receives only the intended editing pulses from the mobile composer");
-            if (desktop.SyntheticText.ToString()!=whole || desktop.History.FindAll(item=>item=="keydown Enter").Count!=1)
+            Console.WriteLine("PASS .NET host receives only the intended editing pulses from the focused screen and composer");
+            if (desktop.SyntheticText.ToString()!=whole || desktop.History.FindAll(item=>item=="keydown Enter").Count!=3)
                 throw new InvalidDataException("Mobile input incomplete");
-            Console.WriteLine("PASS .NET host receives the complete mobile IME sequence and exactly one intentional Enter");
+            Console.WriteLine("PASS .NET host receives the complete mobile IME sequence and three separate Return presses");
         }
         finally { host.StopAndDrain(); }
     }

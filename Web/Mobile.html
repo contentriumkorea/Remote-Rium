@@ -46,6 +46,7 @@ h1{font-size:clamp(22px,6.6vw,31px);line-height:1.26;letter-spacing:-.04em;margi
 #pointer.pressed{filter:drop-shadow(0 0 6px #0091ff)}
 #topbar span{font-size:13px;color:var(--fg);min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;display:block}
 #leave{min-height:37px;font-size:13px;color:var(--red);background:var(--red-bg);border:0;border-radius:12px}
+#stage:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 #stage{position:relative;flex:1;min-width:0;min-height:0;overflow:hidden;touch-action:none;background:#08080b;-webkit-touch-callout:none;outline:none}
 #screen{position:absolute;display:block;pointer-events:none;transform-origin:0 0}
 #hint{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);padding:7px 14px;color:#f7f4ff;background:#16141fe0;border-radius:16px;font-size:12px;width:max-content;max-width:94%;text-align:center;pointer-events:none}
@@ -128,7 +129,7 @@ h1{font-size:clamp(22px,6.6vw,31px);line-height:1.26;letter-spacing:-.04em;margi
 </section>
 <section id="remote" hidden>
  <div id="topbar"><span id="label">##DEVICE##</span><button id="pointMode" aria-pressed="true" aria-label="커서 모드와 직접 터치 전환">커서 모드</button><button id="leave">연결 종료</button></div>
- <div id="stage" tabindex="0" aria-label="원격 컴퓨터 화면"><canvas id="screen" width="1" height="1"></canvas><svg id="pointer" hidden viewBox="0 0 20 24" aria-hidden="true"><path fill="white" stroke="#15171a" stroke-width="1.35" d="M1 1 17 13 10 14 14 21 10 23 6 15 1 20Z"/></svg><div id="hint" hidden role="status"></div><div id="composeInfo" role="status" hidden></div></div>
+ <div id="stage" tabindex="0" aria-label="원격 컴퓨터 화면" aria-description="외부 키보드의 방향키, 편집 키, Enter를 보냅니다. Tab으로 도구로 이동합니다."><canvas id="screen" width="1" height="1"></canvas><svg id="pointer" hidden viewBox="0 0 20 24" aria-hidden="true"><path fill="white" stroke="#15171a" stroke-width="1.35" d="M1 1 17 13 10 14 14 21 10 23 6 15 1 20Z"/></svg><div id="hint" hidden role="status"></div><div id="composeInfo" role="status" hidden></div></div>
  <div id="keys" hidden>
   <button data-key="Escape">Esc</button><button data-key="Tab">Tab</button><button data-key="ArrowLeft" aria-label="왼쪽">←</button><button data-key="ArrowUp" aria-label="위">↑</button><button data-key="ArrowDown" aria-label="아래">↓</button><button data-key="ArrowRight" aria-label="오른쪽">→</button><button data-key="Backspace" aria-label="지우기">⌫</button>
  </div>
@@ -326,8 +327,15 @@ function at(clientX,clientY,clip=false){
   return {x:clamp(x,0,1),y:clamp(y,0,1)}
 }
 function point(kind,p,button=0,clicks=1){return {kind,x:p.x,y:p.y,button,clicks}}
+function focusStage(){
+  // A user-selected target owns editing keys, never the whole page. Keep
+  // a draft or an open IME local even when a new pointer event arrives.
+  if(ready&&active&&!document.hidden&&$('composer').hidden&&!textField.value&&!composing&&
+     document.activeElement!==stage)stage.focus({preventScroll:true})
+}
 function tap(p,button=0){
   if(!targetVisible(p))return;
+  if(button===0)focusStage();
   const now=performance.now(),n=button===0&&previousTap&&now-previousTap.at<370&&
     Math.hypot((previousTap.x-p.x)*shown.w,(previousTap.y-p.y)*shown.h)<16?2:1;
   previousTap=n===1&&button===0?{...p,at:now}:null;
@@ -437,6 +445,7 @@ function deviceChange(e,finish=false){
   if(items.length)events(...items)
 }
 function deviceDown(e,p){
+  focusStage();
   previousTap=null;showCursor=false;cursor();
   devicePointer={id:e.pointerId,held:new Map(),last:p,mask:0,clean:true,started:performance.now(),
     x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY};
@@ -514,6 +523,7 @@ stage.onpointerdown=e=>{
           lastX:e.clientX,lastY:e.clientY,time:performance.now(),down:false,moved:false,vx:0,vy:0};
   hold=setTimeout(()=>{
     if(!single||single.moved||touches.size!==1||!ready||!targetVisible(single.p))return;
+    focusStage();
     single.down=true;lastPoint=single.p;previousTap=null;
     events(point('mousemove',lastPoint),point('mousedown',lastPoint));
     $('pointer').classList.add('pressed')
@@ -610,7 +620,7 @@ const textField=$('text'),draftLimit=1024,unitLimit=128;
 let composing=false,settledAt=-Infinity;
 const invalidText=/[\u0000-\u001f\u007f-\u009f\ud800-\udfff\u2028\u2029]/u;
 const segmenter=typeof Intl.Segmenter==='function'?new Intl.Segmenter('ko',{granularity:'grapheme'}):null;
-// Only the editing controls in the visible composer can repeat remotely.
+// Only the focused stage or empty text field may repeat an editing key.
 // A press that began in a draft must never become a remote deletion.
 const editKeys=new Set(['Backspace','Delete','ArrowLeft','ArrowRight','ArrowUp','ArrowDown',
   'Home','End','PageUp','PageDown']);
@@ -676,8 +686,10 @@ function commit(){
 textField.addEventListener('compositionstart',()=>{keepEditsLocal();composing=true;draftStatus()});
 textField.addEventListener('compositionend',()=>{keepEditsLocal();composing=false;settledAt=performance.now();draftStatus()});
 textField.oninput=()=>{keepEditsLocal();draftStatus()};
-textField.onblur=()=>editOwners.clear();
-textField.onkeyup=e=>editOwners.delete(e.key);
+for(const target of [textField,stage]){
+  target.addEventListener('blur',()=>editOwners.clear());
+  target.addEventListener('keyup',e=>editOwners.delete(e.key))
+}
 textField.onpaste=e=>{
   // Inspect only the paste operation initiated here. Do not access the system
   // clipboard on connection or turn pasted newlines into remote keystrokes.
@@ -693,21 +705,35 @@ for(const b of document.querySelectorAll('[data-key]')){
     key(b.dataset.key)
   }
 }
-textField.onkeydown=e=>{
-  const modified=e.altKey||e.ctrlKey||e.metaKey||e.shiftKey;
-  const blocked=imeBusy(e)||modified||performance.now()-settledAt<=60;
+function editBlocked(e){
+  return imeBusy(e)||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||performance.now()-settledAt<=60
+}
+function forwardEdit(e,owner,blocked){
+  const eligible=!blocked&&!textField.value&&document.activeElement===owner&&ready&&active&&
+    !document.hidden&&$('composer').hidden===(owner===stage);
+  // A repeat arriving after blur, a focus change or reconnection cannot
+  // start a new remote press. Return is a single action, even when held.
+  const fresh=!editOwners.has(e.key);
+  if(fresh)editOwners.set(e.key,eligible&&!e.repeat?owner:null);
+  if(!eligible)editOwners.set(e.key,null);
+  if(editOwners.get(e.key)!==owner)return;
+  e.preventDefault();
+  if(e.key==='Enter'&&!fresh)return;
+  stopGlide();
+  if(!key(e.key))editOwners.set(e.key,null)
+}
+function stageKey(e){
+  const blocked=editBlocked(e);
   if(blocked)keepEditsLocal();
-  if(editKeys.has(e.key)){
-    const eligible=!blocked&&!textField.value&&textField===document.activeElement&&
-      ready&&active&&!document.hidden&&!$('composer').hidden;
-    // A repeat arriving after blur or reconnection cannot start a remote press.
-    if(!editOwners.has(e.key))editOwners.set(e.key,eligible&&!e.repeat);
-    if(!eligible)editOwners.set(e.key,false);
-    if(!editOwners.get(e.key))return;
-    e.preventDefault();
-    if(!key(e.key))editOwners.set(e.key,false);
-    return
+  if(editKeys.has(e.key)||(e.key==='Enter'&&(e.code==='Enter'||e.code==='NumpadEnter'))){
+    forwardEdit(e,stage,blocked)
   }
+}
+stage.onkeydown=e=>{if(e.isTrusted)stageKey(e)};
+textField.onkeydown=e=>{
+  const blocked=editBlocked(e);
+  if(blocked)keepEditsLocal();
+  if(editKeys.has(e.key))return forwardEdit(e,textField,blocked);
   if(e.key==='Enter'&&!imeBusy(e)){
     e.preventDefault();
     if(!e.repeat&&!blocked)commit()

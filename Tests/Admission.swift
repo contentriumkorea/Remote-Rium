@@ -51,14 +51,15 @@ extension Interop {
         check(desktop.testWheels.contains([-0.25,0.5,0]) && desktop.testWheels.contains([-32,64,1]) &&
               (desktop.testWheels.contains([-390,219,0]) || desktop.testWheels.contains([-693,390,0])),
               "Swift host receives pixel, line and page wheel travel without losing either axis")
-        let editKeys = ["Enter","Backspace","Delete","ArrowLeft","ArrowRight","ArrowUp","ArrowDown",
+        let editKeys = ["Backspace","Delete","ArrowLeft","ArrowRight","ArrowUp","ArrowDown","Home","End","PageUp","PageDown","Enter","Enter","ArrowDown","ArrowDown",
+                        "Enter","Backspace","Delete","ArrowLeft","ArrowRight","ArrowUp","ArrowDown",
                         "Home","End","PageUp","PageDown","ArrowRight","ArrowRight"]
         let edits = desktop.history.filter { $0.hasPrefix("keydown ") || $0.hasPrefix("keyup ") }
         check(edits == editKeys.flatMap { ["keydown " + $0,"keyup " + $0] },
-              "Swift host receives only the intended editing pulses from the mobile composer")
+              "Swift host receives only the intended editing pulses from the focused screen and composer")
         check(desktop.syntheticText.utf16.elementsEqual(whole.utf16)
-              && desktop.history.filter { $0 == "keydown Enter" }.count == 1,
-              "Swift host receives the complete mobile IME sequence and exactly one intentional Enter")
+              && desktop.history.filter { $0 == "keydown Enter" }.count == 3,
+              "Swift host receives the complete mobile IME sequence and three separate Return presses")
     }
     static func admission(_ frame: Data) throws {
         let inv = try Inventory.decode(Data(contentsOf: URL(fileURLWithPath: "Tests/inventory.json")))
