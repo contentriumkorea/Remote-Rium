@@ -75,6 +75,24 @@ extension Interop {
         let resized=scaled(raw,2.0/3,CGRect(x:0,y:0,width:2560,height:1440))
         let old=context.jpegRepresentation(of:resized,colorSpace:rgb,options:[q:0.93])!
         let expected=pixels(raw,sample)
+        // Compare browser pixels against the synthetic source in screen order.
+        // A reference PNG may have a different transfer tag from a wire PNG.
+        // Both engines read these same opaque RGBA bytes without decoding an image.
+        let reference:Data = try {
+            guard CVPixelBufferLockBaseAddress(surface,.readOnly)==0 else {throw WireFailure.transport}
+            defer {CVPixelBufferUnlockBaseAddress(surface,.readOnly)}
+            guard let base=CVPixelBufferGetBaseAddress(surface) else {throw WireFailure.transport}
+            var bytes=[UInt8]();bytes.reserveCapacity(640*128*4)
+            for y in (ch-128)..<ch {
+                let row=base.advanced(by:y*CVPixelBufferGetBytesPerRow(surface)).assumingMemoryBound(to:UInt8.self)
+                for x in 0..<640 {
+                    let i=x*4
+                    bytes.append(row[i+2]);bytes.append(row[i+1]);bytes.append(row[i]);bytes.append(row[i+3])
+                }
+            }
+            return Data(bytes)
+        }()
+        try reference.write(to:dir.appendingPathComponent("text-source.rgba"))
         let before=meanError(expected,pixels(scaled(CIImage(data:old)!,1.5,area),sample))
         let host=MacDesktop()
         guard let compat=try host.nextFrame(surface,now:1200), let thumb=CIImage(data:compat) else {throw WireFailure.transport}
@@ -493,7 +511,78 @@ extension Interop {
                 }
             }
         }
-        let stats:[String:Any]=["multipleBesideVideo":multiPaneStats,"marksAtStartup":startupStats,"paired":pairedStats,"pane":paneStats,"multiple":multiStats,"active":activeStats,"sparse":sparseStats,"mixed":mixedStats,"motion":videoResults,"baselineRGBError":before,"nativeRGBError":firstError,"settledRGBError":after,
+        // A one-frame desktop change should not keep a small movie full-screen.
+        // Check every background PNG against its source, never a live desktop.
+        var recoveryStats=[[String:Any]]()
+        do {
+            let frames=try [8,16,24,32].map(panel)
+            let wide=try scene(40)
+            let movie=CGRect(x:1280,y:ch-256-544,width:960,height:544)
+            for kind in ["avc","both"] where paneStats.contains(where:{$0["mode"] as? String==kind}) {
+                let p=MacDesktop();p.video?.enable()
+                guard p.video?.negotiate(VideoChannel.clipRequest)==true,
+                      p.video?.negotiate(VideoChannel.option(kind)!)==true,
+                      try p.nextFrame(surface,now:1000) != nil else {throw WireFailure.transport}
+                var tiles=[CGRect](),refilled=0,refillBytes=0,backAt=0,lastRepair=0,large=0,narrow=0
+                var bytes=0,videoKeys=0
+                for j in 0...112 {
+                    let t=UInt32(3000+17*j)
+                    let next=try autoreleasepool {try p.nextFrame(j==12 ? wide:frames[j%4],now:t)}
+                    guard let packet=next,valid(packet) else {throw WireFailure.transport}
+                    if j==0 {continue}
+                    guard packet[16]>=3 else {throw WireFailure.transport}
+                    let crop=packet[17]&2 != 0,key=packet[17]&1 != 0
+                    if key {videoKeys+=1}
+                    if j<=72 {bytes+=packet.count}
+                    if crop {
+                        guard word(packet,8)==1280,word(packet,10)==256,
+                              word(packet,12)==960,word(packet,14)==544 else {throw WireFailure.transport}
+                        if j<=72 {narrow+=1}
+                        if j>12 && backAt==0 {
+                            guard key else {throw WireFailure.transport}
+                            backAt=j
+                        }
+                    } else {
+                        guard word(packet,12)==cw,word(packet,14)==ch,j>=12,backAt==0 else {throw WireFailure.transport}
+                        large+=1
+                    }
+                    if j==13 {
+                        try packet.write(to:dir.appendingPathComponent("repair-\(kind)-return.rrd"))
+                    }
+                    if j==12 || j==backAt || (backAt>0 && j==backAt+1) {
+                        let name=j==12 ? "wide":j==backAt ? "crop":"delta"
+                        if j==12 && !key {throw WireFailure.transport}
+                        try packet.write(to:dir.appendingPathComponent("repair-\(kind)-\(name).rrd"))
+                    }
+                    guard let update=try p.spareFrame(now:t+3) else {continue}
+                    guard backAt>0,valid(update),update[16]==2,update.count<=65536+18,
+                          try p.spareFrame(now:t+4)==nil,
+                          let patch=CIImage(data:update.dropFirst(18)) else {throw WireFailure.transport}
+                    let x=word(update,8),y=word(update,10),w=word(update,12),h=word(update,14)
+                    let rect=CGRect(x:x,y:ch-y-h,width:w,height:h)
+                    guard !rect.intersects(movie),!tiles.contains(where:{$0.intersects(rect)}),
+                          pixels(raw,rect)==pixels(patch,CGRect(x:0,y:0,width:w,height:h)) else {throw WireFailure.transport}
+                    if tiles.isEmpty {try update.write(to:dir.appendingPathComponent("repair-\(kind)-piece.rrd"))}
+                    if x==0 && y+h==ch && w>=640 && h>=128 {
+                        try update.write(to:dir.appendingPathComponent("repair-\(kind)-bottom.rrd"))
+                    }
+                    tiles.append(rect);refilled+=w*h;refillBytes+=update.count;lastRepair=j
+                }
+                guard let final=try p.nextFrame(nil,now:5400) else {throw WireFailure.transport}
+                check(backAt==38 && large==26 && narrow==46 && videoKeys==3,
+                      "4K full change returns to a clipped key frame after a stable region "+kind)
+                check(refilled==cw*ch-960*544 && tiles.count==62 && lastRepair<112,
+                      "Every background pixel outside the movie restored once while it plays "+kind)
+                check(valid(final) && final[16]==1 && word(final,12)==960 && word(final,14)==544,
+                      "Only the recovered movie refreshes on stop "+kind)
+                recoveryStats.append(["mode":kind,"framesCompared":72,"fullFrames":large,"clipFrames":narrow,
+                    "firstNewClip":backAt,"mainBytes72":bytes,"keyFrames112":videoKeys,
+                    "repairBytes112":refillBytes,"repairTiles":tiles.count,"lastRepairFrame":lastRepair,
+                    "repairedPixels":refilled,"exactOutside":true,"refreshBytes":final.count,
+                    "source":"4K, full change on frame 12, 112 frames at 17 ms, 3 ms spare credits"])
+            }
+        }
+        let stats:[String:Any]=["afterFullChange":recoveryStats,"multipleBesideVideo":multiPaneStats,"marksAtStartup":startupStats,"paired":pairedStats,"pane":paneStats,"multiple":multiStats,"active":activeStats,"sparse":sparseStats,"mixed":mixedStats,"motion":videoResults,"baselineRGBError":before,"nativeRGBError":firstError,"settledRGBError":after,
             "baselineBytes":old.count,"firstNativeBytes":full.count,"losslessRefreshBytes":polishBytes,
             "pointerBytes":patch.count,"refinedRows":rows,"width":cw,"height":ch,"samplePixels":Int(sample.width*sample.height)]
         try JSONSerialization.data(withJSONObject:stats,options:[.prettyPrinted,.sortedKeys])

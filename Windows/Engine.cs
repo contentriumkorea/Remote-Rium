@@ -45,7 +45,8 @@ internal static class Core
     internal struct VideoState
     {
         public uint Width, Height, Movement, RefinedAt, NextRow, Preview, Throttled, SlowAt, Codec, Burst, Part, FollowupAt;
-        public ulong Pending, Pending2, Pending3, Clip;
+        public ulong Pending, Pending2, Pending3, Clip, Probe;
+        public uint ProbeAt, Samples, LastReturn, Tile, Granted;
     }
     [StructLayout(LayoutKind.Sequential)]
     internal struct VideoPlan

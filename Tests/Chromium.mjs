@@ -248,6 +248,26 @@ async function quality(){
             'Movie continues under three separate PNGs '+mode)
         }
       }
+      check(await picture(rrd('repair-'+mode+'-wide')),'Temporary desktop-wide repaint '+mode);
+      check(await picture(rrd('repair-'+mode+'-return')),'Full-frame video returns to original text '+mode);
+      const duringScroll=await js(scan),duringMovie=await js(inner);
+      check(await picture(rrd('repair-'+mode+'-crop'))&&duringMovie!==await js(inner)&&duringScroll===await js(scan),
+        'Reacquired key frame only changes the movie '+mode);
+      const restoredMovie=await js(inner);
+      check(await picture(rrd('repair-'+mode+'-piece'))&&duringScroll!==await js(scan)&&restoredMovie===await js(inner),
+        'Background repair does not overwrite live movie pixels '+mode);
+      const sharp=await js(scan);
+      check(await picture(rrd('repair-'+mode+'-delta'))&&sharp===await js(scan)&&restoredMovie!==await js(inner),
+        'Delta frame continues while background stays sharp '+mode);
+      const beforeBottom=await js(inner);
+      check(await picture(rrd('repair-'+mode+'-bottom'))&&beforeBottom===await js(inner),
+        'Background text on last row is independent from movie '+mode);
+      const ref=readFileSync(join(out,'text-source.rgba')).toString('base64');
+      check(await js(`(()=>{
+        const a=Uint8Array.from(atob('${ref}'),ch=>ch.charCodeAt(0));
+        const b=document.getElementById('screen').getContext('2d').getImageData(0,2032,640,128).data;
+        return a.length===b.length&&a.every((v,i)=>v===b[i])
+      })()`),'Every restored text byte matches the reference '+mode);
       check(await picture(rrd(mode+'-0')),'Full motion after clip '+mode)
     }
     const bad=rrd(mode+'-1');bad[18]=70;

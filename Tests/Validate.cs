@@ -291,6 +291,22 @@ finally { System.Runtime.InteropServices.Marshal.FreeHGlobal(memory); }
         Assert(Core.rr_video_step(ref s,w,h,delta,317,2,out p)==1 && p.Mode==5 && p.X==64 && p.Width==512 &&
                s.Clip==area && s.Pending3!=0,
             "A single startup notice cannot enlarge the following Windows video");
+        s=new Core.VideoState{Width=w,Height=h,Codec=0x103,Burst=1,Preview=2,Movement=380};
+        for(uint j=0;j<=24;j++) {
+            if(Core.rr_video_step(ref s,w,h,area,397+17*j,3,out p)!=1 || p.Mode!=5 ||
+               p.Width!=(j<24 ? w:512)) throw new InvalidOperationException();
+        }
+        Assert(s.Clip==area && s.Tile==1 && s.LastReturn==805 &&
+               Core.rr_video_followup(ref s,808,3)==1 && s.Granted==1,
+            "Windows resumes the movie at the same coordinates after a stable 408 ms");
+        Assert(Core.rr_video_step(ref s,w,h,0,808,3,out p)==1 && p.Mode==3 && p.Y+p.Height<=64 &&
+               Core.rr_video_polish(ref s,in p,65536)==1 && Core.rr_video_polish(ref s,in p,65537)==0 &&
+               Core.rr_video_followup(ref s,809,1)==0,
+            "Windows receives one bounded lossless strip above the movie per spare credit");
+        Assert(Core.rr_video_step(ref s,w,h,area,822,3,out p)==1 && Core.rr_video_followup(ref s,825,3)==1 &&
+               Core.rr_video_step(ref s,h,w,0,826,1,out p)==1 && p.Width==h && p.Height==w &&
+               s.Clip==0 && s.Probe==0 && s.Tile==0 && s.Granted==0,
+            "Windows rotation clears both the restored clip and any pending background repair");
     }
     finally {System.Runtime.InteropServices.Marshal.FreeHGlobal(addr);}
 }

@@ -11,6 +11,44 @@
     "rows": 2160,
     "source": "4K typography with a continuously changing 22 x 19 marker and simulated spare credits"
   },
+  "afterFullChange": [
+    {
+      "clipFrames": 46,
+      "exactOutside": true,
+      "firstNewClip": 38,
+      "framesCompared": 72,
+      "fullFrames": 26,
+      "keyFrames112": 3,
+      "lastRepairFrame": 99,
+      "mainBytes72": 1746907,
+      "mode": "avc",
+      "refreshBytes": 193709,
+      "repairBytes112": 1473980,
+      "repairTiles": 62,
+      "repairedPixels": 7772160,
+      "source": "4K, full change on frame 12, 112 frames at 17 ms, 3 ms spare credits",
+      "textErrorAfterRepair": 0,
+      "textErrorBeforeRepair": 2.3880900065104167
+    },
+    {
+      "clipFrames": 46,
+      "exactOutside": true,
+      "firstNewClip": 38,
+      "framesCompared": 72,
+      "fullFrames": 26,
+      "keyFrames112": 3,
+      "lastRepairFrame": 99,
+      "mainBytes72": 2153144,
+      "mode": "both",
+      "refreshBytes": 193709,
+      "repairBytes112": 1473980,
+      "repairTiles": 62,
+      "repairedPixels": 7772160,
+      "source": "4K, full change on frame 12, 112 frames at 17 ms, 3 ms spare credits",
+      "textErrorAfterRepair": 0,
+      "textErrorBeforeRepair": 2.9532958984375
+    }
+  ],
   "baselineBytes": 1391773,
   "baselineRGBError": 8.19180908203125,
   "firstNativeBytes": 2746987,
@@ -84,7 +122,7 @@
       "firstBytes": 696452,
       "frames": 32,
       "mode": "avc",
-      "seconds": 0.9621895833406597,
+      "seconds": 0.9346972916391678,
       "source": "synthetic 4K typography translated 8 pixels per step"
     },
     {
@@ -94,7 +132,7 @@
       "firstBytes": 771516,
       "frames": 32,
       "mode": "both",
-      "seconds": 0.56844379164977,
+      "seconds": 0.5368123749503866,
       "source": "synthetic 4K typography translated 8 pixels per step"
     }
   ],

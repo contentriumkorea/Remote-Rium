@@ -10,7 +10,7 @@ with tempfile.TemporaryDirectory() as tmp:
     if optional:
         with Path(optional[0]).open("xb") as target:
             target.write((Path(tmp)/"fixture.jpg").read_bytes())
-        for frame in [*Path(tmp).glob('*.rrd'), Path(tmp)/'settled.png']:
+        for frame in [*Path(tmp).glob('*.rrd'), Path(tmp)/'settled.png', Path(tmp)/'text-source.rgba']:
             with (Path(optional[0]).parent/frame.name).open("xb") as target:
                 target.write(frame.read_bytes())
     subprocess.run([*engines[".NET"],"admission",tmp],check=True,timeout=15)

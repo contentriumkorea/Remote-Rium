@@ -41,7 +41,7 @@ import WebKit
             try await Task.sleep(nanoseconds:40_000_000)
         }
         var metrics=[String:Double]()
-        let ref=try Data(contentsOf:dir.appendingPathComponent("settled.png")).base64EncodedString()
+        let ref=try Data(contentsOf:dir.appendingPathComponent("text-source.rgba")).base64EncodedString()
         for mode in ["avc","both"] {
             check(try await run("rrStop(canvas);requests.length=0;return await present(raw)&&canvas.width===3840&&canvas.height===2160","native"),
                   "4K still in the isolated viewer "+mode)
@@ -84,19 +84,23 @@ import WebKit
             }
             // Full frame 2 returns the synthetic content to its initial position.
             // Read only the same 640 x 128 region at the lower left used by the still tests.
-            let measurement=try await view.callAsyncJavaScript("""
-                const ref=new Image();ref.src='data:image/png;base64,'+original;await ref.decode();
-                const area=document.createElement('canvas');area.width=640;area.height=128;
-                const ctx=area.getContext('2d',{alpha:false});ctx.drawImage(ref,0,0);
-                const exact=ctx.getImageData(0,0,640,128).data;
-                ctx.drawImage(canvas,0,canvas.height-128,640,128,0,0,640,128);
-                const output=ctx.getImageData(0,0,640,128).data;
-                let value=0;
-                for(let i=0;i<output.length;i++)if((i&3)!==3)value+=Math.abs(output[i]-exact[i]);
-                return {error:value/(640*128*3),png:area.toDataURL('image/png').split(',')[1]}
-                """,arguments:["original":ref],in:nil,contentWorld:.defaultClient)
-            guard let result=measurement as? [String:Any], let error=result["error"] as? Double,
-                  let base64=result["png"] as? String, let data=Data(base64Encoded:base64) else {exit(1)}
+            func measureText() async throws -> (Double,Data) {
+                let measurement=try await view.callAsyncJavaScript("""
+                    const exact=Uint8Array.from(atob(original),ch=>ch.charCodeAt(0));
+                    if(exact.length!==640*128*4)throw Error('reference dimensions');
+                    const area=document.createElement('canvas');area.width=640;area.height=128;
+                    const ctx=area.getContext('2d',{alpha:false});
+                    ctx.drawImage(canvas,0,canvas.height-128,640,128,0,0,640,128);
+                    const output=ctx.getImageData(0,0,640,128).data;
+                    let value=0;
+                    for(let i=0;i<output.length;i++)if((i&3)!==3)value+=Math.abs(output[i]-exact[i]);
+                    return {error:value/(640*128*3),png:area.toDataURL('image/png').split(',')[1]}
+                    """,arguments:["original":ref],in:nil,contentWorld:.defaultClient)
+                guard let result=measurement as? [String:Any], let error=result["error"] as? Double,
+                      let base64=result["png"] as? String, let data=Data(base64Encoded:base64) else {exit(1)}
+                return (error,data)
+            }
+            let (error,data)=try await measureText()
             metrics[mode]=error
             print("Measured WebKit RGB error",mode,error)
             try data.write(to:dir.appendingPathComponent("motion-"+mode+".png"))
@@ -170,6 +174,33 @@ import WebKit
                               "Video continues without flicker under three marks "+mode)
                     }
                 }
+                check(try await run("return await present(raw)&&requests.length===1","repair-"+mode+"-wide"),
+                      "Temporary desktop-wide repaint "+mode)
+                // Frame 13 restores the exact original text outside the movie.
+                // The new clip is a key frame, so we can seek directly to it.
+                check(try await run("return await present(raw)&&requests.length===1","repair-"+mode+"-return"),
+                      "Original text returns in full-resolution video "+mode)
+                let (beforeRepair,_)=try await measureText()
+                check(try await run("""
+                    window.scrolled=sample();const before=inside();
+                    return await present(raw)&&inside()!==before&&sample()===scrolled
+                    ""","repair-"+mode+"-crop"),"New key frame restores the small movie without moving the canvas "+mode)
+                check(try await run("""
+                    const before=inside();if(!await present(raw))return false;
+                    window.repaired=sample();return repaired!==scrolled&&inside()===before
+                    ""","repair-"+mode+"-piece"),"Background tile restores text outside the new movie "+mode)
+                check(try await run("""
+                    const before=inside();
+                    return await present(raw)&&inside()!==before&&sample()===repaired&&requests.length===1
+                    ""","repair-"+mode+"-delta"),"Delta frame preserves the newly restored background "+mode)
+                check(try await run("const old=inside();return await present(raw)&&old===inside()","repair-"+mode+"-bottom"),
+                      "Last row of background text repaired without overwriting the movie "+mode)
+                let (afterRepair,_)=try await measureText()
+                metrics[mode+"BeforeRepair"]=beforeRepair
+                metrics[mode+"AfterRepair"]=afterRepair
+                print("Measured WebKit background",mode,beforeRepair,afterRepair)
+                check(afterRepair==0 && beforeRepair>=afterRepair,
+                      "All RGB components in the restored 640 x 128 text match the reference "+mode)
                 check(try await run("return await present(raw)&&requests.length===1",mode+"-0"),
                       "Decoder returns from cropped to full video "+mode)
             }

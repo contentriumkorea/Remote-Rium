@@ -42,6 +42,8 @@ typedef struct {
     uint32_t followup_at; /* ephemeral opportunity after a small patch */
     uint64_t pending, pending2, pending3; /* oldest first, coordinates only */
     uint64_t clip; /* stable motion rectangle, zero for full frames */
+    uint64_t probe; /* possible next movie bounds, local only */
+    uint32_t probe_at, samples, last_return, tile, granted;
 } RRVideoState;
 /* Returns x:y:w:h as four 16-bit fields. Zero means unchanged, UINT64_MAX invalid.
    Pass this result to rr_video_step on the same state before scanning again.

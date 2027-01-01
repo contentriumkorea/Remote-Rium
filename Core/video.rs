@@ -225,7 +225,7 @@ pub unsafe extern "C" fn rr_regions(source:*const u8, bytes:u32, pitch:u32, w:u3
         return u64::MAX;
     }
     let s=unsafe { &mut *state };
-    s.followup_at=0;
+    s.followup_at=0;s.granted=0;
     let same=s.width==w && s.height==h;
     let split=same && s.preview==0;
     let candidate=split && s.burst!=0 && matches!(s.codec&!CLIPS,3|4);
@@ -326,6 +326,7 @@ pub struct VideoState {
     preview:u32, throttled:u32, slow_at:u32, codec:u32, burst:u32, part:u32,
     followup_at:u32, pending:u64, pending2:u64, pending3:u64,
     clip:u64,
+    probe:u64, probe_at:u32, samples:u32, last_return:u32, tile:u32, granted:u32,
 }
 #[repr(C)]
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
@@ -357,6 +358,7 @@ fn from_region(r:Region,mode:u32)->VideoPlan {
 }
 fn settle(s:&mut VideoState,now:u32,full:VideoPlan,changed:Region)->VideoPlan {
     let prior=s.clip;
+    s.probe=0;s.tile=0;s.granted=0;
     s.clip=0;s.preview=0;s.next_row=0;s.part=0;s.refined_at=now;
     if prior!=0 && let Some(r)=Region::unpack(prior,full.width,full.height) {
         // The refresh supersedes any waiting movie. Keep the remaining
@@ -384,11 +386,68 @@ fn settle(s:&mut VideoState,now:u32,full:VideoPlan,changed:Region)->VideoPlan {
     full
 }
 
+// After a scroll or window change, require a sustained cluster of changes
+// before shrinking the encoder again. Measure both samples and elapsed time.
+// A moving window or a second large change cancels the candidate immediately.
+fn reacquire(s:&mut VideoState,current:Region,now:u32,gap:u32)->Option<Region> {
+    let (w,h)=(s.width,s.height);
+    if s.codec&CLIPS==0 || current.area()<=196_608 || !clip_ok(current,w,h) ||
+       (s.last_return!=0 && (now|1).wrapping_sub(s.last_return)<2000) {
+        s.probe=0;
+        return None;
+    }
+    if gap<=120 && s.probe!=0 && let Some(r)=Region::unpack(s.probe,w,h) {
+        let union=join(r,current);
+        if clip_ok(union,w,h) && union.area()*8<=r.area().min(current.area())*9 {
+            s.probe=union.pack();
+            s.samples=s.samples.saturating_add(1);
+            if s.samples>=8 && now.wrapping_sub(s.probe_at)>=400 {
+                s.probe=0;s.last_return=now|1;
+                s.tile=1;s.refined_at=now.wrapping_sub(16);
+                return Some(union);
+            }
+            return None;
+        }
+    }
+    s.probe=current.pack();s.probe_at=now;s.samples=1;
+    None
+}
+
+// Restoration is disjoint from the movie. Enumerate the four surrounding
+// rectangles in small pieces, storing only a one-based cursor. An oversized
+// PNG is skipped; it must never block the next real capture.
+fn background_piece(s:&VideoState,number:u32)->Option<VideoPlan> {
+    let mut index=number.checked_sub(1)?;
+    let (w,h)=(s.width,s.height);
+    let r=Region::unpack(s.clip,w,h)?;
+    if !clip_ok(r,w,h) {return None;}
+    for band in [
+        Region{left:0,top:0,right:w,bottom:r.top},
+        Region{left:0,top:r.top,right:r.left,bottom:r.bottom},
+        Region{left:r.right,top:r.top,right:w,bottom:r.bottom},
+        Region{left:0,top:r.bottom,right:w,bottom:h}
+    ] {
+        let (width,height)=(band.right-band.left,band.bottom-band.top);
+        if width==0 || height==0 {continue;}
+        let cols=width.div_ceil(1024);
+        let stride=width.div_ceil(cols);
+        let rows=(MAX_PATCH/PARTS/stride).min(256);
+        let count=cols*height.div_ceil(rows);
+        if index>=count {index-=count;continue;}
+        let x=band.left+index%cols*stride;
+        let y=band.top+index/cols*rows;
+        return Some(VideoPlan{x,y,width:stride.min(band.right-x),height:rows.min(band.bottom-y),mode:POLISH});
+    }
+    None
+}
+
 // The wire stays ordered and only carries two unacknowledged pictures. The
 // preview is allowed only during sustained motion while writes or acks stall.
 // It always yields to a full native frame on settling, even with no new sample.
 fn schedule(s:&mut VideoState,w:u32,h:u32,dirty:u64,now:u32,delay:u32) -> Option<VideoPlan> {
     s.followup_at=0;
+    let granted=core::mem::take(&mut s.granted)!=0;
+    if s.preview!=2 {s.probe=0;s.tile=0;}
     if !valid(w,h) || dirty==u64::MAX {return None;}
     let full=VideoPlan{x:0,y:0,width:w,height:h,mode:JPEG};
     if s.width!=w || s.height!=h {
@@ -431,8 +490,8 @@ fn schedule(s:&mut VideoState,w:u32,h:u32,dirty:u64,now:u32,delay:u32) -> Option
             if video {
                 let old=s.preview;
                 s.movement=now; s.next_row=0; s.part=0; s.preview=2;
-                // Include the first two repaints, then pin the encoder until
-                // the burst ends. Never churn encoders for a moving window.
+                // The first two repaints establish a position. A wider change
+                // must be sent in full before considering another crop.
                 if s.codec&CLIPS!=0 && s.clip!=0 && old!=1 &&
                    let Some(r)=Region::unpack(s.clip,w,h) {
                     let combined=join(r,current);
@@ -440,9 +499,21 @@ fn schedule(s:&mut VideoState,w:u32,h:u32,dirty:u64,now:u32,delay:u32) -> Option
                         else {combined.area()<=r.area().max(area)*5/4};
                     if stable && clip_ok(combined,w,h) {
                         s.clip=combined.pack();
-                        if s.pending!=0 {s.followup_at=now|1;}
+                        if s.pending!=0 || (s.tile!=0 && delay<=12 && s.throttled==0) {
+                            s.followup_at=now|1;
+                        }
                         return Some(from_region(combined,MOTION));
                     }
+                }
+                s.tile=0;
+                if old==2 && s.clip==0 {
+                    if let Some(found)=reacquire(s,current,now,age) {
+                        s.clip=found.pack();
+                        if delay<=12 && s.throttled==0 {s.followup_at=now|1;}
+                        return Some(from_region(found,MOTION));
+                    }
+                } else {
+                    s.probe=0;
                 }
                 s.clip=0;
                 return Some(VideoPlan{mode:MOTION,..full});
@@ -480,6 +551,12 @@ fn schedule(s:&mut VideoState,w:u32,h:u32,dirty:u64,now:u32,delay:u32) -> Option
     if age>=210 && s.preview!=0 {
         return Some(settle(s,now,full,Region::default()));
     }
+    if granted && s.preview==2 && s.tile!=0 && s.clip!=0 && s.throttled==0 && delay<=12 &&
+       let Some(plan)=background_piece(s,s.tile) {
+        s.refined_at=now;
+        s.tile=if background_piece(s,s.tile+1).is_some() {s.tile+1} else {0};
+        return Some(plan);
+    }
     let interval=match (s.throttled!=0,s.part!=0) {
         (false,false)=>40, (true,false)=>130,
         (false,true)=>14, (true,true)=>44,
@@ -506,8 +583,8 @@ fn schedule(s:&mut VideoState,w:u32,h:u32,dirty:u64,now:u32,delay:u32) -> Option
 }
 
 // The host calls this once after obtaining its next normal send credit,
-// before changing its retained surface. A quick turn can finish the other
-// waiting video or marker or spend one credit refining static text.
+// before changing its retained surface. Pending changes take priority
+// over a single optional background repair or a static text refinement.
 // Every new diff/plan cancels the offer. No second surface or queue.
 fn followup(s:&mut VideoState,now:u32,delay:u32)->bool {
     let offered=core::mem::take(&mut s.followup_at);
@@ -515,6 +592,11 @@ fn followup(s:&mut VideoState,now:u32,delay:u32)->bool {
        !valid(s.width,s.height) || s.throttled!=0 {return false;}
     if s.clip!=0 && s.pending!=0 {
         return (now|1).wrapping_sub(offered)<=12;
+    }
+    if s.preview==2 && s.clip!=0 && s.tile!=0 && s.pending==0 &&
+       (now|1).wrapping_sub(offered)<=12 && now.wrapping_sub(s.refined_at)>=16 {
+        s.granted=1;
+        return true;
     }
     s.preview==0 && s.pending==0 && s.next_row<s.height && now.wrapping_sub(s.movement)>=280 &&
         now.wrapping_sub(s.refined_at)>=if s.part==0 {80} else {32}
@@ -546,6 +628,12 @@ fn polish(s:&mut VideoState,p:VideoPlan,size:u32) -> bool {
     if p.mode!=POLISH || !valid(s.width,s.height) || p.width==0 || p.height==0 ||
        p.x.saturating_add(p.width)>s.width || p.y.saturating_add(p.height)>s.height ||
        p.width*p.height>MAX_PATCH {return false;}
+    if s.preview==2 && s.clip!=0 {
+        let Some(movie)=Region::unpack(s.clip,s.width,s.height) else {return false;};
+        let piece=Region{left:p.x,top:p.y,right:p.x+p.width,bottom:p.y+p.height};
+        return !movie.overlaps(piece) && piece.area()<=MAX_PATCH/PARTS &&
+               (1..=BAND_BYTES/PARTS).contains(&size);
+    }
     if p.width<s.width {return (1..=BAND_BYTES/PARTS).contains(&size);}
     if s.part!=0 || p.y+p.height!=s.next_row {return false;}
     if (1..=BAND_BYTES).contains(&size) {return true;}
@@ -1362,6 +1450,105 @@ mod tests {
         }
     }
 
+    fn recovered_state(start:u32)->(VideoState,u32) {
+        let mut s=VideoState{width:3840,height:2160,preview:2,codec:CLIPS|3,
+                             movement:start.wrapping_sub(17),burst:1,..VideoState::default()};
+        let clip=rect(1280,256,960,544);
+        for i in 0..=24 {
+            let now=start.wrapping_add(17*i);
+            let p=schedule(&mut s,3840,2160,clip,now,2).unwrap();
+            assert_eq!(p.mode,MOTION);
+            if i<24 {assert_eq!((p.width,s.clip,s.tile),(3840,0,0));}
+            else {assert_eq!((p.width,p.x,s.clip,s.tile),(960,1280,clip,1));}
+        }
+        (s,start.wrapping_add(408))
+    }
+    #[test]
+    fn recovery_observes_dwell_and_limits_repeated_changes_across_wrap() {
+        let (mut s,now)=recovered_state(u32::MAX-260);
+        let clip=s.clip;
+        assert!(followup(&mut s,now+3,2));
+        let wide=schedule(&mut s,3840,2160,rect(0,0,3840,2160),now+17,0).unwrap();
+        assert_eq!((wide.width,s.clip,s.tile,s.granted),(3840,0,0,0));
+        for j in 2..=135 {
+            let p=schedule(&mut s,3840,2160,clip,now+17*j,0).unwrap();
+            assert_eq!((p.mode,p.width,s.tile),(MOTION,3840,0));
+        }
+        let p=schedule(&mut s,2160,3840,0,now+2400,0).unwrap();
+        assert_eq!((p.width,p.height,s.probe,s.clip,s.tile,s.last_return),(2160,3840,0,0,0,0));
+    }
+    #[test]
+    fn short_bursts_moving_windows_and_old_viewers_do_not_reconfigure() {
+        for scenario in 0..3 {
+            let mut s=VideoState{width:3840,height:2160,preview:2,burst:1,
+                codec:if scenario==0 {4}else{4|CLIPS},..VideoState::default()};
+            for j in 1..=360 {
+                let x=if scenario==1 {(j%24)*48}else{1280};
+                let area=if scenario==2 && j%24==0 {rect(0,0,3840,2160)}else{rect(x,256,960,544)};
+                let p=schedule(&mut s,3840,2160,area,17*j,2).unwrap();
+                assert_eq!((p.mode,p.width,s.clip,s.tile),(MOTION,3840,0,0));
+                assert!(!followup(&mut s,17*j+3,2));
+            }
+        }
+    }
+    #[test]
+    fn background_tiles_cover_each_stationary_pixel_exactly_once() {
+        for (w,h,clip) in [
+            (3840,2160,rect(1280,256,960,544)),(3840,2160,rect(0,0,1280,720)),
+            (2160,3840,rect(1408,3200,752,640)),(640,512,rect(0,128,640,240)),
+            (4096,2400,rect(8,2,3200,800)),(768,1024,rect(400,0,368,1024))
+        ] {
+            let mut s=VideoState{width:w,height:h,preview:2,codec:CLIPS|4,clip,..VideoState::default()};
+            let r=Region::unpack(clip,w,h).unwrap();
+            let mut covered=Vec::new();
+            let mut pixels=0;
+            for n in 1..=240 {
+                let Some(p)=background_piece(&s,n) else {break;};
+                assert!(p.width*p.height<=MAX_PATCH/PARTS && p.width>0 && p.height>0);
+                let d=Region{left:p.x,top:p.y,right:p.x+p.width,bottom:p.y+p.height};
+                assert!(d.right<=w && d.bottom<=h && !r.overlaps(d));
+                assert!(!covered.iter().any(|prev|d.overlaps(*prev)));
+                covered.push(d);pixels+=d.area();
+                assert!(polish(&mut s,p,BAND_BYTES/PARTS));
+                assert!(!polish(&mut s,p,BAND_BYTES/PARTS+1));
+            }
+            assert_eq!(pixels,w*h-r.area());
+            assert!(!polish(&mut s,VideoPlan{x:r.left,y:r.top,width:4,height:4,mode:POLISH},20));
+            assert!(background_piece(&s,0).is_none());
+        }
+    }
+    #[test]
+    fn repair_requires_a_fresh_credit_and_yields_to_motion_markers_or_delay() {
+        let (mut s,t)=recovered_state(1510);
+        let (w,h,clip)=(s.width,s.height,s.clip);
+        assert!(!followup(&mut s,t+3,14));
+        assert_eq!(schedule(&mut s,w,h,0,t+6,0).unwrap().mode,0);
+        schedule(&mut s,w,h,clip,t+17,3).unwrap();
+        assert!(followup(&mut s,t+20,3));
+        let pending=schedule(&mut s,w,h,rect(0,0,32,32),t+20,0).unwrap();
+        assert_eq!((pending.mode,s.tile,s.granted),(EXACT,1,0));
+        let mut count=0;
+        for i in 2..=110 {
+            let now=t+i*17;
+            let p=schedule(&mut s,w,h,clip,now,3).unwrap();
+            assert_eq!((p.mode,p.width),(MOTION,960));
+            if followup(&mut s,now+3,3) {
+                let tile=schedule(&mut s,w,h,0,now+3,3).unwrap();
+                assert_eq!(tile.mode,POLISH);
+                assert!(!followup(&mut s,now+4,1));
+                count+=1;
+            }
+        }
+        assert_eq!((count,s.tile),(62,0));
+        let (mut s,t)=recovered_state(10);
+        assert!(followup(&mut s,t+2,2));
+        let slow=schedule(&mut s,w,h,0,t+3,100).unwrap();
+        assert_eq!((slow.mode,s.tile),(0,1));
+        let _=schedule(&mut s,w,h,clip,t+17,2);
+        assert!(!followup(&mut s,t+19,2));
+        let stopped=schedule(&mut s,w,h,0,t+270,0).unwrap();
+        assert_eq!((stopped.mode,stopped.width,s.tile,s.clip),(JPEG,960,0,0));
+    }
     #[test]
     fn clipped_video_expands_once_and_resets_with_the_canvas() {
         let mut s=VideoState{codec:CLIPS|3,..VideoState::default()};
