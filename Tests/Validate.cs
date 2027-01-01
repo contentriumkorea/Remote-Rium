@@ -194,6 +194,37 @@ finally { System.Runtime.InteropServices.Marshal.FreeHGlobal(memory); }
     }
     finally {System.Runtime.InteropServices.Marshal.FreeHGlobal(sparseMemory);}
 }
+{
+    const int w=1024,h=640;
+    byte[] current=new byte[w*h*4],previousPixels=new byte[w*h*4];
+    const ulong area=(64UL<<48)|(64UL<<32)|(512UL<<16)|400;
+    var s=new Core.VideoState{Width=w,Height=h,Preview=2,Clip=area,Codec=0x104,Burst=1,Movement=40};
+    var addr=System.Runtime.InteropServices.Marshal.AllocHGlobal(current.Length);
+    try
+    {
+        ulong Both(byte value)
+        {
+            current[(w*64+64)*4]=value;current[(w*463+575)*4]=value;
+            current[(w*224+904)*4]=value;
+            System.Runtime.InteropServices.Marshal.Copy(current,0,addr,current.Length);
+            return Core.rr_regions(addr,(uint)current.Length,w*4,w,h,previousPixels,(uint)previousPixels.Length,ref s);
+        }
+        var delta=Both(1);
+        Assert(Core.rr_video_step(ref s,w,h,delta,56,4,out var p)==1 && p.Mode==2 && p.X==896 && s.Pending==area,
+            "Windows isolates a notification beside ongoing video");
+        Assert(Core.rr_video_followup(ref s,59,3)==1 && Core.rr_video_followup(ref s,60,4)==0 &&
+            Core.rr_video_step(ref s,w,h,0,59,3,out p)==1 && p.Mode==5 && p.Width==512 && s.Pending==0,
+            "Windows uses exactly one more normal credit to refresh the movie");
+        delta=Both(2);
+        Assert(Core.rr_video_step(ref s,w,h,delta,80,93,out p)==1 && p.Mode==2 && Core.rr_video_followup(ref s,85,1)==0,
+            "Windows backs off under slow acknowledgement");
+        delta=Both(3);
+        Assert(Core.rr_video_step(ref s,w,h,delta,110,99,out p)==1 && p.Mode==5 && previousPixels[(w*224+904)*4]==3 &&
+            Core.rr_video_step(ref s,w,h,0,131,10,out p)==1 && p.Mode==2 && p.X==896 && s.Pending==0,
+            "Windows retains the most recent pixels of a deferred mark");
+    }
+    finally {System.Runtime.InteropServices.Marshal.FreeHGlobal(addr);}
+}
 var vs=new Core.VideoState { Codec=3 };
 const ulong whole=0x000000000f000870UL;
 Assert(Core.rr_video_step(ref vs,3840,2160,whole,10,0,out var vp)==1 && vp.Mode==1 &&

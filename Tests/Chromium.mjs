@@ -217,6 +217,15 @@ async function quality(){
         check(await picture(rrd('pane-'+mode+'-'+key)) && last!==await js(inner) && outside===await js(scan) &&
           await js('document.getElementById("screen").width===3840'),'Clipped video preserves adjacent 4K text '+mode+' '+key)
       }
+      const illuminated=`(()=>{const p=document.getElementById("screen").getContext("2d").getImageData(3360,1650,1,1).data;
+        return Math.abs(p[0]-162)<4&&Math.abs(p[1]-222)<4&&Math.abs(p[2]-121)<4})()`;
+      check(await picture(rrd('pane-'+mode+'-0'))&&!await js(illuminated),'New cropped burst '+mode);
+      const beforeNotice=await js(inner);
+      check(await picture(rrd('mark-'+mode+'-1')) && await js(illuminated) && beforeNotice===await js(inner),
+        'Notification keeps current frame '+mode);
+      check(await picture(rrd('pane-'+mode+'-1')) && await js(illuminated) && beforeNotice!==await js(inner),
+        'Video continues under the adjacent PNG '+mode);
+      check(await picture(rrd('mark-'+mode+'-2'))&&!await js(illuminated),'Notification removed '+mode);
       check(await picture(rrd(mode+'-0')),'Full motion after clip '+mode)
     }
     const bad=rrd(mode+'-1');bad[18]=70;

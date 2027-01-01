@@ -34,7 +34,7 @@
       "firstBytes": 696452,
       "frames": 32,
       "mode": "avc",
-      "seconds": 0.9505022499943152,
+      "seconds": 0.9962075000512414,
       "source": "synthetic 4K typography translated 8 pixels per step"
     },
     {
@@ -44,7 +44,7 @@
       "firstBytes": 771516,
       "frames": 32,
       "mode": "both",
-      "seconds": 0.5581864999840036,
+      "seconds": 0.5654852916486561,
       "source": "synthetic 4K typography translated 8 pixels per step"
     }
   ],
@@ -69,6 +69,26 @@
     }
   ],
   "nativeRGBError": 1.3702677408854167,
+  "paired": [
+    {
+      "bytes": 228562,
+      "frames": 72,
+      "keys": 1,
+      "marks": 6,
+      "mode": "avc",
+      "refreshBytes": 193709,
+      "source": "4K 960 x 544 motion with 18 x 20 blink every 12 frames and a 3 ms spare credit"
+    },
+    {
+      "bytes": 184439,
+      "frames": 72,
+      "keys": 1,
+      "marks": 6,
+      "mode": "both",
+      "refreshBytes": 193709,
+      "source": "4K 960 x 544 motion with 18 x 20 blink every 12 frames and a 3 ms spare credit"
+    }
+  ],
   "pane": [
     {
       "bytes": 145696,

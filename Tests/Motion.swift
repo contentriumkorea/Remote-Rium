@@ -127,6 +127,17 @@ import WebKit
                     }
                     window.priorPixels=null;return insideDelta>0 && outsideDelta===0
                     """),"All 7772160 surrounding pixels unchanged "+mode)
+                check(try await run("""
+                    window.lit=()=>{const p=canvas.getContext('2d').getImageData(3360,1650,1,1).data;
+                        return Math.abs(p[0]-162)<4&&Math.abs(p[1]-222)<4&&Math.abs(p[2]-121)<4};
+                    return await present(raw)&&!lit()
+                    ""","pane-"+mode+"-0"),"Restart cropped video before notification "+mode)
+                check(try await run("const prev=inside();return await present(raw)&&lit()&&prev===inside()","mark-"+mode+"-1"),
+                      "Notification does not repaint the clip "+mode)
+                check(try await run("const prev=inside();return await present(raw)&&lit()&&prev!==inside()","pane-"+mode+"-1"),
+                      "Video after PNG retains notification and decoder "+mode)
+                check(try await run("return await present(raw)&&!lit()&&requests.length===1","mark-"+mode+"-2"),
+                      "Notification clears without video renegotiation "+mode)
                 check(try await run("return await present(raw)&&requests.length===1",mode+"-0"),
                       "Decoder returns from cropped to full video "+mode)
             }

@@ -1,13 +1,12 @@
-## Remote Rium 0.8.17
+## Remote Rium 0.8.18
 
-영상이 재생되는 작은 창 옆에서 글자를 읽을 때, 움직이지 않는 부분의 선명도를 유지합니다.
+작은 창에서 영상을 재생할 때 떨어진 곳에서 커서나 알림이 바뀌어도, 읽고 있던 문서가 다시 흐려지는 일을 줄였습니다.
 
 ### 달라진 점
 
-- 양쪽이 지원하면 움직임이 계속되는 영역만 H.264 또는 HEVC로 압축합니다. 영역이 바뀌거나 화면 전체가 움직이면 전체 전송으로 돌아갑니다.
-- 재생이 멈추면 같은 위치를 원래 해상도로 다시 채웁니다. 화면 배율과 포인터 위치를 유지합니다.
-- 4K 합성 화면에서 960×544 크기의 영역을 32번 갱신할 때 압축하는 픽셀 수가 약 94% 줄었습니다. 작은 창 하나가 움직인 조건의 측정값입니다.
-- 데스크톱은 양쪽을 0.8.17 이상으로 업데이트하세요. 휴대폰은 화면을 보내는 컴퓨터를 업데이트한 뒤 페이지를 다시 여세요.
+- 같은 곳에서 움직이는 영상과 떨어진 작은 표시는 각각 갱신합니다. 창을 크게 옮기거나 알림과 영상이 겹치면 달라진 범위를 함께 보냅니다.
+- 전송이 밀리면 영상과 작은 표시를 번갈아 보내고, 기다리던 위치에는 가장 최근 내용을 표시합니다.
+- 화면을 보내는 컴퓨터는 0.8.18로 업데이트하세요. 받는 앱은 0.8.17부터 지원하며, 휴대폰에서는 기존 주소를 다시 열면 됩니다.
 
 ### 연결과 입력
 
@@ -18,16 +17,16 @@
 
 ### 설치하기
 
-- **[Mac용 DMG](https://github.com/contentriumkorea/Remote-Rium/releases/download/v0.8.17/RemoteRium-macOS.dmg)** · macOS 13 이상, Apple Silicon과 Intel. 앱을 오른쪽 응용 프로그램 폴더로 드래그한 후 설치한 앱을 여세요. 내부 앱에 Apple Developer ID 서명과 공증 티켓이 포함됩니다.
-- **[Windows용 설치 EXE](https://github.com/contentriumkorea/Remote-Rium/releases/download/v0.8.17/RemoteRium-Windows-x64.exe)** · Windows 11 x64. **설치하고 시작**을 누르세요. 테스트용 자체 서명이라 Windows에서 게시자 경고가 표시될 수 있습니다.
+- **[Mac용 DMG](https://github.com/contentriumkorea/Remote-Rium/releases/download/v0.8.18/RemoteRium-macOS.dmg)** · macOS 13 이상, Apple Silicon과 Intel. 앱을 오른쪽 응용 프로그램 폴더로 드래그한 후 설치한 앱을 여세요. 내부 앱에 Apple Developer ID 서명과 공증 티켓이 포함됩니다.
+- **[Windows용 설치 EXE](https://github.com/contentriumkorea/Remote-Rium/releases/download/v0.8.18/RemoteRium-Windows-x64.exe)** · Windows 11 x64. **설치하고 시작**을 누르세요. 테스트용 자체 서명이라 Windows에서 게시자 경고가 표시될 수 있습니다.
 - 데스크톱은 두 운영체제 모두 설치 후 실행합니다. Mac ZIP은 기존 앱의 자동 업데이트에 사용됩니다. 휴대폰은 기존처럼 Tailscale을 연결하고 호스트의 모바일 링크를 여세요.
 
 이미 설치했다면 메뉴 막대나 작업 표시줄에서 **업데이트 확인…**을 누르세요. 수신과 로그인 시 실행 설정은 유지됩니다. 이전 버전과 연결할 때는 기존 이미지 전송 규격을 사용합니다.
 
 ### 검증 범위
 
-Mac에서 H.264와 HEVC로 합성 4K 화면의 일부를 갱신했습니다. WebKit과 Chromium에서 영역 위치와 주변 글자, 전체 영상으로 복귀하는 동작을 확인했습니다. Swift와 .NET의 송수신 네 조합에서 입력을 누른 채 영상 패킷이 전달되는지 검사했습니다. 별도 실물 Windows PC, 휴대폰과 다른 Mac 사이의 원격 입력은 확인이 필요합니다.
+Mac에서 합성 4K 영상과 깜빡이는 표시를 H.264와 HEVC로 각각 전송했습니다. WebKit과 Chromium에서 작은 PNG가 그려진 뒤에도 영상 재생이 이어지는지 확인했습니다. Rust와 .NET으로 전송이 밀린 경우와 화면 크기가 바뀐 경우를 검사했습니다. 별도 실물 Windows PC, 휴대폰과 다른 Mac 사이의 원격 입력은 확인이 필요합니다.
 
 **수신 범위** · Tailscale을 통해 이 컴퓨터의 TCP 47831 또는 선택한 HTTPS의 TCP 443에 접근할 수 있는 다른 계정과 공유 기기도 별도 승인 없이 제어할 수 있습니다. 신뢰하는 기기에만 접근을 허용하세요.
 
-[설치 및 입력 안내](https://github.com/contentriumkorea/Remote-Rium/blob/v0.8.17/GUIDE.md) · [검증 범위와 실기 제한](https://github.com/contentriumkorea/Remote-Rium/blob/v0.8.17/BUILD.md) · [SHA-256](https://github.com/contentriumkorea/Remote-Rium/releases/download/v0.8.17/SHA256SUMS.txt)
+[설치 및 입력 안내](https://github.com/contentriumkorea/Remote-Rium/blob/v0.8.18/GUIDE.md) · [검증 범위와 실기 제한](https://github.com/contentriumkorea/Remote-Rium/blob/v0.8.18/BUILD.md) · [SHA-256](https://github.com/contentriumkorea/Remote-Rium/releases/download/v0.8.18/SHA256SUMS.txt)

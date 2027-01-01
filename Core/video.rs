@@ -99,6 +99,46 @@ impl Sparse {
     }
 }
 
+// Once a decoder is pinned to a window, a caret or clock elsewhere on the
+// screen should not force a new full-screen encoder. Keep only coordinates.
+// The older outstanding patch wins if a second send credit is slow.
+#[derive(Default)]
+struct PaneChanges {
+    pane:Region,
+    outside:Region,
+    inside:Region,
+    owed_video:bool,
+}
+impl PaneChanges {
+    fn record(&mut self,x:u32,y:u32,end:u32) {
+        if x>=self.pane.left && end<=self.pane.right && y>=self.pane.top && y<self.pane.bottom {
+            self.inside.include(x,y,end);
+        } else {
+            self.outside.include(x,y,end);
+        }
+    }
+    fn pair(self,all:Region,w:u32,h:u32,s:&mut VideoState)->Option<u64> {
+        if self.outside.right==0 || self.inside.area()<=65_536 {return None;}
+        if s.preview==0 && self.inside.area()<=196_608 {return None;}
+        let mark=self.outside.aligned(w,h);
+        let r=self.pane;
+        // A border expanding past the old video region is ordinary motion.
+        // Avoid a redundant crop when the union itself is small.
+        if mark.area()>65_536 || all.aligned(w,h).area()<r.area()+mark.area() ||
+           !(mark.right+16<=r.left || r.right+16<=mark.left ||
+             mark.bottom+16<=r.top || r.bottom+16<=mark.top) {
+            return None;
+        }
+        if self.owed_video || s.preview==0 {
+            s.pending=mark.pack();
+            Some(s.clip)
+        } else {
+            s.pending=s.clip;
+            Some(mark.pack())
+        }
+    }
+}
+
 // Source is a read-only BGRA bitmap. Shadow is writable, tightly packed, and
 // distinct from the source and state. One scan updates shadow for both hosts.
 #[unsafe(no_mangle)]
@@ -110,9 +150,24 @@ pub unsafe extern "C" fn rr_regions(source:*const u8, bytes:u32, pitch:u32, w:u3
     }
     let s=unsafe { &mut *state };
     s.followup_at=0;
-    let split=s.width==w && s.height==h && s.preview==0;
+    let same=s.width==w && s.height==h;
+    let split=same && s.preview==0;
+    let candidate=split && s.burst!=0 && s.pending==0 && matches!(s.codec&!CLIPS,3|4);
+    let track=same && (s.preview==2 || candidate) && s.clip!=0;
     let mut all=Region::default();
     let mut sparse=Sparse{regions:[Region::default();MAX_REGIONS],used:0,remaining:if split{8193}else{0}};
+    let mut changes=PaneChanges::default();
+    if track {
+        let Some(r)=Region::unpack(s.clip,w,h) else {return u64::MAX;};
+        if !clip_ok(r,w,h) || s.pending2!=0 || s.pending3!=0 {return u64::MAX;}
+        changes.pane=r;
+        if s.pending!=0 {
+            let Some(owed)=Region::unpack(s.pending,w,h) else {return u64::MAX;};
+            all=owed;
+            if s.pending==s.clip {changes.inside=r;changes.owed_video=true;}
+            else {changes.outside=owed;}
+        }
+    }
     if split {
         for (i,value) in [s.pending,s.pending2,s.pending3].into_iter().enumerate() {
             if value==0 {continue;}
@@ -143,6 +198,7 @@ pub unsafe extern "C" fn rr_regions(source:*const u8, bytes:u32, pitch:u32, w:u3
                 *b=*a;
                 let x=(i*4) as u32;
                 start=start.min(x);end=x+4;
+                if track {changes.record(x,y,end);}
                 if sparse.remaining!=0 { sparse.add(x,y,end); }
             }
         }
@@ -153,10 +209,12 @@ pub unsafe extern "C" fn rr_regions(source:*const u8, bytes:u32, pitch:u32, w:u3
         if tail_dirty {
             let x=w&!3;
             start=start.min(x);end=w;
+            if track {changes.record(x,y,w);}
             if sparse.remaining!=0 { sparse.add(x,y,w); }
         }
         if end!=0 { all.include(start,y,end); }
     }
+    if track && let Some(first)=changes.pair(all,w,h,s) {return first;}
     sparse.select(all,w,h,s)
 }
 
@@ -198,6 +256,7 @@ fn from_region(r:Region,mode:u32)->VideoPlan {
 }
 fn settle(s:&mut VideoState,now:u32,full:VideoPlan,changed:Region)->VideoPlan {
     let prior=s.clip;
+    if s.pending==prior {s.pending=0;}
     s.clip=0;s.preview=0;s.next_row=0;s.part=0;s.refined_at=now;
     // A new small change may arrive outside the clip on exactly this turn.
     // Repaint their union so a delayed cursor can never be lost.
@@ -225,9 +284,13 @@ fn schedule(s:&mut VideoState,w:u32,h:u32,dirty:u64,now:u32,delay:u32) -> Option
         s.pending=s.pending2;s.pending2=s.pending3;s.pending3=0;
         first
     } else {dirty};
+    if s.preview==2 && s.clip!=0 && s.pending!=0 {
+        s.followup_at=now|1;
+    }
     if delay>=85 {s.throttled=1; s.slow_at=now;}
     if s.throttled!=0 && now.wrapping_sub(s.slow_at)>900 {s.throttled=0;}
     let age=now.wrapping_sub(s.movement);
+    if age>=260 && s.preview==0 {s.clip=0;}
     if dirty!=0 {
         let (x,y,dx,dy)=((dirty>>48) as u32,(dirty>>32) as u16 as u32,
                            (dirty>>16) as u16 as u32,dirty as u16 as u32);
@@ -256,6 +319,7 @@ fn schedule(s:&mut VideoState,w:u32,h:u32,dirty:u64,now:u32,delay:u32) -> Option
                         else {combined.area()<=r.area().max(area)*5/4};
                     if stable && clip_ok(combined,w,h) {
                         s.clip=combined.pack();
+                        if s.pending!=0 {s.followup_at=now|1;}
                         return Some(from_region(combined,MOTION));
                     }
                 }
@@ -320,14 +384,17 @@ fn schedule(s:&mut VideoState,w:u32,h:u32,dirty:u64,now:u32,delay:u32) -> Option
 }
 
 // The host calls this once after obtaining its next normal send credit,
-// before changing its retained surface. The small change is already on
-// the wire. Only a quick turn may spend this credit on one polish band.
+// before changing its retained surface. A quick turn can finish the other
+// half of a video/marker pair or spend one credit refining static text.
 // Every new diff/plan cancels the offer. No second surface or queue.
 fn followup(s:&mut VideoState,now:u32,delay:u32)->bool {
     let offered=core::mem::take(&mut s.followup_at);
-    offered!=0 && (now|1).wrapping_sub(offered)<=24 && delay<=12 &&
-        valid(s.width,s.height) && s.preview==0 && s.pending==0 &&
-        s.throttled==0 && s.next_row<s.height && now.wrapping_sub(s.movement)>=280 &&
+    if offered==0 || (now|1).wrapping_sub(offered)>24 || delay>12 ||
+       !valid(s.width,s.height) || s.throttled!=0 {return false;}
+    if s.preview==2 && s.clip!=0 && s.pending!=0 {
+        return (now|1).wrapping_sub(offered)<=12;
+    }
+    s.preview==0 && s.pending==0 && s.next_row<s.height && now.wrapping_sub(s.movement)>=280 &&
         now.wrapping_sub(s.refined_at)>=if s.part==0 {80} else {32}
 }
 
@@ -485,6 +552,84 @@ mod tests {
 
     fn compare(s:&mut VideoState,src:&[u8],old:&mut [u8],w:u32,h:u32)->u64{
         unsafe{rr_regions(src.as_ptr(),src.len() as u32,w*4,w,h,old.as_mut_ptr(),old.len() as u32,s)}
+    }
+    const CLIP_TEST_W:u32=1024;
+    const CLIP_TEST_H:u32=640;
+    fn pane_state()->VideoState{
+        VideoState{width:CLIP_TEST_W,height:CLIP_TEST_H,preview:2,burst:1,movement:10,
+            codec:CLIPS|3,clip:rect(64,64,512,400),..VideoState::default()}
+    }
+    fn update_pair(s:&mut VideoState,old:&mut [u8],value:u8,x:usize,y:usize,t:u32,d:u32)->VideoPlan{
+        let mut src=old.to_vec();
+        for (a,b) in [(64,64),(575,463),(x,y)] {src[4*(1024*b+a)]=value;}
+        let dirty=compare(s,&src,old,CLIP_TEST_W,CLIP_TEST_H);
+        assert_eq!(old,src);
+        schedule(s,CLIP_TEST_W,CLIP_TEST_H,dirty,t,d).unwrap()
+    }
+    #[test]
+    fn simultaneous_blink_does_not_break_the_first_video_or_consume_extra_credits(){
+        let mut s=pane_state();s.preview=0;
+        let mut old=vec![0;1024*640*4];
+        let video=update_pair(&mut s,&mut old,1,900,180,27,3);
+        assert_eq!((video.mode,video.width,s.pending),(MOTION,512,rect(896,176,16,16)));
+        assert!(followup(&mut s,30,3));
+        assert!(!followup(&mut s,31,3));
+        let detail=schedule(&mut s,1024,640,0,30,3).unwrap();
+        assert_eq!((detail.mode,detail.x,s.pending),(EXACT,896,0));
+        for n in 2..=80 {
+            let t=10+n*17;
+            let changed=update_pair(&mut s,&mut old,n as u8,880,560,t,3);
+            assert_eq!((changed.mode,changed.x,s.pending),(EXACT,880,s.clip));
+            assert!(followup(&mut s,t+3,3));
+            let p=schedule(&mut s,1024,640,0,t+3,3).unwrap();
+            assert_eq!((p.mode,p.x,p.y,p.width,p.height,s.pending),(MOTION,64,64,512,400,0));
+        }
+    }
+    #[test]
+    fn motion_and_marker_rotate_at_slow_credits_without_sending_old_pixels(){
+        let mut s=pane_state();
+        let mut old=vec![0;1024*640*4];
+        for i in 1..=39 {
+            let t=10+i*30;
+            let p=update_pair(&mut s,&mut old,i as u8,980,300,t,95);
+            let small=i%2==1;
+            assert_eq!(p.mode,if small {EXACT} else {MOTION});
+            assert_eq!(p.x,if small {976} else {64});
+            assert_eq!(old[(1024*300+980)*4],i as u8);
+            assert!(!followup(&mut s,t+4,1));
+        }
+        let settled=schedule(&mut s,1024,640,0,1500,0).unwrap();
+        assert_eq!((settled.mode,settled.x,settled.width,s.pending,s.clip),(JPEG,64,512,0,0));
+    }
+    #[test]
+    fn pending_pairs_survive_wrap_and_are_cancelled_by_resize_or_large_changes(){
+        let mut s=pane_state();
+        let mut old=vec![0;1024*640*4];
+        s.movement=u32::MAX-33;
+        let mark=update_pair(&mut s,&mut old,1,2,0,u32::MAX-3,0);
+        assert_eq!((mark.mode,mark.x,s.pending),(EXACT,0,s.clip));
+        assert!(followup(&mut s,2,2));
+        let resized=schedule(&mut s,640,1024,0,3,3).unwrap();
+        assert_eq!((resized.width,resized.height,s.pending,s.clip),(640,1024,0,0));
+        s=pane_state();
+        update_pair(&mut s,&mut old,2,964,618,36,5);
+        assert!(!followup(&mut s,50,2));
+        let source=vec![9;old.len()];
+        let all=compare(&mut s,&source,&mut old,1024,640);
+        let new=schedule(&mut s,1024,640,all,52,10).unwrap();
+        assert_eq!((all,new.width,s.pending,s.clip),(rect(0,0,1024,640),1024,0,0));
+    }
+    #[test]
+    fn touching_borders_and_invalid_waiting_coordinates_are_not_silent_crops(){
+        let mut old=vec![0;1024*640*4];
+        let mut s=pane_state();
+        let expanded=update_pair(&mut s,&mut old,1,576,100,28,0);
+        assert_eq!((expanded.mode,expanded.width,s.pending,s.clip),(MOTION,1024,0,0));
+        s=pane_state();s.pending=rect(1023,4,50,4);
+        let src=old.clone();
+        assert_eq!(compare(&mut s,&src,&mut old,1024,640),u64::MAX);
+        s=pane_state();s.pending2=rect(40,30,8,8);
+        assert_eq!(compare(&mut s,&src,&mut old,1024,640),u64::MAX);
     }
     #[test]
     fn sparse_pair_tracks_the_newest_frame_without_starvation() {

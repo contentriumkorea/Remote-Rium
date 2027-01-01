@@ -372,7 +372,52 @@ extension Interop {
                      "source":"960 x 544 moving typography in a stationary 3840 x 2160 desktop"])
             }
         }
-        let stats:[String:Any]=["pane":paneStats,"multiple":multiStats,"active":activeStats,"sparse":sparseStats,"mixed":mixedStats,"motion":videoResults,"baselineRGBError":before,"nativeRGBError":firstError,"settledRGBError":after,
+        var pairedStats=[[String:Any]]()
+        do {
+            let clear=try [8,16,24,32].map(panel)
+            let marked=try [8,16,24,32].map(panel)
+            for m in marked {
+                guard CVPixelBufferLockBaseAddress(m,[])==0 else {throw WireFailure.transport}
+                let raw=CVPixelBufferGetBaseAddress(m)!
+                for j in 1648..<1668 {
+                    let row=raw.advanced(by:j*CVPixelBufferGetBytesPerRow(m)).assumingMemoryBound(to:UInt32.self)
+                    for x in 3356..<3374 {row[x]=0xffa2de79}
+                }
+                CVPixelBufferUnlockBaseAddress(m,[])
+            }
+            for kind in ["avc","both"] where paneStats.contains(where:{$0["mode"] as? String==kind}) {
+                let p=MacDesktop();p.video?.enable()
+                guard p.video?.negotiate(VideoChannel.clipRequest)==true,
+                      p.video?.negotiate(VideoChannel.option(kind)!)==true,
+                      try p.nextFrame(surface,now:1000) != nil else {throw WireFailure.transport}
+                var bytes=0,pictures=0,patches=0,keys=0
+                for j in 0...72 {
+                    let source=(j/12)%2==1 ? marked:clear
+                    let t=UInt32(3000+17*j)
+                    guard var packet=try p.nextFrame(source[j%4],now:t) else {throw WireFailure.transport}
+                    if j==0 {continue}
+                    if j%12==0 {
+                        guard valid(packet),packet[16]==2,word(packet,8)==3344,word(packet,10)==1648,
+                              word(packet,12)==32,word(packet,14)==32 else {throw WireFailure.transport}
+                        patches+=1;bytes+=packet.count
+                        if j<=24 {try packet.write(to:dir.appendingPathComponent("mark-"+kind+"-"+String(patches)+".rrd"))}
+                        guard let next=try p.spareFrame(now:t+3),try p.spareFrame(now:t+4)==nil else {throw WireFailure.transport}
+                        packet=next
+                    }
+                    guard valid(packet),packet[16]>=3,packet[17]&2 != 0,word(packet,8)==1280,word(packet,10)==256,
+                          word(packet,12)==960,word(packet,14)==544 else {throw WireFailure.transport}
+                    pictures+=1;bytes+=packet.count
+                    if packet[17]&1 != 0 {keys+=1}
+                }
+                guard let stop=try p.nextFrame(nil,now:4650) else {throw WireFailure.transport}
+                check(pictures==72 && patches==6 && keys>=1 && keys<=4 &&
+                    valid(stop) && stop[16]==1 && word(stop,12)==960 && word(stop,14)==544,
+                    "4K updates keep the clipped movie and all six notification changes "+kind)
+                pairedStats.append(["mode":kind,"frames":pictures,"keys":keys,"marks":patches,"bytes":bytes,
+                    "refreshBytes":stop.count,"source":"4K 960 x 544 motion with 18 x 20 blink every 12 frames and a 3 ms spare credit"])
+            }
+        }
+        let stats:[String:Any]=["paired":pairedStats,"pane":paneStats,"multiple":multiStats,"active":activeStats,"sparse":sparseStats,"mixed":mixedStats,"motion":videoResults,"baselineRGBError":before,"nativeRGBError":firstError,"settledRGBError":after,
             "baselineBytes":old.count,"firstNativeBytes":full.count,"losslessRefreshBytes":polishBytes,
             "pointerBytes":patch.count,"refinedRows":rows,"width":cw,"height":ch,"samplePixels":Int(sample.width*sample.height)]
         try JSONSerialization.data(withJSONObject:stats,options:[.prettyPrinted,.sortedKeys])
