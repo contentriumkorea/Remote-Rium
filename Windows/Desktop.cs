@@ -208,7 +208,7 @@ internal sealed class WindowsDesktop(Client owner) : ISharedDesktop
             motion?.Dispose(); motion=null;
         }
         if (motion!=null && now-lastMotion>3000) { motion.Dispose(); motion=null; }
-        state.Codec=videoFailed ? 0 : choice;
+        state.Codec=videoFailed ? 0 : choice | (Video.Clips ? 0x100u : 0u);
         ulong change=reuse ? 0 : Difference(source);
         uint delay=Video.Delay; Video.Delay=0;
         if (Core.rr_video_step(ref state,width,height,change,unchecked((uint)now),delay,out var plan)!=1)
@@ -221,7 +221,7 @@ internal sealed class WindowsDesktop(Client owner) : ISharedDesktop
             var picture = motion.Encode(shadow,width,height,plan,state.Throttled!=0);
             lastMotion=now;
             if (picture!=null) return picture;
-            videoFailed=true; motion.Dispose(); motion=null; state.Preview=0; plan.Mode=1;
+            videoFailed=true; motion.Dispose(); motion=null; state.Preview=0; state.Clip=0; plan.Mode=1;
         }
         if (plan.Mode==4)
         {

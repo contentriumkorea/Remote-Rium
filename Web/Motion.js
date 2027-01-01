@@ -4,7 +4,7 @@
   'use strict';
   const view=window.chrome?.webview;
   if(!view||window!==top||location.href!=='https://encoder.remoterium.invalid/')return;
-  let encoder=null,timestamp=0,rate=0,pending=false,failed=false;
+  let encoder=null,timestamp=0,rate=0,lastW=0,lastH=0,pending=false,failed=false;
   function stop(){
     if(failed)return;
     failed=true;pending=false;
@@ -37,7 +37,7 @@
          memory.byteLength!==width*height*4)throw Error('frame');
       pending=true;
       const bitrate=Math.max(2500000,Math.min(50000000,width*height*(reduced?2:6)));
-      const configure=!encoder||rate!==bitrate;
+      const configure=!encoder||rate!==bitrate||lastW!==width||lastH!==height;
       if(configure){
         const options={codec:width*height>2073600?'avc1.640034':'avc1.64002a',
           avc:{format:'annexb'},width,height,bitrate,framerate:60,
@@ -46,7 +46,7 @@
           if(!(await VideoEncoder.isConfigSupported(options)).supported)throw Error('codec');
           encoder=new VideoEncoder({output,error:stop})
         }
-        encoder.configure(options);rate=bitrate
+        encoder.configure(options);rate=bitrate;lastW=width;lastH=height
       }
       timestamp+=16667;
       frame=new VideoFrame(new Uint8Array(memory),{format:'BGRX',codedWidth:width,codedHeight:height,timestamp});

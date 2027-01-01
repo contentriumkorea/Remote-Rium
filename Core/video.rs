@@ -166,6 +166,7 @@ pub struct VideoState {
     width:u32, height:u32, movement:u32, refined_at:u32, next_row:u32,
     preview:u32, throttled:u32, slow_at:u32, codec:u32, burst:u32, part:u32,
     followup_at:u32, pending:u64, pending2:u64, pending3:u64,
+    clip:u64,
 }
 #[repr(C)]
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
@@ -178,6 +179,33 @@ const EXACT:u32=2;
 const POLISH:u32=3;
 const PREVIEW:u32=4;
 const MOTION:u32=5;
+
+// A new viewer advertises support before any input. The low byte still
+// identifies the codec. A clip is either a candidate (ordinary JPEG) or
+// the fixed position encoded throughout one burst (preview == 2).
+const CLIPS:u32=0x100;
+fn clip_ok(r:Region,w:u32,h:u32)->bool {
+    let (dx,dy)=(r.right-r.left,r.bottom-r.top);
+    (w|h|r.left|r.top|dx|dy)&1==0 && dx.min(dy)>=128 && r.area()<=w*h/2
+}
+fn join(a:Region,b:Region)->Region {
+    if b.right==0 {return a;}
+    Region{left:a.left.min(b.left),top:a.top.min(b.top),
+           right:a.right.max(b.right),bottom:a.bottom.max(b.bottom)}
+}
+fn from_region(r:Region,mode:u32)->VideoPlan {
+    VideoPlan{x:r.left,y:r.top,width:r.right-r.left,height:r.bottom-r.top,mode}
+}
+fn settle(s:&mut VideoState,now:u32,full:VideoPlan,changed:Region)->VideoPlan {
+    let prior=s.clip;
+    s.clip=0;s.preview=0;s.next_row=0;s.part=0;s.refined_at=now;
+    // A new small change may arrive outside the clip on exactly this turn.
+    // Repaint their union so a delayed cursor can never be lost.
+    if prior!=0 && let Some(r)=Region::unpack(prior,full.width,full.height) {
+        return from_region(join(r,changed),JPEG);
+    }
+    full
+}
 
 // The wire stays ordered and only carries two unacknowledged pictures. The
 // preview is allowed only during sustained motion while writes or acks stall.
@@ -205,20 +233,41 @@ fn schedule(s:&mut VideoState,w:u32,h:u32,dirty:u64,now:u32,delay:u32) -> Option
                            (dirty>>16) as u16 as u32,dirty as u16 as u32);
         if dx==0 || dy==0 || x+dx>w || y+dy>h {return None;}
         let area=dx*dy;
+        let current=Region{left:x,top:y,right:x+dx,bottom:y+dy};
         if s.preview!=0 && age>=210 && area<=MAX_PATCH {
-            s.preview=0; s.next_row=0; s.part=0; s.refined_at=now;
-            return Some(full);
+            return Some(settle(s,now,full,current));
         }
         let moving=area>196_608 || (s.preview==2 && area>65_536 && age<210);
         if moving {
             // A single large repaint can be a window switch. Start the real-time codec
             // only for continuing motion. Never shrink the desktop's coordinate space.
-            let video=matches!(s.codec,3|4) && (w|h)&1==0 && w.min(h)>=64 &&
-                s.burst!=0 && age<260;
+            let capable=matches!(s.codec&!CLIPS,3|4) && (w|h)&1==0 && w.min(h)>=64;
+            let video=capable && s.burst!=0 && age<260;
             s.burst=1;
             if video {
+                let old=s.preview;
                 s.movement=now; s.next_row=0; s.part=0; s.preview=2;
+                // Include the first two repaints, then pin the encoder until
+                // the burst ends. Never churn encoders for a moving window.
+                if s.codec&CLIPS!=0 && s.clip!=0 && old!=1 &&
+                   let Some(r)=Region::unpack(s.clip,w,h) {
+                    let combined=join(r,current);
+                    let stable=if old==2 {combined.pack()==s.clip}
+                        else {combined.area()<=r.area().max(area)*5/4};
+                    if stable && clip_ok(combined,w,h) {
+                        s.clip=combined.pack();
+                        return Some(from_region(combined,MOTION));
+                    }
+                }
+                s.clip=0;
                 return Some(VideoPlan{mode:MOTION,..full});
+            }
+            if s.preview!=0 && area>196_608 {
+                s.movement=now;
+                return Some(settle(s,now,full,current));
+            }
+            if area>196_608 {
+                s.clip=if s.codec&CLIPS!=0 && clip_ok(current,w,h) {dirty} else {0};
             }
         }
         if area<=196_608 {
@@ -243,8 +292,7 @@ fn schedule(s:&mut VideoState,w:u32,h:u32,dirty:u64,now:u32,delay:u32) -> Option
         return Some(VideoPlan{x,y,width:dx,height:dy,mode:JPEG});
     }
     if age>=210 && s.preview!=0 {
-        s.preview=0; s.next_row=0; s.part=0; s.refined_at=now;
-        return Some(full);
+        return Some(settle(s,now,full,Region::default()));
     }
     let interval=match (s.throttled!=0,s.part!=0) {
         (false,false)=>40, (true,false)=>130,
@@ -366,9 +414,10 @@ fn detail_ok(a:&[u8])->bool {
             legacy!=0 && jpeg_size(body)==Some((legacy>>16,legacy&0xffff))
         }
         (2,0) => png_ok(body,dx,dy),
-        // Only Annex B access units, and only on full even-sized canvases.
+        // Video flags: bit 0 key frame, bit 1 explicitly cropped stream.
         // Display.js also checks the exact SPS crop before creating a decoder.
-        (3|4,0|1) if dx==w && dy==h && (w|h)&1==0 && w.min(h)>=64 => {
+        (3|4,flags @ 0..=3) if (flags<2 && dx==w && dy==h && (w|h)&1==0 && w.min(h)>=64)
+            || (flags>=2 && clip_ok(Region{left:x,top:y,right:x+dx,bottom:y+dy},w,h)) => {
             let Some(nal)=body.strip_prefix(&[0,0,0,1]).or_else(||body.strip_prefix(&[0,0,1])) else {return false;};
             if nal[0]&0x80!=0 {return false;}
             if a[16]==3 { matches!(nal[0]&31,1|5..=9) }
@@ -806,7 +855,72 @@ mod tests {
     }
 
     #[test]
-    fn reject_oversized_or_partial_video_and_bad_images() {
+    fn negotiated_motion_preserves_the_rest_of_the_desktop() {
+        let pane=rect(1280,256,960,544);
+        for codec in [3,4,3|CLIPS,4|CLIPS] {
+            let mut s=VideoState{codec,..VideoState::default()};
+            let step=|s:&mut VideoState,d,t|schedule(s,3840,2160,d,t,0).unwrap();
+            assert_eq!(step(&mut s,0,0).mode,JPEG);
+            assert_eq!(step(&mut s,pane,1000).mode,JPEG);
+            for n in 1..=120 {
+                let p=step(&mut s,if n%2==0 {pane} else {rect(1300,300,832,380)},1000+n*17);
+                assert_eq!(p.mode,MOTION);
+                let bounds=if codec&CLIPS==0 {(0,0,3840,2160)}else{(1280,256,960,544)};
+                assert_eq!((p.x,p.y,p.width,p.height),bounds);
+            }
+            let settled=step(&mut s,0,3250);
+            assert_eq!((settled.mode,settled.width,s.clip),(JPEG,if codec&CLIPS==0 {3840}else{960},0));
+        }
+    }
+
+    #[test]
+    fn an_outlying_change_never_gets_cut_off_at_the_end_of_motion() {
+        let pane=rect(0,256,960,544);
+        for end in [0,120,210,500] {
+            let mut s=VideoState{codec:CLIPS|4,..VideoState::default()};
+            let step=|s:&mut VideoState,d,t|schedule(s,3840,2160,d,t,0).unwrap();
+            step(&mut s,0,0);step(&mut s,pane,30);
+            assert_eq!(step(&mut s,pane,60).width,960);
+            let p=step(&mut s,rect(3792,2144,48,16),60+end);
+            assert!(p.x+p.width==3840 && p.y+p.height==2160);
+            if end>=210 {assert_eq!((p.mode,p.x,p.y,s.preview,s.clip),(JPEG,0,256,0,0));}
+            else {assert_eq!(p.mode,EXACT);}
+        }
+    }
+
+    #[test]
+    fn clipped_video_expands_once_and_resets_with_the_canvas() {
+        let mut s=VideoState{codec:CLIPS|3,..VideoState::default()};
+        let pane=rect(320,320,800,448);
+        let step=|s:&mut VideoState,d,t|schedule(s,1920,1080,d,t,5).unwrap();
+        step(&mut s,0,0);step(&mut s,pane,30);
+        let shifted=step(&mut s,rect(320,336,800,448),60);
+        assert_eq!((shifted.width,shifted.height),(800,464));
+        assert_eq!(step(&mut s,rect(0,0,800,448),80).width,1920);
+        assert_eq!(step(&mut s,pane,100).width,1920);
+        assert_eq!(s.clip,0);
+        step(&mut s,0,400); step(&mut s,pane,600); step(&mut s,pane,640);
+        assert_ne!(s.clip,0);
+        let new=schedule(&mut s,768,1024,0,660,0).unwrap();
+        assert_eq!((new.mode,new.width,s.clip),(JPEG,768,0));
+    }
+
+    #[test]
+    fn video_crop_flag_and_bounds_agree() {
+        let mut a=[0;48];
+        a[..18].copy_from_slice(b"RRD\x01\x0f\0\x08\x70\x05\0\x01\0\x03\xc0\x02\x20\x03\x03");
+        a[18..23].copy_from_slice(&[0,0,0,1,39]);
+        assert!(detail_ok(&a));
+        a[17]=2;
+        assert!(detail_ok(&a));
+        for (i,value) in [(17,0),(17,1),(17,4),(9,1),(8,14),(11,1),(13,1),(12,13),(14,0),(16,1)] {
+            let mut b=a;b[i]=value;
+            assert!(!detail_ok(&b),"{i}");
+        }
+    }
+
+    #[test]
+    fn reject_oversized_or_unflagged_partial_video_and_bad_images() {
         let mut p=[0;48];
         p[..18].copy_from_slice(b"RRD\x01\x0f\0\x08\x70\0\0\0\0\x0f\0\x08\x70\x03\x01");
         p[18..23].copy_from_slice(&[0,0,0,1,39]);

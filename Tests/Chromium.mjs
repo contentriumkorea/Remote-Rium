@@ -209,6 +209,16 @@ async function quality(){
       const old=await js(scan);
       check(await picture(rrd(mode+'-'+i))&&old!==await js(scan),'Windows compositor decodes '+mode+' '+i)
     }
+    if(existsSync(join(out,'pane-'+mode+'-0.rrd'))){
+      const outside=await js(scan);
+      const inner='Array.from(document.getElementById("screen").getContext("2d").getImageData(1280,256,180,90).data).join()';
+      for(const key of ['0','1','2','stop']){
+        const last=await js(inner);
+        check(await picture(rrd('pane-'+mode+'-'+key)) && last!==await js(inner) && outside===await js(scan) &&
+          await js('document.getElementById("screen").width===3840'),'Clipped video preserves adjacent 4K text '+mode+' '+key)
+      }
+      check(await picture(rrd(mode+'-0')),'Full motion after clip '+mode)
+    }
     const bad=rrd(mode+'-1');bad[18]=70;
     check(!await picture(bad)&&await js('queue.filter(m=>m.videoMode==="image").length===1'),
       'Desktop decoder requests exactly one recovery frame '+mode);
@@ -217,15 +227,16 @@ async function quality(){
   const shared=`
     window.freed=0;window.chrome.webview.releaseBuffer=()=>freed++;
     window.deliver=n=>{
-      const memory=new ArrayBuffer(1280*720*4);
-      const p=new Uint32Array(memory);p.fill(0xff4181e4);p.fill(0xff9e1074,1280*(n+8),1280*(n+20));
+      const width=n===3?720:n===4?960:1280,height=n===3?1280:n===4?544:720;
+      const memory=new ArrayBuffer(width*height*4);
+      const p=new Uint32Array(memory);p.fill(0xff4181e4);p.fill(0xff9e1074,width*(n+8),width*(n+20));
       const e=new Event('sharedbufferreceived');
-      e.getBuffer=()=>memory;e.additionalData={width:1280,height:720,refresh:n===0,reduced:false};
+      e.getBuffer=()=>memory;e.additionalData={width,height,refresh:n===0,reduced:false};
       window.chrome.webview.dispatchEvent(e);return true
     };`;
   await load(encoder,shared+read('Web/Motion.js'));
   if(await js('queue.shift()==="ready"')){
-    for(let n=0;n<3;n++){
+    for(let n=0;n<6;n++){
       await js('deliver('+n+')');await waitFor('queue.length>0');
       const result=await js('queue.shift()');
       check(await js('freed==='+String(n+1)),'Read-only video sample released '+n);
@@ -233,10 +244,10 @@ async function quality(){
         check(n===0,'No hardware codec keeps image transport available');break
       }
       const data=Buffer.from(result.slice(1),'base64');
-      const box={width:1280,height:720,codec:3,key:result[0]==='K'};
+      const box={width:n===3?720:n===4?960:1280,height:n===3?1280:n===4?544:720,codec:3,key:result[0]==='K'};
       const validated=Function(read('Web/Display.js')+';return rrAccess') ;
       validated()(data,box);
-      check((n!==0||box.key)&&data.length<=4194286,'Chromium H.264 access unit passes real compositor validation '+n)
+      check(((n>0&&n<3)||box.key)&&data.length<=4194286,'Chromium H.264 access unit passes real compositor validation '+n)
     }
   }else check(true,'No VideoEncoder leaves normal image transport available');
   assert.deepEqual(await js('errors'),[]);

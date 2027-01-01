@@ -84,7 +84,11 @@ internal sealed partial class Wire : IDisposable
             using var cancellation = token.Register(wire.Dispose);
             await wire.Send(probe ? Packet.Probe : Packet.Connect, Encoding.UTF8.GetBytes(peer.Id)).ConfigureAwait(false);
             var (kind, _) = await wire.Receive(probe ? 3 : 14, probe ? Packet.Ready : Packet.Accepted, Packet.Denied, Packet.Busy, Packet.Unavailable).ConfigureAwait(false);
-            if (kind == Packet.Accepted) await wire.Send(Packet.Input, VideoChannel.Request).ConfigureAwait(false);
+            if (kind == Packet.Accepted)
+            {
+                await wire.Send(Packet.Input, VideoChannel.Request).ConfigureAwait(false);
+                await wire.Send(Packet.Input, VideoChannel.ClipRequest).ConfigureAwait(false);
+            }
             keep = kind == Packet.Accepted;
             return (kind switch
             {

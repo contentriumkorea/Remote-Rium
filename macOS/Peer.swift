@@ -101,6 +101,11 @@ final class InputReceiver {
 final class VideoChannel {
     static let request = Data(#"[{"kind":"end","video":"detail1"}]"#.utf8)
     private let lock = NSLock()
+    // A second idle "end" arrives immediately after detail1, before
+    // a viewer can send real keys. Older receivers just reset an empty ledger.
+    static let clipRequest = Data(#"[{"kind":"end","video":"clip1"}]"#.utf8)
+    private var canClip = false
+    var clips: Bool { lock.withLock { canClip } }
     private var requested = false
     var detail: Bool { lock.withLock { requested } }
     func enable() { lock.withLock { requested = true } }
@@ -122,6 +127,7 @@ final class VideoChannel {
         guard data.count < 64 else { return false }
         return lock.withLock {
             guard requested else { return false }
+            if data == Self.clipRequest && selected==0 && !canClip { canClip=true;return true }
             if data == Self.options["local"] { directTouch=false;return true }
             if data == Self.options["direct"] { directTouch=true;return true }
             if selected == 0 {

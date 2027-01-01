@@ -45,7 +45,7 @@ internal static class Core
     internal struct VideoState
     {
         public uint Width, Height, Movement, RefinedAt, NextRow, Preview, Throttled, SlowAt, Codec, Burst, Part, FollowupAt;
-        public ulong Pending, Pending2, Pending3;
+        public ulong Pending, Pending2, Pending3, Clip;
     }
     [StructLayout(LayoutKind.Sequential)]
     internal struct VideoPlan
@@ -56,6 +56,20 @@ internal static class Core
     [DllImport(Lib)] internal static extern uint rr_video_step(ref VideoState state, uint width, uint height,
         ulong dirty, uint now, uint delay, out VideoPlan plan);
     [DllImport(Lib)] internal static extern uint rr_video_polish(ref VideoState state, in VideoPlan plan, uint bytes);
+    // Capture worker only. The WebView receives a read-only copy. Keep a
+    // single tight array for a moving pane, without its desktop row padding.
+    internal static byte[] VideoRows(byte[] source,uint width,uint height,VideoPlan part,ref byte[] storage)
+    {
+        if (width==0 || height==0 || width>4096 || height>4096 || source.Length!=width*height*4 ||
+            part.X>=width || part.Y>=height || part.Width==0 || part.Height==0 ||
+            part.Width>width-part.X || part.Height>height-part.Y) throw new ArgumentException();
+        if (part.Width==width && part.Height==height) { storage=Array.Empty<byte>();return source; }
+        int stride=checked((int)part.Width*4), size=checked(stride*(int)part.Height);
+        if (storage.Length!=size) storage=new byte[size];
+        for (int row=0; row<part.Height; row++)
+            Buffer.BlockCopy(source,checked((int)(((part.Y+row)*width+part.X)*4)),storage,row*stride,stride);
+        return storage;
+    }
     internal static byte[]? VideoPacket(ReadOnlySpan<byte> encoded, uint width, uint height,
         VideoPlan part, byte codec, bool key = false)
     {
@@ -71,6 +85,7 @@ internal static class Core
         }
         frame[16]=codec;
         frame[17]=(part.Mode==4 || key) ? (byte)1 : (byte)0;
+        if (codec>=3 && (part.Width!=width || part.Height!=height)) frame[17] |= 2;
         encoded.CopyTo(frame.AsSpan(18));
         return rr_picture(frame,(uint)frame.Length)==1 ? frame : null;
     }

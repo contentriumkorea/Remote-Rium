@@ -373,7 +373,10 @@ final class Wire {
         let (kind, _) = try wire.receive(
             probe ? [.ready, .denied, .busy, .unavailable] : [.accepted, .denied, .busy, .unavailable],
             timeout: probe ? 3 : 14)
-        if kind == .accepted { try wire.send(.input,VideoChannel.request) }
+        if kind == .accepted {
+            try wire.send(.input,VideoChannel.request)
+            try wire.send(.input,VideoChannel.clipRequest)
+        }
         return (kind.result, kind == .accepted ? wire : nil)
     }
     static func probe(_ me: Machine, _ peer: Machine) async -> Network.Check {

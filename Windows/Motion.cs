@@ -47,6 +47,8 @@ internal sealed partial class Client
         private TaskCompletionSource<string>? pending;
         private long last, lastKey;
         private bool prepared;
+        private byte[] pane=Array.Empty<byte>();
+        private Core.VideoPlan previous;
         private void Receive(object? sender, CoreWebView2WebMessageReceivedEventArgs args)
         {
             if (stopped || args.Source != EncoderPage || pending == null) return;
@@ -86,6 +88,10 @@ internal sealed partial class Client
                     if (pixels == null) { await Open(); return; }
                     var web = box!.CoreWebView2;
                     if (web.Source != EncoderPage) throw new InvalidDataException();
+                    if (shared!=null && shared.Size!=(ulong)pixels.Length)
+                    {
+                        shared.Dispose(); shared=null;
+                    }
                     shared ??= web.Environment.CreateSharedBuffer((ulong)pixels.Length);
                     if (shared.Size != (ulong)pixels.Length) throw new InvalidDataException();
                     using (var stream = shared.OpenStream()) { stream.Position = 0; stream.Write(pixels); }
@@ -106,9 +112,12 @@ internal sealed partial class Client
                     prepared = true;
                 }
                 long now = Environment.TickCount64;
-                bool refresh = last == 0 || now-last > 500 || now-lastKey >= 2000;
-                var metadata = JsonSerializer.Serialize(new { width, height, refresh, reduced });
-                string response = Request(pixels, metadata, refresh ? 1050 : 500);
+                bool refresh = last == 0 || now-last > 500 || now-lastKey >= 2000 ||
+                    plan.X!=previous.X || plan.Y!=previous.Y || plan.Width!=previous.Width || plan.Height!=previous.Height;
+                var metadata = JsonSerializer.Serialize(new { width=plan.Width, height=plan.Height, refresh, reduced });
+                var sample=Core.VideoRows(pixels,width,height,plan,ref pane);
+                string response = Request(sample, metadata, refresh ? 1050 : 500);
+                previous=plan;
                 if (response.Length < 9 || response[0] is not ('K' or 'D') || (refresh && response[0]!='K')) return null;
                 bool key = response[0]=='K';
                 last = now;

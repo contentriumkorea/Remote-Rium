@@ -304,7 +304,8 @@ function connect(){
     if(k===kind.unavailable)return end('컴퓨터에서 화면 기록과 제어 권한을 확인하세요.');
     if(k===kind.close)return end('컴퓨터에서 연결을 종료했습니다.');
     if(!active&&k===kind.accepted&&!body.length){
-      active=true;send(kind.input,[{kind:'end',video:'detail1'}]);resetTimer();$('message').textContent='원격 화면을 불러오고 있습니다.';return
+      active=true;send(kind.input,[{kind:'end',video:'detail1'}]);
+      send(kind.input,[{kind:'end',video:'clip1'}]);resetTimer();$('message').textContent='원격 화면을 불러오고 있습니다.';return
     }
     if(!active)return end('연결 정보를 확인할 수 없습니다.');
     if(k===kind.audio){audio(body);return}

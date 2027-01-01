@@ -341,7 +341,9 @@ enum Interop {
         }
         let frame = try Data(contentsOf: jpeg)
         let moving = FileManager.default.fileExists(atPath:dir.appendingPathComponent("avc-0.rrd").path)
-        let names = ["native","pointer"] + (moving ? ["avc-0","avc-1","avc-2"] : []) + ["native"]
+        let clipped=FileManager.default.fileExists(atPath:dir.appendingPathComponent("pane-avc-0.rrd").path)
+        let names = ["native","pointer"] + (moving ? ["avc-0","avc-1","avc-2"] : [])
+            + (clipped ? ["pane-avc-0","pane-avc-1","pane-avc-stop"] : []) + ["native"]
         let pictures = try names.map {try Data(contentsOf:dir.appendingPathComponent($0+".rrd"))}
         if args[1] == "server" {
             let listener = try Wire.listen(on: loop, port: 0)
@@ -369,7 +371,7 @@ enum Interop {
                 "keydown ShiftRight", "keydown Digit4", "keyup Digit4", "keyup ShiftRight",
                 "keyup MetaLeft", "end"
             ]
-            check(desktop.video?.codec==1 && desktop.video?.showCursor==false,
+            check(desktop.video?.codec==1 && desktop.video?.clips==true && desktop.video?.showCursor==false,
                   "Swift keeps one cursor and negotiated fallback alongside held inputs")
             check(desktop.history.starts(with: requested), "Swift host receives one Korean switch and all nine system chords")
             check(
@@ -384,6 +386,7 @@ enum Interop {
             try wire.send(.connect, Data("test-host".utf8))
             _ = try wire.receive([.accepted])
             try wire.send(.input,VideoChannel.request)
+            try wire.send(.input,VideoChannel.clipRequest)
             let (_, sound) = try wire.receive([.audio])
             check(sound == Data(repeating: 0x42, count: 3840), "Swift receives exact stereo PCM packet")
             for i in 1...3 {

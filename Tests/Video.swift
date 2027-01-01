@@ -329,7 +329,50 @@ extension Interop {
             check(fallback[16]==1 && fallback[17]==0 && demo.video?.negotiate(option)==false,
                   "Viewer decoder fallback repaints even if capture is idle "+mode)
         }
-        let stats:[String:Any]=["multiple":multiStats,"active":activeStats,"sparse":sparseStats,"mixed":mixedStats,"motion":videoResults,"baselineRGBError":before,"nativeRGBError":firstError,"settledRGBError":after,
+        func panel(_ delta:Int) throws -> CVPixelBuffer {
+            let a=try scene(0), b=try scene(delta)
+            guard CVPixelBufferLockBaseAddress(a,[])==0,CVPixelBufferLockBaseAddress(b,.readOnly)==0 else {throw WireFailure.transport}
+            defer {CVPixelBufferUnlockBaseAddress(b,.readOnly);CVPixelBufferUnlockBaseAddress(a,[])}
+            for r in 256..<800 {
+                let x=1280*4
+                memcpy(CVPixelBufferGetBaseAddress(a)!.advanced(by:r*CVPixelBufferGetBytesPerRow(a)+x),
+                       CVPixelBufferGetBaseAddress(b)!.advanced(by:r*CVPixelBufferGetBytesPerRow(b)+x),960*4)
+            }
+            return a
+        }
+        var paneStats=[[String:Any]]()
+        do {
+            let paneSources=try [8,16,24,32].map(panel)
+            for kind in ["avc","both"] {
+                let p=MacDesktop()
+                check(p.video?.negotiate(VideoChannel.clipRequest)==false,"No clipped video before detail "+kind)
+                p.video?.enable()
+                guard p.video?.negotiate(VideoChannel.clipRequest)==true,p.video?.clips==true,
+                      p.video?.negotiate(VideoChannel.option(kind)!)==true,
+                      try p.nextFrame(surface,now:1000) != nil else {throw WireFailure.transport}
+                var sent=0,total=0,frames=0,actual=0
+                for j in 0..<33 {
+                    guard let f=try p.nextFrame(paneSources[j%4],now:UInt32(3000+17*j)) else {throw WireFailure.transport}
+                    if j==0 {continue}
+                    if j==1 && f[16]==1 {break}
+                    guard valid(f),word(f,4)==cw,word(f,6)==ch,word(f,8)==1280,word(f,10)==256,
+                          word(f,12)==960,word(f,14)==544,f[16]>=3,f[17]&2 != 0,
+                          j>1 || f[17]==3 else {throw WireFailure.transport}
+                    if j<=3 {try f.write(to:dir.appendingPathComponent("pane-"+kind+"-"+String(j-1)+".rrd"))}
+                    sent+=f.count;total+=word(f,12)*word(f,14);frames+=1;actual=Int(f[16])
+                }
+                if frames==0 {continue}
+                check(frames==32 && total==960*544*32,"Bounded 4K clip through 32 pictures "+kind)
+                guard let f=try p.nextFrame(nil,now:3800) else {throw WireFailure.transport}
+                check(valid(f) && f[16]==1 && word(f,8)==1280 && word(f,10)==256 && word(f,12)==960 &&
+                      word(f,14)==544,"Pane-only still recovery "+kind)
+                try f.write(to:dir.appendingPathComponent("pane-"+kind+"-stop.rrd"))
+                paneStats.append(["mode":kind,"codec":actual,"frames":frames,"encodedPixels":total,
+                     "canvasPixels":cw*ch*frames,"bytes":sent,"refreshBytes":f.count,
+                     "source":"960 x 544 moving typography in a stationary 3840 x 2160 desktop"])
+            }
+        }
+        let stats:[String:Any]=["pane":paneStats,"multiple":multiStats,"active":activeStats,"sparse":sparseStats,"mixed":mixedStats,"motion":videoResults,"baselineRGBError":before,"nativeRGBError":firstError,"settledRGBError":after,
             "baselineBytes":old.count,"firstNativeBytes":full.count,"losslessRefreshBytes":polishBytes,
             "pointerBytes":patch.count,"refinedRows":rows,"width":cw,"height":ch,"samplePixels":Int(sample.width*sample.height)]
         try JSONSerialization.data(withJSONObject:stats,options:[.prettyPrinted,.sortedKeys])

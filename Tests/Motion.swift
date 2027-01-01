@@ -82,7 +82,7 @@ import WebKit
                 check(try await run("const last=sample();return await present(raw)&&sample()!==last&&requests.length===1",
                                     mode+"-"+String(i)),"hardware picture decoded "+mode+" "+String(i))
             }
-            // Frame 2 returns the synthetic content to its initial position.
+            // Full frame 2 returns the synthetic content to its initial position.
             // Read only the same 640 x 128 region at the lower left used by the still tests.
             let measurement=try await view.callAsyncJavaScript("""
                 const ref=new Image();ref.src='data:image/png;base64,'+original;await ref.decode();
@@ -105,6 +105,31 @@ import WebKit
                 try{rrAccess(picture.subarray(18),{...box,width:box.width-32});return false}catch{}
                 return true
                 """,mode+"-0"),"reject mismatched sequence and canvas "+mode)
+            if FileManager.default.fileExists(atPath:dir.appendingPathComponent("pane-"+mode+"-0.rrd").path) {
+                check(try await run("""
+                    window.outside=sample();
+                    window.priorPixels=new Uint32Array(canvas.getContext('2d').getImageData(0,0,3840,2160).data.buffer);
+                    window.inside=()=>canvas.getContext('2d').getImageData(1280,256,180,90).data.join(',');
+                    const old=inside();return await present(raw)&&inside()!==old&&sample()===outside
+                    ""","pane-"+mode+"-0"),"Video crop preserves original 4K background "+mode)
+                for part in ["1","2","stop"] {
+                    check(try await run("""
+                        const old=inside();
+                        return await present(raw)&&inside()!==old&&sample()===outside&&canvas.width===3840&&canvas.height===2160&&requests.length===1
+                        ""","pane-"+mode+"-"+part),"Clip coordinates and unchanged text "+mode+" "+part)
+                }
+                check(try await run("""
+                    const pixels=new Uint32Array(canvas.getContext('2d').getImageData(0,0,3840,2160).data.buffer);
+                    let insideDelta=0,outsideDelta=0;
+                    for(let j=0;j<pixels.length;j++)if(priorPixels[j]!==pixels[j]){
+                        const x=j%3840,y=Math.floor(j/3840);
+                        if(x>=1280&&x<2240&&y>=256&&y<800)insideDelta++;else outsideDelta++
+                    }
+                    window.priorPixels=null;return insideDelta>0 && outsideDelta===0
+                    """),"All 7772160 surrounding pixels unchanged "+mode)
+                check(try await run("return await present(raw)&&requests.length===1",mode+"-0"),
+                      "Decoder returns from cropped to full video "+mode)
+            }
             check(try await run("""
                 const bad=rrUnpack(raw);bad[18]=64;
                 return await present(bad)&&await present(raw)&&requests.length===2&&requests[1]==='image'

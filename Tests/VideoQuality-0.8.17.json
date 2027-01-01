@@ -34,7 +34,7 @@
       "firstBytes": 696452,
       "frames": 32,
       "mode": "avc",
-      "seconds": 0.9807629583228845,
+      "seconds": 0.9505022499943152,
       "source": "synthetic 4K typography translated 8 pixels per step"
     },
     {
@@ -44,7 +44,7 @@
       "firstBytes": 771516,
       "frames": 32,
       "mode": "both",
-      "seconds": 0.568548750015907,
+      "seconds": 0.5581864999840036,
       "source": "synthetic 4K typography translated 8 pixels per step"
     }
   ],
@@ -69,6 +69,28 @@
     }
   ],
   "nativeRGBError": 1.3702677408854167,
+  "pane": [
+    {
+      "bytes": 145696,
+      "canvasPixels": 265420800,
+      "codec": 3,
+      "encodedPixels": 16711680,
+      "frames": 32,
+      "mode": "avc",
+      "refreshBytes": 193709,
+      "source": "960 x 544 moving typography in a stationary 3840 x 2160 desktop"
+    },
+    {
+      "bytes": 130001,
+      "canvasPixels": 265420800,
+      "codec": 4,
+      "encodedPixels": 16711680,
+      "frames": 32,
+      "mode": "both",
+      "refreshBytes": 193709,
+      "source": "960 x 544 moving typography in a stationary 3840 x 2160 desktop"
+    }
+  ],
   "pointerBytes": 465,
   "refinedRows": 2160,
   "samplePixels": 81920,

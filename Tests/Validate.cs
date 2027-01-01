@@ -104,6 +104,32 @@ Assert(!channel.ShowCursor && channel.Negotiate("""[{"kind":"video","mode":"dire
 Assert(channel.Negotiate(VideoChannel.Option("both")!) && channel.Codec==4 &&
        channel.Negotiate(VideoChannel.Option("image")!) && channel.Codec==1 &&
        !channel.Negotiate(VideoChannel.Option("both")!), "Only one video upgrade and recovery per desktop");
+{
+    var pane = new VideoChannel();
+    Assert(!pane.Negotiate(VideoChannel.ClipRequest) && !pane.Clips, "Clip mode requires the original detail greeting");
+    pane.Detail=true;
+    Assert(pane.Negotiate(VideoChannel.ClipRequest) && pane.Clips && pane.Negotiate(VideoChannel.Option("avc")!) &&
+           !pane.Negotiate(VideoChannel.ClipRequest), "Only a new viewer asks for clipped motion before codec selection");
+    var state=new Core.VideoState {Codec=0x103};
+    const ulong box=(1280UL<<48)|(256UL<<32)|(960UL<<16)|544;
+    Assert(Core.rr_video_step(ref state,3840,2160,0,0,0,out _)==1 &&
+        Core.rr_video_step(ref state,3840,2160,box,40,0,out _)==1 &&
+        Core.rr_video_step(ref state,3840,2160,box,60,0,out var p)==1 && p.Mode==5 &&
+        p.X==1280 && p.Y==256 && p.Width==960 && p.Height==544 && state.Clip==box &&
+        Core.rr_video_step(ref state,3840,2160,0,280,0,out p)==1 && p.Mode==1 && p.Width==960 && state.Clip==0,
+        "Windows clip and idle recovery share host coordinates");
+    var rows=Enumerable.Range(0,6*5*4).Select(i=>(byte)i).ToArray();
+    byte[] crop=Array.Empty<byte>();
+    var plan=new Core.VideoPlan{X=1,Y=2,Width=3,Height=2,Mode=5};
+    var small=Core.VideoRows(rows,6,5,plan,ref crop);
+    Assert(small.SequenceEqual(rows.Skip(52).Take(12).Concat(rows.Skip(76).Take(12))) &&
+           ReferenceEquals(small,Core.VideoRows(rows,6,5,plan,ref crop)), "Windows cropped BGRA rows preserve pitch and storage");
+    plan.X=5;
+    bool invalid=false;
+    try{Core.VideoRows(rows,6,5,plan,ref crop);}catch(ArgumentException){invalid=true;}
+    Assert(invalid && ReferenceEquals(rows,Core.VideoRows(rows,6,5,new Core.VideoPlan{Width=6,Height=5},ref crop))
+        && crop.Length==0,"Invalid clip rejected and full surface reused without copying");
+}
 var memory = System.Runtime.InteropServices.Marshal.AllocHGlobal(1600);
 try
 {

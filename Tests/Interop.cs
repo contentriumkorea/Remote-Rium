@@ -84,7 +84,9 @@ internal static class Interop
             return;
         }
         bool moving=File.Exists(Path.Combine(path,"avc-0.rrd"));
-        string[] names=moving ? ["native","pointer","avc-0","avc-1","avc-2","native"] : ["native","pointer","native"];
+        bool clipped=File.Exists(Path.Combine(path,"pane-avc-0.rrd"));
+        string[] names=["native","pointer",.. (moving ? new[]{"avc-0","avc-1","avc-2"} : Array.Empty<string>()),
+            .. (clipped ? new[]{"pane-avc-0","pane-avc-1","pane-avc-stop"} : Array.Empty<string>()),"native"];
         byte[][] frames=names.Select(n=>File.ReadAllBytes(Path.Combine(path,n+".rrd"))).ToArray();
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(14));
         if (args[1] == "server")
@@ -111,7 +113,7 @@ internal static class Interop
                 "keydown ShiftRight", "keydown Digit4", "keyup Digit4", "keyup ShiftRight",
                 "keyup MetaLeft", "end"
             ];
-            Check(desktop.Video.Codec==1 && !desktop.Video.ShowCursor,
+            Check(desktop.Video.Codec==1 && desktop.Video.Clips && !desktop.Video.ShowCursor,
                 ".NET keeps one cursor and negotiated fallback alongside held inputs");
             Check(desktop.History.Take(requested.Length).SequenceEqual(requested),
                 ".NET host receives one Korean switch and all nine system chords");
@@ -137,6 +139,7 @@ internal static class Interop
             await wire.Send(Packet.Connect, Encoding.UTF8.GetBytes("test-host"));
             _ = await wire.Receive(6, Packet.Accepted);
             await wire.Send(Packet.Input,VideoChannel.Request);
+            await wire.Send(Packet.Input,VideoChannel.ClipRequest);
             var (_, audio) = await wire.Receive(6, Packet.Audio);
             Check(audio.Length == 3840 && audio.All(b => b == 0x42), ".NET receives exact stereo PCM packet");
             for (int i = 1; i <= 3; i++)

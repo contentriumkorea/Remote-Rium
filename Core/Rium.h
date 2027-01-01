@@ -37,17 +37,18 @@ uint32_t rr_picture(const uint8_t *bytes, uint32_t length);
 uint32_t rr_detail_size(uint32_t width, uint32_t height);
 typedef struct {
     uint32_t width, height, movement, refined_at, next_row, preview, throttled, slow_at;
-    uint32_t codec, burst; /* codec 3 AVC, 4 HEVC. Set by the negotiated capture adapter. */
+    uint32_t codec, burst; /* 3 AVC, 4 HEVC, OR 0x100 when clip support was signalled */
     uint32_t part; /* zero or the next subdivision of an oversized idle band */
     uint32_t followup_at; /* ephemeral opportunity after a small patch */
     uint64_t pending, pending2, pending3; /* oldest first, coordinates only */
+    uint64_t clip; /* stable motion rectangle, zero for full frames */
 } RRVideoState;
 /* Returns x:y:w:h as four 16-bit fields. Zero means unchanged, UINT64_MAX invalid.
    Pass this result to rr_video_step on the same state before scanning again.
    Without a fresh surface, call rr_video_step with dirty=0 to drain any pending region. */
 uint64_t rr_regions(const uint8_t *source, uint32_t bytes, uint32_t pitch, uint32_t w, uint32_t h, uint8_t *shadow, uint32_t capacity, RRVideoState *state);
 typedef struct {
-    /* mode = 0 idle, 1 JPEG, 2 prefer PNG, 3 idle PNG, 4 preview, 5 full video */
+    /* mode = 0 idle, 1 JPEG, 2 prefer PNG, 3 idle PNG, 4 preview, 5 video */
     uint32_t x, y, width, height, mode;
 } RRVideoPlan;
 uint32_t rr_video_step(RRVideoState *state, uint32_t w, uint32_t h, uint64_t dirty, uint32_t now, uint32_t delay, RRVideoPlan *plan);

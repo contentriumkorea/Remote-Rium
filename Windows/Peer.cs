@@ -88,6 +88,9 @@ internal sealed class InputReceiver(Action<JsonElement> apply, bool browser = fa
 internal sealed class VideoChannel
 {
     internal static readonly byte[] Request = Encoding.UTF8.GetBytes("""[{"kind":"end","video":"detail1"}]""");
+    // Compatible with old receivers while the input ledger is still empty.
+    internal static readonly byte[] ClipRequest = """[{"kind":"end","video":"clip1"}]"""u8.ToArray();
+    internal volatile bool Clips;
     internal volatile bool Detail;
     internal volatile uint Codec;
     private volatile bool directTouch;
@@ -103,6 +106,7 @@ internal sealed class VideoChannel
     internal bool Negotiate(ReadOnlySpan<byte> data)
     {
         if (!Detail) return false;
+        if (!Clips && Codec==0 && data.SequenceEqual(ClipRequest)) { Clips=true;return true; }
         if (data.SequenceEqual("""[{"kind":"video","mode":"direct"}]"""u8)) directTouch = true;
         else if (data.SequenceEqual("""[{"kind":"video","mode":"local"}]"""u8)) directTouch = false;
         else if (Codec == 0 && data.SequenceEqual(avc)) Codec = 3;

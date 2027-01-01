@@ -28,10 +28,11 @@ function rrBox(bytes) {
   const width=u(4),height=u(6),x=u(8),y=u(10),w=u(12),h=u(14),codec=bytes[16],scaled=bytes[17];
   const full=w===width&&h===height;
   if(Math.min(width,height)<2||Math.max(width,height)>4096||Math.min(width,height)>2400||
-    !w||!h||x+w>width||y+h>height||![1,2,3,4].includes(codec)||scaled>1||
-    (codec===2&&(scaled||w*h>524288))||(codec===1&&scaled&&!full)||
-    (codec>=3&&(!full||(w|h)&1||Math.min(w,h)<64)))throw Error('bounds');
-  return {width,height,x,y,w,h,codec,scaled:codec===1&&!!scaled,key:codec>=3&&!!scaled,full}
+    !w||!h||x+w>width||y+h>height||![1,2,3,4].includes(codec)||scaled>3||
+    (codec===2&&(scaled||w*h>524288))||(codec===1&&(scaled>1||scaled&&!full))||
+    (codec>=3&&((width|height|x|y|w|h)&1||Math.min(w,h)<64||
+     (full?scaled>1:scaled<2||Math.min(w,h)<128||w*h>width*height/2))))throw Error('bounds');
+  return {width,height,x,y,w,h,codec,scaled:codec===1&&!!scaled,key:codec>=3&&!!(scaled&1),full}
 }
 function rrCheckSource(bytes,box){
   // Browser sessions lack the native Rust preflight, so also cap decoded
@@ -204,24 +205,30 @@ async function rrVideo(canvas,box,data,alive,choose){
   };
   try{
     if(canvas.width!==box.width||canvas.height!==box.height)throw Error('canvas');
-    rrAccess(data,box);
-    if(state.codec!==box.codec||!state.decoder){
+    // Decoder dimensions describe the bitstream, not the desktop. The
+    // compositor keeps the original canvas and all pointer coordinates.
+    const coded={...box,width:box.w,height:box.h};
+    rrAccess(data,coded);
+    if(state.codec!==box.codec||!state.decoder||state.x!==box.x||state.y!==box.y||
+       state.w!==box.w||state.h!==box.h){
       if(!box.key)throw Error('missing keyframe');
+      const token={};state.decoderToken=token;
       state.decoder?.close();
-      state.codec=box.codec;
+      Object.assign(state,{codec:box.codec,x:box.x,y:box.y,w:box.w,h:box.h});
       state.decoder=new VideoDecoder({
         output(frame){
           try{
-            if(!current()||state.mode==='image')return;
+            if(!current()||state.mode==='image'||state.decoderToken!==token)return;
             const w=frame.displayWidth,h=frame.displayHeight;
-            if(frame.timestamp!==state.stamp||w!==canvas.width||h!==canvas.height||
+            if(frame.timestamp!==state.stamp||w!==state.w||h!==state.h||
+               state.x+w>canvas.width||state.y+h>canvas.height||
                frame.codedWidth>w+63||frame.codedHeight>h+63)throw Error('video');
-            canvas.getContext('2d',{alpha:false}).drawImage(frame,0,0,w,h);
+            canvas.getContext('2d',{alpha:false}).drawImage(frame,state.x,state.y,w,h);
             state.pending?.(true)
           }catch{fail()}finally{frame.close()}
-        },error:fail
+        },error(){if(state.decoderToken===token)fail()}
       });
-      state.decoder.configure(rrConfig(box,box.codec))
+      state.decoder.configure(rrConfig(coded,box.codec))
     }
     const ok=await new Promise((resolve,reject)=>{
       const timer=setTimeout(()=>state.pending?.(false),box.key?1500:750);

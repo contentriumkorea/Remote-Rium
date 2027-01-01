@@ -13,6 +13,7 @@ final class MacDesktop: NSObject, SharedDesktop, SCStreamOutput, SCStreamDelegat
     private var encoder: MotionEncoder?
     private var videoFailed=false, hasFallback=false
     private var lastVideo: UInt32?
+    private var videoOrigin: (UInt32,UInt32) = (0,0)
     private var lastSurface: CVPixelBuffer?
     private var shadow = Data()
     private var samples = Data()
@@ -228,6 +229,27 @@ final class MacDesktop: NSObject, SharedDesktop, SCStreamOutput, SCStreamDelegat
                        bytes.bindMemory(to:UInt8.self).baseAddress,UInt32(bytes.count),&state)
         }
     }
+    // Copy only the negotiated rows. The shadow is already the newest tightly
+    // packed BGRA image and belongs to this sender, never to the display thread.
+    private func movieSurface(_ source:CVPixelBuffer,_ plan:RRVideoPlan)->CVPixelBuffer? {
+        let w=CVPixelBufferGetWidth(source),h=CVPixelBufferGetHeight(source)
+        let x=Int(plan.x),y=Int(plan.y),dx=Int(plan.width),dy=Int(plan.height)
+        if dx==w && dy==h {return source}
+        guard x+dx<=w,y+dy<=h,shadow.count==w*h*4 else {return nil}
+        var sample:CVPixelBuffer?
+        let attrs=[kCVPixelBufferIOSurfacePropertiesKey:[:] as [String:Any]] as CFDictionary
+        guard CVPixelBufferCreate(kCFAllocatorDefault,dx,dy,kCVPixelFormatType_32BGRA,attrs,&sample)==kCVReturnSuccess,
+              let sample,CVPixelBufferLockBaseAddress(sample,[])==kCVReturnSuccess else {return nil}
+        defer {CVPixelBufferUnlockBaseAddress(sample,[])}
+        let pitch=CVPixelBufferGetBytesPerRow(sample)
+        guard let base=CVPixelBufferGetBaseAddress(sample),pitch>=dx*4 else {return nil}
+        shadow.withUnsafeBytes { bytes in
+            for row in 0..<dy {
+                base.advanced(by:row*pitch).copyMemory(from:bytes.baseAddress!.advanced(by:((y+row)*w+x)*4),byteCount:dx*4)
+            }
+        }
+        return sample
+    }
     // Also used by the offline, synthetic capture tests. No OS permissions involved.
     func nextFrame(_ buffer: CVPixelBuffer?, now: UInt32) throws -> Data? {
         let detail=channel.detail
@@ -249,26 +271,30 @@ final class MacDesktop: NSObject, SharedDesktop, SCStreamOutput, SCStreamDelegat
             encoder=nil; lastVideo=nil; hasFallback=true
         }
         if let lastVideo, now &- lastVideo > 3000 { encoder=nil;self.lastVideo=nil }
-        state.codec=videoFailed ? 0 : choice
+        state.codec=videoFailed ? 0 : choice | (channel.clips ? 0x100 : 0)
         let delta = buffer != nil || state.width==0 ? try changed(surface,width,height) : 0
         var plan=RRVideoPlan()
         let delay=channel.delay; channel.delay=0
         guard rr_video_step(&state,w,h,delta,now,delay,&plan)==1 else { throw WireFailure.transport }
         if plan.mode==0 { return nil }
         if plan.mode==5 {
-            let refresh = encoder == nil || encoder?.width != width || encoder?.height != height
+            let dx=Int(plan.width),dy=Int(plan.height)
+            let refresh = encoder == nil || encoder?.width != dx || encoder?.height != dy
             if refresh {
-                encoder=MotionEncoder(width:width,height:height,codec:UInt8(choice))
-                if choice==4 && encoder==nil { encoder=MotionEncoder(width:width,height:height,codec:3) }
+                encoder=nil
+                encoder=MotionEncoder(width:dx,height:dy,codec:UInt8(choice))
+                if choice==4 && encoder==nil { encoder=MotionEncoder(width:dx,height:dy,codec:3) }
             }
-            let sync=refresh || lastVideo.map { now &- $0 > 500 } != false
-            if let encoder, let encoded=encoder.frame(surface,reduced:state.throttled != 0,refresh:sync),
+            let sync=refresh || videoOrigin != (plan.x,plan.y) || lastVideo.map { now &- $0 > 500 } != false
+            videoOrigin=(plan.x,plan.y)
+            if let encoder, let sample=movieSurface(surface,plan),
+               let encoded=encoder.frame(sample,reduced:state.throttled != 0,refresh:sync),
                let frame=Self.packet(encoded.bytes,canvas:(w,h),part:plan,codec:encoder.codec,preview:encoded.key) {
                 lastVideo=now
                 return frame
             }
             // Never wait indefinitely for a busy or unsupported hardware encoder.
-            videoFailed=true; encoder=nil; plan.mode=1; state.preview=0
+            videoFailed=true; encoder=nil; plan.mode=1; state.preview=0; state.clip=0
         }
         let image=CIImage(cvPixelBuffer:surface)
         var segment=image
@@ -302,7 +328,8 @@ final class MacDesktop: NSObject, SharedDesktop, SCStreamOutput, SCStreamDelegat
             guard word<=65535 else { return nil }
             frame.append(UInt8(word>>8));frame.append(UInt8(word&255))
         }
-        frame.append(codec);frame.append(preview ? 1 : 0)
+        let clip=codec>=3 && (part.width != canvas.0 || part.height != canvas.1)
+        frame.append(codec);frame.append((preview ? 1 : 0) | (clip ? 2 : 0))
         frame.append(data)
         let count=UInt32(clamping:frame.count)
         let valid=frame.withUnsafeBytes { rr_picture($0.bindMemory(to:UInt8.self).baseAddress,count) }
