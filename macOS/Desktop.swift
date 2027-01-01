@@ -364,12 +364,19 @@ final class MacPointer {
     private let bounds: CGRect
     private let post: (CGEvent) -> Void
     private let language: () -> Void
+    private let frontApp: () -> String?
+    private static let browsers: Set<String> = [
+        "com.apple.Safari", "com.google.Chrome", "com.microsoft.edgemac", "org.mozilla.firefox"
+    ]
     // Device bits distinguish a held right modifier from its left counterpart.
     private var sideFlags = UInt(0)
     private var wheelX = 0.0, wheelY = 0.0
     private var pinch = RRPinch()
     private var heldZoomKeys = Set<CGKeyCode>()
-    init(bounds: CGRect, language: @escaping () -> Void = {}, post: @escaping (CGEvent) -> Void = { $0.post(tap: .cghidEventTap) }) {
+    init(bounds: CGRect, language: @escaping () -> Void = {},
+         frontApp: @escaping () -> String? = { NSWorkspace.shared.frontmostApplication?.bundleIdentifier },
+         post: @escaping (CGEvent) -> Void = { $0.post(tap: .cghidEventTap) }) {
+        self.frontApp = frontApp
         self.bounds = bounds
         self.language = language
         self.post = post
@@ -419,6 +426,20 @@ final class MacPointer {
         }
         if let code = f["code"] as? String, let n = Physical.ids[code] {
             let down = kind == "keydown"
+            if let action = Physical.browserKeys[code] {
+                // Look up the local foreground bundle only for a new browser
+                // action. Never report it to the viewer or keep it in session state.
+                guard down, f["repeat"] as? Bool != true, sideFlags == 0, mods & 15 == 0,
+                      let id = frontApp(), Self.browsers.contains(id),
+                      let press = CGEvent(keyboardEventSource:source,virtualKey:action,keyDown:true),
+                      let release = CGEvent(keyboardEventSource:source,virtualKey:action,keyDown:false) else { return }
+                // Both edges travel together. No virtual Command key remains held
+                // if the window changes or the network drops before physical up.
+                if code != "BrowserStop" { flags.insert(.maskCommand) }
+                send(press)
+                send(release)
+                return
+            }
             if let key = Physical.media.first(where: { $0.value == code })?.key {
                 let state = (down ? 0xa00 : 0xb00) | ((f["repeat"] as? Bool == true) ? 1 : 0)
                 let e = NSEvent.otherEvent(

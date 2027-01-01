@@ -156,13 +156,14 @@ enum Interop {
                 guard events.count == 4, !sent.active else { throw WireFailure.protocolError }
                 var output = [CGEvent]()
                 let receiver = MacPointer(bounds: .init(x: 0, y: 0, width: 1, height: 1),
-                    post: { output.append($0) })
+                    frontApp: { "com.google.Chrome" }, post: { output.append($0) })
                 let target = InputReceiver(receiver.accept)
                 try target.accept(JSONSerialization.data(withJSONObject: events))
                 let media = Physical.media.first(where: { $0.value == code })?.key
                 let source = id < 127 || media != nil
                 let nativeKey = code == "Help" ? Int64(kVK_Help)
-                    : code == "NumpadClear" ? Int64(kVK_ANSI_KeypadClear) : Int64(id)
+                    : code == "NumpadClear" ? Int64(kVK_ANSI_KeypadClear)
+                    : Int64(Physical.browserKeys[code] ?? UInt16(id))
                 let supported = nativeKey < 127 || media != nil
                 guard !target.active, output.count == (supported ? 2 : 0) else { throw WireFailure.protocolError }
                 if let media {
@@ -216,7 +217,7 @@ enum Interop {
                 if i % 2 == 0 { decoded += String(decoding:units.prefix(n),as:UTF16.self) }
             }
             check(decoded == sample && phoneEvents.count == 6, "Mac mobile text preserves Korean and supplementary Unicode without clipboard events")
-            for invalid in [["kind":"keydown","code":"MetaLeft"], ["kind":"text","text":"A\nB"],
+            for invalid in [["kind":"keydown","code":"MetaLeft"],["kind":"keydown","code":"BrowserBack"], ["kind":"text","text":"A\nB"],
                 ["kind":"text","text":String(repeating:"A",count:129)]] {
                 let bytes = try JSONSerialization.data(withJSONObject:[invalid])
                 guard (try? phone.accept(bytes)) == nil else { throw WireFailure.protocolError }
@@ -311,6 +312,42 @@ enum Interop {
                   synthetic[3].flags.rawValue & 6 == 4 && synthetic[3].type == .leftMouseDown &&
                   synthetic[6].flags.rawValue & 0x207f == 0 && !synthetic[6].flags.contains(.maskShift),
                 "Release one Shift, retain the other for click, then reset all sides on disconnect")
+            let browserActions=["BrowserBack":kVK_ANSI_LeftBracket,"BrowserForward":kVK_ANSI_RightBracket,
+                                "BrowserRefresh":kVK_ANSI_R,"BrowserStop":kVK_Escape]
+            for bundle in ["com.apple.Safari","com.google.Chrome","com.microsoft.edgemac","org.mozilla.firefox",
+                           "com.apple.TextEdit","com.google.Chrome.Helper",""] {
+                var count=0
+                let adapter=MacPointer(bounds:.init(x:0,y:0,width:112,height:78),
+                    frontApp:{ count+=1;return bundle.isEmpty ? nil:bundle },post:{synthetic.append($0)})
+                let remote=InputReceiver(adapter.accept)
+                func deliver(_ events:[Frame]) throws {
+                    try remote.accept(JSONSerialization.data(withJSONObject:events))
+                }
+                let allowed=["com.apple.Safari","com.google.Chrome","com.microsoft.edgemac","org.mozilla.firefox"].contains(bundle)
+                for (action,key) in browserActions {
+                    synthetic.removeAll()
+                    let start:Frame=["kind":"begin","caps":true]
+                    let down:Frame=["kind":"keydown","code":action]
+                    let auto:Frame=["kind":"keydown","code":action,"repeat":true]
+                    let up:Frame=["kind":"keyup","code":action]
+                    let before=count
+                    try deliver([start,down,auto,down,auto])
+                    try deliver([up,up,["kind":"end"]])
+                    check(!remote.active && count==before+1 && (allowed ?
+                          synthetic.map{$0.type} == [.keyDown,.keyUp] && synthetic.allSatisfy{
+                             $0.getIntegerValueField(.keyboardEventKeycode)==Int64(key) &&
+                             $0.flags.contains(.maskCommand)==(action != "BrowserStop") && $0.flags.contains(.maskAlphaShift)
+                          } : synthetic.isEmpty),
+                          "Browser action is bounded to one supported foreground pair "+bundle+" "+action)
+                    synthetic.removeAll()
+                    try deliver([start,["kind":"keydown","code":"Fn"],down,["kind":"keyup","code":"Fn"],auto,up,
+                                 ["kind":"keydown","code":"ShiftLeft"],down,up,["kind":"keyup","code":"ShiftLeft"],
+                                 ["kind":"mousedown","x":0.1,"y":0.2,"button":4],down,up,["kind":"mouseup","x":0.1,"y":0.2,"button":4],
+                                 ["kind":"keydown","code":"KeyR"],down,up,["kind":"end"]])
+                    check(count==before+1 && synthetic.count==8 && !remote.active,
+                          "No foreground lookup or conversion during a held modifier, button or letter "+action)
+                }
+            }
             for initial in [false,true] {
                 for repeats in [0,1,2,15] {
                     synthetic.removeAll()

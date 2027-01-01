@@ -57,6 +57,15 @@ final class InputReceiver {
                     if kind == "keydown", f["repeat"] as? Bool != true { emit(["kind": "language"]) }
                     continue
                 }
+                if Physical.browserKeys[code] != nil {
+                    // Consume a chord without converting it into an unrelated shortcut.
+                    // Keep the edge in the ledger so an auto-repeat cannot turn a
+                    // blocked press into a new action after the other key goes up.
+                    let alone = input.keys.isEmpty && input.buttons.isEmpty
+                    let edges = input.key(code, down: kind == "keydown", repeated: f["repeat"] as? Bool == true)
+                    if alone && kind == "keydown" { edges.forEach(emit) }
+                    continue
+                }
                 if code == "CapsLock" {
                     input.receiveLock(down: kind == "keydown", repeated: f["repeat"] as? Bool == true).forEach(emit)
                 } else {

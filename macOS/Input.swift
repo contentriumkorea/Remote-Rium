@@ -32,6 +32,12 @@ enum Physical {
         default: return number
         }
     }
+    // Dedicated PC browser keys have no matching Carbon virtual key. The
+    // receiver handles these only as standalone commands in a supported browser.
+    static let browserKeys: [String: CGKeyCode] = [
+        "BrowserBack": CGKeyCode(kVK_ANSI_LeftBracket), "BrowserForward": CGKeyCode(kVK_ANSI_RightBracket),
+        "BrowserRefresh": CGKeyCode(kVK_ANSI_R), "BrowserStop": CGKeyCode(kVK_Escape)
+    ]
     static let media: [Int: String] = [
         0: "AudioVolumeUp", 1: "AudioVolumeDown", 7: "AudioVolumeMute", 16: "MediaPlayPause",
         17: "MediaTrackNext", 18: "MediaTrackPrevious",

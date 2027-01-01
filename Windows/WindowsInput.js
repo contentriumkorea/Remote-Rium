@@ -92,7 +92,10 @@
       }
       if(!directsInput())return;
       stop(e);
-      const code=e.key==='HangulMode'?'Lang1':e.key==='HanjaMode'?'Lang2':e.code;
+      // Some keyboard and mouse drivers deliver a named browser action
+      // without a physical code. Leave ordinary mouse button events separate.
+      const browserKey=(!e.code||e.code==='Unidentified')&&/^Browser(Back|Forward|Refresh|Stop)$/.test(e.key);
+      const code=e.key==='HangulMode'?'Lang1':e.key==='HanjaMode'?'Lang2':browserKey?e.key:e.code;
       if(!code)return;
       const event={op:'input',basic:!command,kind:type,code,repeat:e.repeat,caps:e.getModifierState('CapsLock')};
       // IME drivers may supply only a keydown for 한/영 and 한자. Mirror the

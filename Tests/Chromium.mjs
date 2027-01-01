@@ -613,6 +613,17 @@ try {
   check(from(mark).map(e=>e.kind).join(' ')==='begin mousemove keydown keyup'&&
     await js('document.documentElement.textContent.includes("커맨드 모드 OFF")'),
     'Ordinary input resumes after OFF without claiming the keyboard or showing ON');
+  for(const [action,vk] of [['BrowserBack',166],['BrowserForward',167],['BrowserRefresh',168],['BrowserStop',169]]){
+    mark=sent.length;
+    await key(action,vk);await key(action,vk,false);
+    check(edges(from(mark)).join(' ')==='keydown '+action+' keyup '+action,'Dedicated Windows shortcut '+action);
+    mark=sent.length;
+    for(const type of ['rawKeyDown','keyUp']){
+      await send('Input.dispatchKeyEvent',{type,code:'Unidentified',key:action,windowsVirtualKeyCode:vk});
+      await pump()
+    }
+    check(edges(from(mark)).join(' ')==='keydown '+action+' keyup '+action,'Browser action without driver code '+action)
+  }
   mark=sent.length;
   await toggle();
   await key('AltRight',165,true,1);await key('AltRight',165,false);
