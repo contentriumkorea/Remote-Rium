@@ -60,7 +60,8 @@ h1{font-size:clamp(22px,6.6vw,31px);line-height:1.26;letter-spacing:-.04em;margi
 #composer{padding-bottom:0}#composer input{background:var(--button);border:1px solid var(--edge);border-radius:12px;padding:9px 12px;flex:1;min-width:0;font-size:16px;user-select:text;-webkit-user-select:text}
 #composer button{flex-shrink:0}
 #keys.open,#composer.open{display:flex}
-#keyboard[aria-pressed=true]{color:var(--accent);background:var(--blue-bg)}
+#keyboard[aria-pressed=true],#keyboard.hasDraft{color:var(--accent);background:var(--blue-bg)}
+#keyboard.hasDraft::after{content:"";width:5px;height:5px;flex:none;border-radius:50%;background:currentColor}
 @media(max-width:390px){#tools button{font-size:13px;padding:0 8px;gap:5px}#tools svg{width:17px}header{padding:12px}#keys{gap:5px}}
 @media(max-width:340px){#tools svg{display:none}#tools,#keys{gap:4px;padding-inline:6px}#tools button{font-size:12px;padding:0 7px}}
 @media(orientation:landscape) and (max-height:580px){
@@ -138,7 +139,7 @@ h1{font-size:clamp(22px,6.6vw,31px);line-height:1.26;letter-spacing:-.04em;margi
   <button id="commit" class="primary" disabled>보내기</button><button data-key="Enter">Enter</button>
  </div>
  <div id="tools">
-  <button id="keyboard" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M6 9h.4m3.5 0h.4m3.5 0h.4m3.5 0h.4M6 12h.4m3.5 0h.4m3.5 0h.4m3.5 0h.4M9 15h6"/></svg>키보드</button>
+  <button id="keyboard" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M6 9h.4m3.5 0h.4m3.5 0h.4m3.5 0h.4M6 12h.4m3.5 0h.4m3.5 0h.4m3.5 0h.4M9 15h6"/></svg><span id="keyboardLabel">키보드</span></button>
   <button id="right">우클릭</button>
   <button id="fit">확대</button>
   <button id="full">전체 화면</button>
@@ -330,7 +331,7 @@ function point(kind,p,button=0,clicks=1){return {kind,x:p.x,y:p.y,button,clicks}
 function focusStage(){
   // A user-selected target owns editing keys, never the whole page. Keep
   // a draft or an open IME local even when a new pointer event arrives.
-  if(ready&&active&&!document.hidden&&$('composer').hidden&&!textField.value&&!composing&&
+  if(ready&&active&&!document.hidden&&$('composer').hidden&&!composing&&
      document.activeElement!==stage)stage.focus({preventScroll:true})
 }
 function tap(p,button=0){
@@ -617,7 +618,7 @@ stage.addEventListener('wheel',e=>{
 },{passive:false});
 function key(code){return events({kind:'keydown',code},{kind:'keyup',code})}
 const textField=$('text'),draftLimit=1024,unitLimit=128;
-let composing=false,settledAt=-Infinity;
+let composing=false,settledAt=-Infinity,resumeKey='';
 const invalidText=/[\u0000-\u001f\u007f-\u009f\ud800-\udfff\u2028\u2029]/u;
 const segmenter=typeof Intl.Segmenter==='function'?new Intl.Segmenter('ko',{granularity:'grapheme'}):null;
 // Only the focused stage or empty text field may repeat an editing key.
@@ -627,7 +628,7 @@ const editKeys=new Set(['Backspace','Delete','ArrowLeft','ArrowRight','ArrowUp',
 const editOwners=new Map();
 function keepEditsLocal(){for(const code of editOwners.keys())editOwners.set(code,false)}
 function showKeys(open){
-  editOwners.clear();
+  editOwners.clear();resumeKey='';
   $('keyboard').setAttribute('aria-pressed',String(open));
   $('composer').hidden=$('keys').hidden=!open;
   if(open){clearTimeout(hintTimer);$('hint').hidden=true}
@@ -637,6 +638,10 @@ function showKeys(open){
 }
 function draftStatus(note=''){
   const el=$('composeInfo'),value=textField.value;
+  const saved=$('composer').hidden&&value.length>0;
+  $('keyboard').classList.toggle('hasDraft',saved);
+  $('keyboardLabel').textContent=saved?'초안':'키보드';
+  $('keyboard').setAttribute('aria-label',saved?'보내지 않은 초안 열기':$('composer').hidden?'키보드 열기':'키보드 닫기');
   const length=value.length>draftLimit*4?value.length:value.normalize('NFC').length;
   const overflow=length>draftLimit;
   const invalid=overflow||invalidText.test(value);
@@ -687,8 +692,8 @@ textField.addEventListener('compositionstart',()=>{keepEditsLocal();composing=tr
 textField.addEventListener('compositionend',()=>{keepEditsLocal();composing=false;settledAt=performance.now();draftStatus()});
 textField.oninput=()=>{keepEditsLocal();draftStatus()};
 for(const target of [textField,stage]){
-  target.addEventListener('blur',()=>editOwners.clear());
-  target.addEventListener('keyup',e=>editOwners.delete(e.key))
+  target.addEventListener('blur',()=>{editOwners.clear();resumeKey=''});
+  target.addEventListener('keyup',e=>{editOwners.delete(e.key);if(resumeKey===e.key)resumeKey=''})
 }
 textField.onpaste=e=>{
   // Inspect only the paste operation initiated here. Do not access the system
@@ -723,14 +728,35 @@ function forwardEdit(e,owner,blocked){
   if(!key(e.key))editOwners.set(e.key,null)
 }
 function stageKey(e){
+  if(document.activeElement!==stage||!ready||!active||document.hidden||!$('composer').hidden)return;
   const blocked=editBlocked(e);
   if(blocked)keepEditsLocal();
   if(editKeys.has(e.key)||(e.key==='Enter'&&(e.code==='Enter'||e.code==='NumpadEnter'))){
-    forwardEdit(e,stage,blocked)
+    if(textField.value&&!blocked&&!e.repeat){
+      // Reopen first. The waking press must not submit, delete, or move the draft.
+      e.preventDefault();showKeys(true);resumeKey=e.key;
+      return
+    }
+    return forwardEdit(e,stage,blocked)
   }
+  if(e.repeat||e.ctrlKey||e.metaKey||e.altKey||composing||performance.now()-settledAt<=60)return;
+  if(imeBusy(e)||e.key==='Process'||e.key==='Dead'){
+    // Let the OS compose in the real field. A process key is not text.
+    showKeys(true);return
+  }
+  // The focused surface is not editable. Consume only one printable character
+  // here and let the visible field receive all following edits. Shift is fine.
+  if(!e.key||e.key.length>unitLimit||invalidText.test(e.key))return;
+  const single=segmenter?[...segmenter.segment(e.key)].length===1:[...e.key].length===1;
+  if(!single)return;
+  e.preventDefault();showKeys(true);
+  textField.setRangeText(e.key,textField.selectionStart,textField.selectionEnd,'end');
+  draftStatus()
 }
 stage.onkeydown=e=>{if(e.isTrusted)stageKey(e)};
 textField.onkeydown=e=>{
+  if(e.key===resumeKey&&e.repeat){e.preventDefault();return}
+  if(!e.repeat)resumeKey='';
   const blocked=editBlocked(e);
   if(blocked)keepEditsLocal();
   if(editKeys.has(e.key))return forwardEdit(e,textField,blocked);
@@ -742,7 +768,7 @@ textField.onkeydown=e=>{
 textField.onbeforeinput=e=>{
   if(!imeBusy(e)&&['insertLineBreak','insertParagraph'].includes(e.inputType)){
     e.preventDefault();
-    if(performance.now()-settledAt>60)commit()
+    if(resumeKey!=='Enter'&&performance.now()-settledAt>60)commit()
   }
 };
 $('commit').onpointerdown=e=>e.preventDefault();

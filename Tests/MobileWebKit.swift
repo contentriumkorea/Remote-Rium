@@ -163,11 +163,40 @@ enum PhoneWebKit {
             const late=!stageStroke('ArrowDown','repeat');stageStroke('ArrowDown','up');
             const local=!stageStroke('Delete','down',{shiftKey:true});stageStroke('Delete','up');
             $('text').value='안전';
-            const draft=!stageStroke('Backspace');stageStroke('Backspace','up');$('text').value='';
+            const draft=stageStroke('Backspace')&&document.activeElement===$('text')&&$('text').value==='안전';
+            $('text').value='';showKeys(false);focusStage();
             const compose=!stageStroke('Enter','down',{isComposing:true});stageStroke('Enter','up');
             sent && late && local && draft && compose && !stageStroke('Tab') && !editOwners.size
             }
             ""","focus loss, modifiers, unfinished text and Tab stay local")
+        try await verify("""
+            {
+            const ignored=!stageStroke('c','down',{ctrlKey:true})&&!stageStroke('x','repeat');
+            const accepted=stageStroke('R','down',{shiftKey:true});
+            const first=document.activeElement===$('text')&&$('text').value==='R';
+            showKeys(false);focusStage();
+            ignored&&accepted&&first&&$('keyboardLabel').textContent==='초안'&&$('keyboard').classList.contains('hasDraft')
+            }
+            ""","a printable key opens a visible local draft once; no modifier or old repeat")
+        try await verify("""
+            {
+            const restored=stageStroke('Enter')&&document.activeElement===$('text');
+            const retry=new KeyboardEvent('keydown',{key:'Enter',code:'Enter',cancelable:true,repeat:true});
+            $('text').dispatchEvent(retry);
+            const retained=retry.defaultPrevented&&$('text').value==='R';
+            $('text').value='';showKeys(false);focusStage();
+            restored&&retained&&!$('keyboard').classList.contains('hasDraft')
+            }
+            ""","held Return opens a hidden draft without sending the text")
+        try await verify("""
+            {
+            const opened=!stageStroke('Process')&&document.activeElement===$('text')&&!$('text').value;
+            showKeys(false);focusStage();
+            stageStroke('🙂');const scalar=$('text').value==='🙂'&&$('text').selectionStart===2;
+            $('text').value='';showKeys(false);focusStage();
+            opened&&scalar
+            }
+            ""","composition starts in the field and a supplementary character stays intact")
         try await verify("""
             tap({x:.5,y:.5},0); $("right").click();
             events({kind:'wheel',x:.5,y:.5,dx:0,dy:10});

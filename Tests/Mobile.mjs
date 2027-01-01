@@ -147,9 +147,46 @@ async function mobile(label,exe,args){
     await clear();
     await stroke('Enter','down',2);await stroke('Enter','up',2);
     await stroke('Delete','repeat');await stroke('Delete','up');
-    await js('$("text").value="남은 초안";true');
-    await stroke('Backspace');await stroke('Backspace','up');
-    await js('$("text").value="";stage.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",code:"Enter"}));true');
+    const hideDraft=()=>js('showKeys(false);stage.focus({preventScroll:true});true');
+    const clearDraft=()=>js('$("text").value="";showKeys(false);stage.focus({preventScroll:true});true');
+    const letter=async(code,key,vk,mods=0,repeat=false)=>{
+      await send('Input.dispatchKeyEvent',{type:'keyDown',code,key,text:key,windowsVirtualKeyCode:vk,modifiers:mods,autoRepeat:repeat});
+      await send('Input.dispatchKeyEvent',{type:'keyUp',code,key,windowsVirtualKeyCode:vk,modifiers:mods})
+    };
+    await letter('KeyA','a',65);
+    await send('Input.insertText',{text:'한글'});
+    check(await js('!$("composer").hidden&&document.activeElement===$("text")&&$("text").value==="a한글"&&!ops.length'),
+      label+' first hardware letter and subsequent Hangul stay together locally');
+    await hideDraft();
+    check(await js('$("keyboard").classList.contains("hasDraft")&&$("keyboardLabel").textContent==="초안"&&$("keyboard").getAttribute("aria-label").includes("초안")&&$("composeInfo").hidden'),
+      label+' closed composer shows draft status without its contents');
+    await stroke('Backspace');await stroke('Backspace','repeat');await stroke('Backspace','up');
+    check(await js('!ops.length&&$("text").value==="a한글"&&document.activeElement===$("text")'),
+      label+' holding Backspace to reveal a draft cannot delete it');
+    await hideDraft();await stroke('Enter');await stroke('Enter','repeat');await stroke('Enter','up');
+    check(await js('!ops.length&&$("text").value==="a한글"&&document.activeElement===$("text")'),
+      label+' holding Enter to resume never sends the local draft');
+    await js('$("text").setSelectionRange(1,1);true');await hideDraft();
+    await letter('KeyB','B',66,8);
+    check(await js('$("text").value==="aB한글"&&$("text").selectionStart===2&&!ops.length'),
+      label+' Shift letter inserts once at the previous caret');
+    await clearDraft();
+    await send('Input.dispatchKeyEvent',{type:'rawKeyDown',code:'KeyC',key:'c',modifiers:2,windowsVirtualKeyCode:67});
+    await send('Input.dispatchKeyEvent',{type:'keyUp',code:'KeyC',key:'c',modifiers:2,windowsVirtualKeyCode:67});
+    await letter('KeyA','a',65,0,true);
+    await js('stage.dispatchEvent(new KeyboardEvent("keydown",{key:"b",code:"KeyB"}));true');
+    check(await js('$("composer").hidden&&!$("keyboard").classList.contains("hasDraft")&&!$("text").value&&!ops.length'),
+      label+' modifier, old repeat and untrusted input cannot start typing');
+    await send('Input.dispatchKeyEvent',{type:'rawKeyDown',code:'KeyG',key:'Process',windowsVirtualKeyCode:229});
+    await send('Input.imeSetComposition',{text:'ㅎ',selectionStart:1,selectionEnd:1});
+    const editingHere=await js('composing&&$("text").value==="ㅎ"&&!ops.length');
+    await send('Input.insertText',{text:'한'});
+    await send('Input.dispatchKeyEvent',{type:'keyUp',code:'KeyG',key:'Process',windowsVirtualKeyCode:229});
+    await hold(85);
+    check(editingHere&&await js('!composing&&$("text").value==="한"&&!ops.length'),
+      label+' IME opens the local draft and commits Hangul without a stray Process key');
+    await clearDraft();
+    await js('stage.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",code:"Enter"}));true');
     check(await js('!ops.length&&!editOwners.size&&document.activeElement===stage'),
       label+' no remote shortcuts, orphan edits, draft deletion or scripted Enter');
     await send('Input.dispatchKeyEvent',{type:'rawKeyDown',code:'Tab',key:'Tab',windowsVirtualKeyCode:9});
